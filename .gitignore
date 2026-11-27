@@ -1,0 +1,17 @@
+# Game data: the user's own disc dump. Never committed.
+game_files/
+*.iso
+*.xbe
+extract.log
+
+# Derived from game code: analysis output and generated C.
+work/
+src/recomp/gen/
+
+# Build output
+build*/
+out/
+*.log
+automodellista.ini
+SaveData/
+.venv/

@@ -1,0 +1,3525 @@
+Xbox Live (Insignia) and system link for xboxrecomp: the MCPX Ethernet
+controller, a router with Xbox Live DNS, the console identity, and the
+kernel calls XNet/XOnline need.
+
+Ported from CounterStrikeXB's toolkit patches (dalves408/CounterStrikeXB,
+patches/xboxrecomp): 0020 PHY link, 0027 NIC model, 0028 XNet key exchange
+and secure traffic, 0029 console identity + RtlNtStatusToDosError, 0030
+ObReferenceObjectByHandle events + XC trace, 0031 log privacy, 0034 Live DNS
+to the first server, 0035/0037 Tailscale peers, 0038 no internet without an
+identity, 0041 system link with xemu and real Xboxes. (0032/0033, the
+in-memory disk, are xboxrecomp-vdisk.patch.) The 0027 conflict: CS's base had
+an XBOX_IRQ_PGRAPH line (its 0023) this tree lacks; only XBOX_IRQ_NIC added.
+
+Then Halo2-Insig's newer src/kernel/nvnet_nat.c/.h and console_id.c/.h over
+them: a TCP relay in the router (HTTP from Insignia's content server), and a
+console identity verified against the player's BIOS EEPROM key before
+anything reaches Xbox Live.
+
+Also from insignia-support 07-halo2.md / Halo2-Insig: RECOMP_XBOX_TITLE_KEYS (per-title signature and alternate keys; LAN key only with RECOMP_XBOX_TITLE_LAN_KEY=1), KeInitializeDpc clearing 28 bytes (a KDPC's size), and absolute KeSetTimer due times. RECOMP_VDISK_TRACE and a sector-HMAC line in RECOMP_XC_TRACE for debugging the account area.
+
+Also: the NIC's DMA wraps an address past RAM (below the contiguous window) to RAM, for this runtime's RAM mirrors (XNet's buffers at 0x056475A6; every frame was empty); the router logs a KDC error's code; RECOMP_XC_TRACE names the key each call used (by name only).
+
+diff --git a/src/kernel/CMakeLists.txt b/src/kernel/CMakeLists.txt
+index d4f04e0..4d65cda 100644
+--- a/src/kernel/CMakeLists.txt
++++ b/src/kernel/CMakeLists.txt
+@@ -32,6 +32,10 @@ set(KERNEL_SOURCES
+     nv2a_flip_hold.c
+     nv2a_vsh_interp.c
+     nv2a_combiner.c
++    nvnet.c
++    nvnet_link.c
++    console_id.c
++    nvnet_nat.c
+ )
+ 
+ add_library(xbox_kernel STATIC ${KERNEL_SOURCES})
+@@ -48,7 +52,7 @@ target_include_directories(xbox_kernel PUBLIC
+ if(WIN32)
+     # platform is an INTERFACE target on Windows: it contributes the src/
+     # include path that "platform/xbox_winnt.h" resolves against.
+-    target_link_libraries(xbox_kernel PUBLIC platform kernel32 bcrypt)
++    target_link_libraries(xbox_kernel PUBLIC platform kernel32 bcrypt ws2_32 iphlpapi)
+ else()
+     # Linux: platform layer (POSIX host primitives) + OpenSSL for crypto.
+     find_package(OpenSSL REQUIRED)
+diff --git a/src/kernel/console_id.c b/src/kernel/console_id.c
+new file mode 100644
+index 0000000..cff9710
+--- /dev/null
++++ b/src/kernel/console_id.c
+@@ -0,0 +1,192 @@
++/*
++ * console_id.c -- see console_id.h.
++ *
++ * EEPROM layout (256 bytes):
++ *   0x00 HMAC-SHA1 of the decrypted 0x14..0x2F, under the BIOS's EEPROM key
++ *   0x14 confounder (8), 0x1C hard-drive key (16), 0x2C game region (4):
++ *        RC4-encrypted, key = HMAC-SHA1(EEPROM key, the 20-byte hash)
++ *   0x30 factory checksum over 0x34..0x5F
++ *   0x34 serial number (12 ASCII digits), 0x40 Ethernet address (6),
++ *   0x48 online key (16), 0x58 AV region (video standard)
++ *   0x60 user checksum over 0x64..0xBF, then the user settings
++ */
++#include "console_id.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#if defined(_WIN32)
++#include <windows.h>
++#include <bcrypt.h>
++#pragma comment(lib, "bcrypt.lib")
++#endif
++
++static int s_done, s_have_eeprom, s_have_hdkey, s_verified;
++static uint8_t s_eeprom[256], s_hdkey[16];
++static uint32_t s_game_region;
++
++uint32_t xbox_EepromChecksum(const uint8_t *p, unsigned bytes)
++{
++    uint32_t high = 0, low = 0;
++    unsigned i;
++    for (i = 0; i + 4 <= bytes; i += 4) {
++        uint64_t sum = ((uint64_t)high << 32 | low) + ((uint32_t)p[i] | (uint32_t)p[i + 1] << 8 |
++                                                     (uint32_t)p[i + 2] << 16 | (uint32_t)p[i + 3] << 24);
++        high = (uint32_t)(sum >> 32);
++        low = (uint32_t)sum;
++    }
++    return ~(high + low);
++}
++
++static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
++
++static int hex16(const char *s, uint8_t out[16])
++{
++    int i = 0;
++    while (s && *s && i < 32) {
++        int c = *s++, v;
++        if (c == ' ' || c == '-' || c == ':') continue;
++        if (c >= '0' && c <= '9') v = c - '0';
++        else if (c >= 'a' && c <= 'f') v = c - 'a' + 10;
++        else if (c >= 'A' && c <= 'F') v = c - 'A' + 10;
++        else return 0;
++        if (i & 1) out[i / 2] |= (uint8_t)v; else out[i / 2] = (uint8_t)(v << 4);
++        i++;
++    }
++    return i == 32;
++}
++
++#if defined(_WIN32)
++static int hmac_sha1(const uint8_t *key, unsigned klen, const uint8_t *d, unsigned n, uint8_t out[20])
++{
++    BCRYPT_ALG_HANDLE alg;
++    NTSTATUS st;
++    if (BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA1_ALGORITHM, NULL, BCRYPT_ALG_HANDLE_HMAC_FLAG))
++        return 0;
++    st = BCryptHash(alg, (PUCHAR)key, klen, (PUCHAR)d, n, out, 20);
++    BCryptCloseAlgorithmProvider(alg, 0);
++    return st == 0;
++}
++
++static void rc4(const uint8_t *key, unsigned klen, uint8_t *d, unsigned n)
++{
++    uint8_t s[256], t;
++    unsigned i, j = 0, k;
++    for (i = 0; i < 256; i++) s[i] = (uint8_t)i;
++    for (i = 0; i < 256; i++) { j = (j + s[i] + key[i % klen]) & 255; t = s[i]; s[i] = s[j]; s[j] = t; }
++    i = j = 0;
++    for (k = 0; k < n; k++) {
++        i = (i + 1) & 255; j = (j + s[i]) & 255;
++        t = s[i]; s[i] = s[j]; s[j] = t;
++        d[k] ^= s[(s[i] + s[j]) & 255];
++    }
++}
++
++/* The encrypted section, with the BIOS's EEPROM key the player supplied:
++ * 1 and the hard-drive key in hd when it decrypts and its HMAC checks, which
++ * only an EEPROM written by a real console's BIOS does. */
++static int decrypt_section(const uint8_t key[16], uint8_t hd[16])
++{
++    uint8_t rkey[20], sec[28], check[20];
++    if (!hmac_sha1(key, 16, s_eeprom, 20, rkey))
++        return 0;
++    memcpy(sec, s_eeprom + 0x14, sizeof sec);
++    rc4(rkey, 20, sec, sizeof sec);
++    if (!hmac_sha1(key, 16, sec, sizeof sec, check) || memcmp(check, s_eeprom, 20))
++        return 0;
++    memcpy(hd, sec + 8, 16);
++    s_game_region = rd32(sec + 24);
++    memset(sec, 0, sizeof sec);
++    memset(rkey, 0, sizeof rkey);
++    return 1;
++}
++#else
++static int decrypt_section(const uint8_t key[16], uint8_t hd[16]) { (void)key; (void)hd; return 0; }
++#endif
++
++/* The EEPROM key: RECOMP_XBOX_EEPROM_KEY (hex) or RECOMP_XBOX_EEPROM_KEY_FILE
++ * (16 bytes, written by the title's Insignia Setup from the player's BIOS). */
++static int eeprom_key(uint8_t k[16])
++{
++    const char *v = getenv("RECOMP_XBOX_EEPROM_KEY");
++    FILE *f;
++    if (v && *v) {
++        if (hex16(v, k)) return 1;
++        fprintf(stderr, "  [CONSOLE] RECOMP_XBOX_EEPROM_KEY is not 32 hex digits: not used\n");
++        return 0;
++    }
++    v = getenv("RECOMP_XBOX_EEPROM_KEY_FILE");
++    if (v && *v && (f = fopen(v, "rb")) != NULL) {
++        size_t n = fread(k, 1, 16, f);
++        fclose(f);
++        if (n == 16) return 1;
++        fprintf(stderr, "  [CONSOLE] the EEPROM key file is not 16 bytes: not used\n");
++    }
++    return 0;
++}
++
++void xbox_ConsoleIdInit(void)
++{
++    const char *path, *v;
++    FILE *f;
++    if (s_done) return;
++    s_done = 1;
++
++    path = getenv("RECOMP_XBOX_EEPROM");
++    if (path && *path && (f = fopen(path, "rb")) != NULL) {
++        size_t n = fread(s_eeprom, 1, sizeof s_eeprom, f);
++        fclose(f);
++        if (n != sizeof s_eeprom)
++            fprintf(stderr, "  [CONSOLE] eeprom.bin is %u bytes, not 256: not used\n", (unsigned)n);
++        else if (xbox_EepromChecksum(s_eeprom + 0x34, 0x2C) != rd32(s_eeprom + 0x30) ||
++                 xbox_EepromChecksum(s_eeprom + 0x64, 0x5C) != rd32(s_eeprom + 0x60))
++            fprintf(stderr, "  [CONSOLE] eeprom.bin checksums are wrong: not used\n");
++        else
++            s_have_eeprom = 1;
++    } else if (path && *path) {
++        fprintf(stderr, "  [CONSOLE] cannot open the EEPROM file\n");
++    }
++
++    if ((v = getenv("RECOMP_XBOX_HDKEY")) != NULL && *v) {
++        if (hex16(v, s_hdkey)) s_have_hdkey = 1;
++        else fprintf(stderr, "  [CONSOLE] RECOMP_XBOX_HDKEY is not 32 hex digits: not used\n");
++    }
++    /* Verified: the BIOS's EEPROM key opens the EEPROM's sealed section (a
++     * real console wrote it) and the hard-drive key given is the one sealed
++     * inside. Only a verified identity may reach Xbox Live. */
++    if (s_have_eeprom) {
++        uint8_t k[16], hd[16];
++        if (eeprom_key(k)) {
++            if (!decrypt_section(k, hd))
++                fprintf(stderr, "  [CONSOLE] the EEPROM key does not unlock this EEPROM: identity not verified\n");
++            else if (!s_have_hdkey) {
++                memcpy(s_hdkey, hd, 16);
++                s_have_hdkey = s_verified = 1;
++            } else if (memcmp(hd, s_hdkey, 16) == 0)
++                s_verified = 1;
++            else
++                fprintf(stderr, "  [CONSOLE] the hard-drive key given is not this EEPROM's: identity not verified\n");
++        }
++        memset(k, 0, sizeof k);
++        memset(hd, 0, sizeof hd);
++    }
++    fprintf(stderr, "  [CONSOLE] identity: %s, hard-drive key %s, %s\n",
++            s_have_eeprom ? "the player's EEPROM" : "none (no EEPROM)",
++            s_have_hdkey ? (getenv("RECOMP_XBOX_HDKEY") ? "given" : "decrypted from the EEPROM") : "none",
++            s_verified ? "verified against the console's BIOS" : "not verified");
++}
++
++int xbox_ConsoleIdentityVerified(void) { xbox_ConsoleIdInit(); return s_have_eeprom && s_have_hdkey && s_verified; }
++
++int xbox_ConsoleHasEeprom(void) { xbox_ConsoleIdInit(); return s_have_eeprom; }
++const uint8_t *xbox_ConsoleEeprom(void) { xbox_ConsoleIdInit(); return s_eeprom; }
++uint32_t xbox_ConsoleGameRegion(void) { xbox_ConsoleIdInit(); return s_game_region; }
++
++int xbox_ConsoleHdKey(uint8_t out[16])
++{
++    xbox_ConsoleIdInit();
++    if (!s_have_hdkey) return 0;
++    memcpy(out, s_hdkey, 16);
++    return 1;
++}
+diff --git a/src/kernel/console_id.h b/src/kernel/console_id.h
+new file mode 100644
+index 0000000..6b2ef27
+--- /dev/null
++++ b/src/kernel/console_id.h
+@@ -0,0 +1,48 @@
++/*
++ * console_id.h -- the player's own console identity, for Xbox Live (Insignia).
++ *
++ * Xbox Live knows a console by its EEPROM: the factory section (serial number,
++ * Ethernet address, online key, AV region) and the hard-drive key in its
++ * encrypted section, which also signs the accounts stored on the drive. A
++ * player supplies their own console's eeprom.bin; nothing here invents one.
++ *
++ *   RECOMP_XBOX_EEPROM      path of eeprom.bin (256 bytes; used only when the
++ *                           factory and user checksums are right)
++ *   RECOMP_XBOX_HDKEY       the hard-drive key, 32 hex digits, as console tools
++ *                           show it (EvoX hddinfo.txt, UnleashX, ...)
++ *   RECOMP_XBOX_EEPROM_KEY  or: the console BIOS's EEPROM key, 32 hex digits,
++ *                           to decrypt the hard-drive key from the EEPROM
++ *
++ * Without an EEPROM every query answers as before. Keys, serials and addresses
++ * are never logged.
++ */
++#ifndef CONSOLE_ID_H
++#define CONSOLE_ID_H
++
++#include <stdint.h>
++
++/* Load and check what the environment names. Safe to call more than once. */
++void xbox_ConsoleIdInit(void);
++
++/* 1 when a valid eeprom.bin is loaded. */
++int xbox_ConsoleHasEeprom(void);
++
++/* The 256 EEPROM bytes (valid only when xbox_ConsoleHasEeprom). */
++const uint8_t *xbox_ConsoleEeprom(void);
++
++/* The hard-drive key: 1 and out filled when one is known. */
++int xbox_ConsoleHdKey(uint8_t out[16]);
++
++/* 1 when the EEPROM and hard-drive key are verified: the BIOS's EEPROM key
++ * (RECOMP_XBOX_EEPROM_KEY, or RECOMP_XBOX_EEPROM_KEY_FILE holding the 16
++ * bytes) opens the EEPROM's sealed section and the key sealed there is the
++ * one given. Only a verified identity may reach Xbox Live. */
++int xbox_ConsoleIdentityVerified(void);
++
++/* The game region from the encrypted section (0 when not decrypted). */
++uint32_t xbox_ConsoleGameRegion(void);
++
++/* The EEPROM checksum: ~(high + low) of the 64-bit sum of the dwords. */
++uint32_t xbox_EepromChecksum(const uint8_t *p, unsigned bytes);
++
++#endif
+diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
+index a842e92..ccea282 100644
+--- a/src/kernel/kernel.h
++++ b/src/kernel/kernel.h
+@@ -927,6 +927,7 @@ enum {
+     XBOX_IRQ_VBLANK,
+     XBOX_IRQ_APU,
+     XBOX_IRQ_OHCI,
++    XBOX_IRQ_NIC,       /* the Ethernet controller (nvnet.c) */
+     XBOX_IRQ_LINES
+ };
+ /* What xbox_IrqPost tells the device model to do. */
+diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
+index b085a2d..1914ae1 100644
+--- a/src/kernel/kernel_bridge.c
++++ b/src/kernel/kernel_bridge.c
+@@ -28,6 +28,7 @@
+ #include "kernel.h"
+ #include "guest_vmem.h"
+ #include "kernel_missing.h"
++#include "console_id.h"
+ #include "xbox_memory_layout.h"
+ #include "platform/host_time.h"
+ #include "recomp_icall_feedback.h"
+@@ -213,13 +214,17 @@ static void kernel_data_init(void)
+     /* XboxKrnlVersion (ordinal 324) - XBOX_KRNL_VERSION
+      *   +0: USHORT Major (1)
+      *   +2: USHORT Minor (0)
+-     *   +4: USHORT Build (5849 = XDK version)
+-     *   +6: USHORT Qfe (0)
++     *   +4: USHORT Build
++     *   +6: USHORT Qfe
++     * 1.0.5838.1, the retail kernel most consoles run (and the one Xbox Live
++     * services see from them); 5849 was an SDK build no retail console had.
++     * RECOMP_XBOX_KERNEL_BUILD overrides the build number.
+      */
+     BRIDGE_MEM16(XBOX_KERNEL_DATA_BASE + KDATA_KRNL_VERSION + 0) = 1;
+     BRIDGE_MEM16(XBOX_KERNEL_DATA_BASE + KDATA_KRNL_VERSION + 2) = 0;
+-    BRIDGE_MEM16(XBOX_KERNEL_DATA_BASE + KDATA_KRNL_VERSION + 4) = 5849;
+-    BRIDGE_MEM16(XBOX_KERNEL_DATA_BASE + KDATA_KRNL_VERSION + 6) = 0;
++    BRIDGE_MEM16(XBOX_KERNEL_DATA_BASE + KDATA_KRNL_VERSION + 4) =
++        (uint16_t)(getenv("RECOMP_XBOX_KERNEL_BUILD") ? atoi(getenv("RECOMP_XBOX_KERNEL_BUILD")) : 5838);
++    BRIDGE_MEM16(XBOX_KERNEL_DATA_BASE + KDATA_KRNL_VERSION + 6) = 1;
+ 
+     /* KeTickCount (ordinal 156) - initialized to current tick count.
+      * A background thread in main.c updates this every ~1ms. */
+@@ -316,18 +321,70 @@ static void kernel_data_init(void)
+     /* IoDeviceObjectType (ordinal 71) - type object (stub: 0) */
+     BRIDGE_MEM32(XBOX_KERNEL_DATA_BASE + KDATA_IO_DEVICE_TYPE) = 0;
+ 
+-    /* XboxHDKey (ordinal 323) - 16 bytes of zeros (no key) */
++    /* XboxHDKey (ordinal 323) - the player's console's key when one is given
++     * (console_id.c), else 16 bytes of zeros. It signs the Xbox Live accounts
++     * and downloaded content on the drive. */
+     memset((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_HD_KEY) + g_xbox_mem_offset), 0, 16);
++    xbox_ConsoleHdKey((uint8_t *)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_HD_KEY) + g_xbox_mem_offset));
+ 
+     /* XboxSignatureKey (ordinal 325) - 16 bytes of zeros */
+     memset((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_SIGNATURE_KEY) + g_xbox_mem_offset), 0, 16);
+ 
+-    /* XboxLANKey (ordinals 326, 355) - 16 bytes of zeros */
++    /* XboxLANKey (ordinals 326, 355). A real kernel makes it when the title
++     * starts: HMAC-SHA1 of the certificate's LAN key, keyed with the BIOS's
++     * CERT key, first 16 bytes. XNet keys system link with it, so real
++     * consoles and xemu only hear a recompiled title that has the same key.
++     * Default 16 zeros (every recompiled copy agrees with every other);
++     * RECOMP_XBOX_LAN_KEY=<file> loads the real one, which a title's setup
++     * tool derives from the player's own BIOS -- the CERT key is
++     * Microsoft's and not built in. */
+     memset((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_LAN_KEY) + g_xbox_mem_offset), 0, 16);
++    {
++        const char *lk = getenv("RECOMP_XBOX_LAN_KEY");
++        FILE *f = lk ? fopen(lk, "rb") : NULL;
++        if (f) {
++            uint8_t k[16];
++            if (fread(k, 1, 16, f) == 16) {
++                memcpy((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_LAN_KEY) + g_xbox_mem_offset), k, 16);
++                fprintf(stderr, "  [KERNEL] XboxLANKey from file\n");
++            }
++            fclose(f);
++        }
++    }
+ 
+     /* XboxAlternateSignatureKeys (ordinals 327, 356) - 256 bytes of zeros */
+     memset((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_ALT_SIGNATURE_KEYS) + g_xbox_mem_offset), 0, 256);
+ 
++    /* The per-title keys a real kernel derives when the title starts (HMAC-SHA1
++     * of the certificate's keys with the BIOS's CERT key, first 16 bytes each).
++     * Xbox Live checks the title with the signature keys; zeros made Insignia's
++     * KDC refuse Halo 2's sign-in (KDC_ERR_POLICY). RECOMP_XBOX_TITLE_KEYS=<file>
++     * loads them from the player's own BIOS-derived file (Setup Insignia.exe,
++     * insignia-support tools/title_keys): LAN key (16) + signature key (16) +
++     * 16 alternate keys (256). The LAN key keys system link only and stays
++     * every player's zero unless RECOMP_XBOX_TITLE_LAN_KEY=1 (system link with
++     * real consoles and xemu). From Halo2-Insig (insignia-support 07-halo2.md,
++     * sections 1 and 9). Nothing secret is logged. */
++    {
++        const char *tk = getenv("RECOMP_XBOX_TITLE_KEYS");
++        FILE *f = tk ? fopen(tk, "rb") : NULL;
++        if (f) {
++            uint8_t k[16 + 16 + 256];
++            if (fread(k, 1, sizeof k, f) == sizeof k) {
++                const char *lan = getenv("RECOMP_XBOX_TITLE_LAN_KEY");
++                if (lan && lan[0] == '1')
++                    memcpy((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_LAN_KEY) + g_xbox_mem_offset), k, 16);
++                memcpy((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_SIGNATURE_KEY) + g_xbox_mem_offset), k + 16, 16);
++                memcpy((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_ALT_SIGNATURE_KEYS) + g_xbox_mem_offset), k + 32, 256);
++                fprintf(stderr, "  [KERNEL] title keys (signature, alternate%s) from file\n",
++                        lan && lan[0] == '1' ? ", LAN" : "; system link key left as every player's");
++            } else
++                fprintf(stderr, "  [KERNEL] RECOMP_XBOX_TITLE_KEYS: file is not 288 bytes; keys left at zero\n");
++            SecureZeroMemory(k, sizeof k);
++            fclose(f);
++        }
++    }
++
+     /* XePublicKeyData (ordinal 357) - 284 bytes of zeros */
+     memset((void*)((uintptr_t)(XBOX_KERNEL_DATA_BASE + KDATA_XE_PUBLIC_KEY) + g_xbox_mem_offset), 0, 284);
+ 
+@@ -3410,13 +3467,16 @@ static void bridge_KeInitializeDpc(void)
+      * makes this memset write through NULL inside the bridge. The export
+      * returns void, so refusing is doing nothing -- which is what the real
+      * kernel does with an object it cannot write. */
+-    if (!bridge_buf_ok(dpc_va, 32, "KeInitializeDpc")) {
++    /* An Xbox KDPC is 28 bytes. Clearing 32 wiped the word after the object:
++     * in Halo 2, XHV's engine pointer, and voice never started (Halo2-Insig;
++     * insignia-support 03-kernel.md). */
++    if (!bridge_buf_ok(dpc_va, 28, "KeInitializeDpc")) {
+         g_eax = 0;
+         return;
+     }
+ 
+-    /* Zero the structure (32 bytes) */
+-    memset(XBOX_TO_NATIVE(dpc_va), 0, 32);
++    /* Zero the structure (28 bytes) */
++    memset(XBOX_TO_NATIVE(dpc_va), 0, 28);
+ 
+     /* Set Type (0x13 = DpcObject) and fields */
+     BRIDGE_MEM16(dpc_va + 0) = 0x13;   /* Type */
+@@ -3823,10 +3883,29 @@ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
+ static void kernel_set_timer(uint32_t timer_va, long long due_100ns,
+                              long period_ms, uint32_t dpc_va)
+ {
+-    long long delay_ms = (due_100ns < 0) ? (-due_100ns) / 10000 : 0;
++    long long delay_ms;
+     int i, free_slot = -1;
+     uint32_t was_set = 0;
+ 
++    /* A negative due time is relative; a positive one is an absolute system
++     * time, the clock KeQuerySystemTime reads. Absolute times used to fire at
++     * once: the voice engine (XHV) keeps its 20 ms beat that way, so its frame
++     * ran about 500 times a second (Halo2-Insig; insignia-support 03-kernel.md).
++     * A time already past fires at once, which is how a late schedule catches up. */
++    if (due_100ns < 0) {
++        delay_ms = (-due_100ns) / 10000;
++    } else if (due_100ns == 0) {
++        delay_ms = 0;
++    } else {
++        LARGE_INTEGER now;
++        long long ahead;
++        xbox_KeQuerySystemTime(&now);
++        ahead = due_100ns - now.QuadPart;
++        delay_ms = ahead > 0 ? (ahead + 9999) / 10000 : 0;
++        if (delay_ms > 3600000)          /* an hour: not a plausible schedule */
++            delay_ms = 0;
++    }
++
+     if (!g_timer_started) {
+         InitializeCriticalSection(&g_timer_lock);
+         g_timer_started = 1;
+@@ -3948,7 +4027,16 @@ static void bridge_RtlNtStatusToDosError(void)
+      * ERROR_INVALID_ADDRESS; any other answer makes it give up. */
+     case 0xC0000018: g_eax = 487; break;        /* STATUS_CONFLICTING_ADDRESSES → ERROR_INVALID_ADDRESS */
+ 
+-    default:         g_eax = 317; break;         /* ERROR_MR_MID_NOT_FOUND (generic) */
++    default:
++        /* A Win32 error wrapped as a status (facility 7, 0x8007xxxx /
++         * 0xC007xxxx): its low word, as NT does. XNet reports "would block"
++         * as 0x800703E5, and XOnline waits on 997 (ERROR_IO_PENDING) for an
++         * Xbox Live reply; with 317 it gave up before the reply came. */
++        if (((status >> 16) & 0x0FFFu) == 7u)
++            g_eax = status & 0xFFFFu;
++        else
++            g_eax = 317;                         /* ERROR_MR_MID_NOT_FOUND (generic) */
++        break;
+     }
+ }
+ 
+@@ -5372,9 +5460,41 @@ static void bridge_ObReferenceObjectByHandle(void)
+         g_eax = 0;
+         return;
+     }
+-    /* Other objects still have no guest body. */
+-    if (object_ptr) BRIDGE_MEM32(object_ptr) = 0;
+-    g_eax = 0;  /* STATUS_SUCCESS */
++    /* An event (or anything else backed by a host handle): a small guest
++     * body registered as that handle's shadow, so KeSetEvent on it -- the
++     * way a kernel-mode caller signals what it was given -- sets the host
++     * event the title waits on. XNet's DNS lookup takes its caller's event
++     * like this, and with no object it dropped every lookup before sending
++     * one: Xbox Live sign-in failed without a packet. One body per handle,
++     * reused; a closed handle's token coming back with a new host event
++     * re-points it. */
++    {
++        static struct { uint32_t token, body; HANDLE host; } objs[128];
++        HANDLE host = handle ? bridge_resolve_handle(handle) : NULL;
++        uint32_t body = 0;
++        int i, free_i = -1;
++        if (host) {
++            for (i = 0; i < 128; i++) {
++                if (objs[i].body && objs[i].token == handle) { body = objs[i].body; break; }
++                if (!objs[i].body && free_i < 0) free_i = i;
++            }
++            if (!body && free_i >= 0 && (body = xbox_HeapAlloc(16, 16)) != 0) {
++                BRIDGE_MEM32(body + 0) = 0x00040000u;      /* Type 0 (event), Size 4 dwords */
++                BRIDGE_MEM32(body + 4) = 0;                /* SignalState */
++                BRIDGE_MEM32(body + 8) = body + 8;         /* empty wait list */
++                BRIDGE_MEM32(body + 12) = body + 8;
++                objs[free_i].token = handle;
++                objs[free_i].body = body;
++                i = free_i;
++            }
++            if (body && objs[i].host != host) {
++                objs[i].host = host;
++                ke_shadow_insert(body, host);
++            }
++        }
++        if (object_ptr) BRIDGE_MEM32(object_ptr) = body;
++        g_eax = 0;      /* STATUS_SUCCESS; an unresolvable handle keeps the old NULL answer */
++    }
+ }
+ 
+ /* ── RtlRaiseException (ordinal 302) ─────────────────────
+diff --git a/src/kernel/kernel_crypto.c b/src/kernel/kernel_crypto.c
+index f8a502c..59312a9 100644
+--- a/src/kernel/kernel_crypto.c
++++ b/src/kernel/kernel_crypto.c
+@@ -18,12 +18,53 @@
+ 
+ #include "kernel.h"
+ #include <string.h>
++#include <stdint.h>
++
++/* RECOMP_XC_TRACE=1: one line per kernel crypto call -- what was called and
++ * with what lengths, never the data or keys. */
++#include <stdio.h>
++#include <stdlib.h>
++static int xc_trace_on(void)
++{
++    static int on = -1;
++    if (on < 0) { const char *e = getenv("RECOMP_XC_TRACE"); on = e && e[0] == '1'; }
++    return on;
++}
++#define XC_TRACE(...) do { if (xc_trace_on()) { fprintf(stderr, "  [XC] " __VA_ARGS__); fputc('\n', stderr); } } while (0)
+ 
+ /* SHA-1 / RC4 / HMAC below are portable software implementations, so the
+  * only platform dependency is BCrypt's types in the (unused) SHA_INTERNAL
+  * struct. Keep it Windows-only. */
+ #if defined(_WIN32)
+ #include <bcrypt.h>
++
++/* RECOMP_XC_TRACE: which key a call used, by name only (never its bytes):
++ * the title's signature or alternate keys, the LAN key, the hard-drive key,
++ * zeros, or another. */
++#include "xbox_memory_layout.h"
++extern ptrdiff_t g_xbox_mem_offset;
++static const char *xc_key_name(const void *key, unsigned long len)
++{
++    static char alt[24];
++    const uint8_t *kd = (const uint8_t *)((uintptr_t)XBOX_KERNEL_DATA_BASE + g_xbox_mem_offset);
++    static const uint8_t z[16];
++    extern int xbox_ConsoleHdKey(uint8_t out[16]);
++    uint8_t hd[16];
++    int i, is_hd;
++    if (!key || len < 16) return "a short key";
++    if (!memcmp(key, z, 16)) return "zeros";
++    if (!memcmp(key, kd + KDATA_SIGNATURE_KEY, 16)) return "the title signature key";
++    if (!memcmp(key, kd + KDATA_LAN_KEY, 16)) return "the LAN key";
++    for (i = 0; i < 16; i++)
++        if (!memcmp(key, kd + KDATA_ALT_SIGNATURE_KEYS + 16 * i, 16)) {
++            snprintf(alt, sizeof alt, "alternate key %d", i);
++            return alt;
++        }
++    is_hd = xbox_ConsoleHdKey(hd) && !memcmp(key, hd, 16);
++    SecureZeroMemory(hd, sizeof hd);
++    return is_hd ? "the hard-drive key" : "another key";
++}
++
+ #pragma comment(lib, "bcrypt.lib")
+ #endif
+ 
+@@ -114,6 +155,7 @@ static void sha1_transform(ULONG state[5], const UCHAR buffer[64])
+ 
+ VOID __stdcall xbox_XcSHAInit(PXBOX_SHA_CONTEXT ShaContext)
+ {
++    XC_TRACE("SHAInit");
+     if (!ShaContext)
+         return;
+ 
+@@ -204,6 +246,7 @@ VOID __stdcall xbox_XcSHAFinal(PXBOX_SHA_CONTEXT ShaContext, UCHAR* Digest)
+ 
+ VOID __stdcall xbox_XcRC4Key(PXBOX_RC4_CONTEXT Rc4Context, ULONG KeyLength, const UCHAR* Key)
+ {
++    XC_TRACE("RC4Key len %lu (%s)", (unsigned long)KeyLength, xc_key_name(Key, KeyLength));
+     UCHAR temp;
+     ULONG i;
+     UCHAR j = 0;
+@@ -260,6 +303,7 @@ VOID __stdcall xbox_XcHMAC(
+     const UCHAR* Data2, ULONG Data2Length,
+     UCHAR* Digest)
+ {
++    XC_TRACE("HMAC key %lu (%s) data %lu+%lu", (unsigned long)KeyLength, xc_key_name(Key, KeyLength), (unsigned long)Data1Length, (unsigned long)Data2Length);
+     XBOX_SHA_CONTEXT sha;
+     UCHAR key_block[64];
+     UCHAR ipad[64];
+@@ -303,6 +347,30 @@ VOID __stdcall xbox_XcHMAC(
+     xbox_XcSHAUpdate(&sha, inner_digest, 20);
+     xbox_XcSHAFinal(&sha, Digest);
+ 
++    /* A signed record usually keeps its signature beside the data: say whether
++     * this digest matches the 12 bytes before Data1 or the 8 after it (neither
++     * is printed). That is how a key that does not verify shows up. */
++    if (xc_trace_on() && Data1 && Data1Length >= 16) {
++        int before = memcmp(Digest, Data1 - 12, 12) == 0;
++        int after = memcmp(Digest, Data1 + Data1Length, 8) == 0;
++        if (before || after)
++            XC_TRACE("HMAC result matches the signature %s the data", before ? "before" : "after");
++    }
++    /* A drive config sector: 500 bytes, then 4, a checksum and the magic.
++     * Which key (by name, never bytes) and whether the digest is what the
++     * sector stores right after its data. */
++    if (xc_trace_on() && Data1 && Data1Length == 500 && KeyLength == 16) {
++        extern int xbox_ConsoleHdKey(uint8_t out[16]);
++        uint8_t hd[16], z[16] = { 0 };
++        const char *who = "another key";
++        if (xbox_ConsoleHdKey(hd) && memcmp(Key, hd, 16) == 0) who = "the hard-drive key";
++        else if (memcmp(Key, z, 16) == 0) who = "all zeros";
++        SecureZeroMemory(hd, sizeof hd);
++        XC_TRACE("HMAC over a 500-byte sector with %s: digest[0..4] %s the 4 bytes after it, digest[0..20] %s",
++                 who, memcmp(Digest, Data1 + 500, 4) == 0 ? "MATCHES" : "differs from",
++                 memcmp(Digest, Data1 + 500, 12) == 0 ? "matches 12 after" : "-");
++    }
++
+     /* Clean up sensitive data */
+     SecureZeroMemory(key_block, sizeof(key_block));
+     SecureZeroMemory(ipad, sizeof(ipad));
+@@ -320,12 +388,14 @@ VOID __stdcall xbox_XcHMAC(
+ 
+ ULONG __stdcall xbox_XcPKGetKeyLen(PVOID PublicKey)
+ {
++    XC_TRACE("PKGetKeyLen (stub: 0)");
+     (void)PublicKey;
+     return 0;
+ }
+ 
+ ULONG __stdcall xbox_XcPKDecPrivate(PVOID PrivateKey, PVOID Input, PVOID Output)
+ {
++    XC_TRACE("PKDecPrivate (stub: fails)");
+     (void)PrivateKey;
+     (void)Input;
+     (void)Output;
+@@ -335,6 +405,7 @@ ULONG __stdcall xbox_XcPKDecPrivate(PVOID PrivateKey, PVOID Input, PVOID Output)
+ 
+ ULONG __stdcall xbox_XcPKEncPublic(PVOID PublicKey, PVOID Input, PVOID Output)
+ {
++    XC_TRACE("PKEncPublic (stub: fails)");
+     (void)PublicKey;
+     (void)Input;
+     (void)Output;
+@@ -344,6 +415,7 @@ ULONG __stdcall xbox_XcPKEncPublic(PVOID PublicKey, PVOID Input, PVOID Output)
+ 
+ BOOLEAN __stdcall xbox_XcVerifyPKCS1Signature(PVOID Hash, PVOID PublicKey, PVOID Signature)
+ {
++    XC_TRACE("VerifyPKCS1Signature (stub: TRUE)");
+     (void)Hash;
+     (void)PublicKey;
+     (void)Signature;
+@@ -351,60 +423,254 @@ BOOLEAN __stdcall xbox_XcVerifyPKCS1Signature(PVOID Hash, PVOID PublicKey, PVOID
+     return TRUE;
+ }
+ 
+-ULONG __stdcall xbox_XcModExp(PULONG Result, PULONG Base, PULONG Exponent, PULONG Modulus, ULONG ModulusLength)
++/* XcModExp(A, B, C, D, n): A = B^C mod D, each n little-endian DWORDs.
++ *
++ * XNet's key exchange is Diffie-Hellman over this (system link included):
++ * each console sends g^x mod p and keys the session with (g^y)^x mod p. With
++ * this stubbed the two ends never agreed on a key, and a system link join
++ * found the host and then reported "This game session is no longer
++ * available". Square-and-multiply with a shift-and-add modular multiply:
++ * slow next to Montgomery, but a 768-bit exchange is a few milliseconds and
++ * happens once per connection. */
++#define MODEXP_MAX 64           /* DWORDs: 2048-bit */
++
++static int bn_cmp(const uint32_t *a, const uint32_t *b, ULONG n)
+ {
+-    (void)Result;
+-    (void)Base;
+-    (void)Exponent;
+-    (void)Modulus;
+-    (void)ModulusLength;
+-    xbox_log(XBOX_LOG_WARN, XBOX_LOG_CRYPTO, "XcModExp: stubbed");
++    ULONG i = n;
++    while (i--) {
++        if (a[i] != b[i])
++            return a[i] > b[i] ? 1 : -1;
++    }
+     return 0;
+ }
+ 
++static void bn_sub(uint32_t *a, const uint32_t *b, ULONG n)     /* a -= b */
++{
++    uint64_t borrow = 0;
++    ULONG i;
++    for (i = 0; i < n; i++) {
++        uint64_t d = (uint64_t)a[i] - b[i] - borrow;
++        a[i] = (uint32_t)d;
++        borrow = (d >> 63) & 1u;
++    }
++}
++
++/* r = 2r + bit, then reduced: r < m on entry, so one subtraction suffices
++ * (with the carry out of the top word standing for the bit above it). */
++static void bn_dbl_mod(uint32_t *r, const uint32_t *m, ULONG n)
++{
++    uint32_t carry = 0;
++    ULONG i;
++    for (i = 0; i < n; i++) {
++        uint32_t c = r[i] >> 31;
++        r[i] = (r[i] << 1) | carry;
++        carry = c;
++    }
++    if (carry || bn_cmp(r, m, n) >= 0)
++        bn_sub(r, m, n);
++}
++
++static void bn_add_mod(uint32_t *r, const uint32_t *b, const uint32_t *m, ULONG n)
++{
++    uint64_t carry = 0;
++    ULONG i;
++    for (i = 0; i < n; i++) {
++        uint64_t s = (uint64_t)r[i] + b[i] + carry;
++        r[i] = (uint32_t)s;
++        carry = s >> 32;
++    }
++    if (carry || bn_cmp(r, m, n) >= 0)
++        bn_sub(r, m, n);
++}
++
++/* out = a * b mod m; a, b < m. */
++static void bn_mulmod(uint32_t *out, const uint32_t *a, const uint32_t *b, const uint32_t *m, ULONG n)
++{
++    uint32_t r[MODEXP_MAX];
++    int bit;
++    memset(r, 0, n * 4u);
++    for (bit = (int)(n * 32u) - 1; bit >= 0; bit--) {
++        bn_dbl_mod(r, m, n);
++        if ((a[bit >> 5] >> (bit & 31)) & 1u)
++            bn_add_mod(r, b, m, n);
++    }
++    memcpy(out, r, n * 4u);
++}
++
++ULONG __stdcall xbox_XcModExp(PULONG Result, PULONG Base, PULONG Exponent, PULONG Modulus, ULONG ModulusLength)
++{
++    XC_TRACE("ModExp %lu dwords", (unsigned long)ModulusLength);
++    uint32_t m[MODEXP_MAX], b[MODEXP_MAX], r[MODEXP_MAX], one[MODEXP_MAX];
++    ULONG n = ModulusLength, top;
++    int bit;
++
++    if (!Result || !Base || !Exponent || !Modulus || n == 0 || n > MODEXP_MAX)
++        return 0;
++    memcpy(m, Modulus, n * 4u);
++    for (top = n; top && m[top - 1] == 0; top--)
++        ;
++    if (!top)
++        return 0;
++    /* b = Base mod m (Base * 1), r = 1 mod m */
++    memset(one, 0, sizeof one); one[0] = 1;
++    {
++        uint32_t base[MODEXP_MAX];
++        memcpy(base, Base, n * 4u);
++        memset(r, 0, n * 4u);
++        for (bit = (int)(n * 32u) - 1; bit >= 0; bit--) {      /* r = base mod m, bit by bit */
++            bn_dbl_mod(r, m, n);
++            if ((base[bit >> 5] >> (bit & 31)) & 1u)
++                bn_add_mod(r, one, m, n);
++        }
++        memcpy(b, r, n * 4u);
++    }
++    memset(r, 0, n * 4u);
++    bn_add_mod(r, one, m, n);                                   /* r = 1 mod m */
++    for (bit = (int)(n * 32u) - 1; bit >= 0; bit--) {
++        bn_mulmod(r, r, r, m, n);
++        if ((Exponent[bit >> 5] >> (bit & 31)) & 1u)
++            bn_mulmod(r, r, b, m, n);
++    }
++    memcpy(Result, r, n * 4u);
++    return 1;
++}
++
+ /* ============================================================================
+- * DES / Block Cipher Operations
++ * DES / 3DES
+  *
+- * Used for EEPROM and hard drive key derivation. Not needed for PC.
++ * XNet encrypts secured traffic (system link and Xbox Live) with DES or
++ * triple DES in CBC mode through these. The key table is the title's opaque
++ * buffer (XC_SERVICE_DES_TABLESIZE 0x80, DES3 0x180); here it holds a tag,
++ * the cipher and the raw key, and the work is done by BCrypt in ECB mode
++ * with the chaining done here. Key handles are cached by key.
++ * Operation: 1 encrypts, 0 decrypts. Cipher: 0 DES, 1 triple DES.
+  * ============================================================================ */
+ 
+ VOID __stdcall xbox_XcDESKeyParity(PUCHAR Key, ULONG KeyLength)
+ {
+-    (void)Key;
+-    (void)KeyLength;
++    ULONG i;
++    if (!Key)
++        return;
++    for (i = 0; i < KeyLength; i++) {
++        UCHAR v = (UCHAR)(Key[i] & 0xFE), c = v;
++        c ^= c >> 4; c ^= c >> 2; c ^= c >> 1;
++        Key[i] = (UCHAR)(v | ((c & 1u) ? 0u : 1u));             /* odd parity */
++    }
+ }
+ 
++#define DES_TAG 0x53454458u     /* "XDES" */
++
++typedef struct { uint32_t tag, cipher; UCHAR key[24]; } DesTable;
++
+ VOID __stdcall xbox_XcKeyTable(ULONG CipherSelect, PVOID KeyTable, const UCHAR* Key)
+ {
+-    (void)CipherSelect;
+-    (void)KeyTable;
+-    (void)Key;
++    XC_TRACE("KeyTable cipher %lu", (unsigned long)CipherSelect);
++    DesTable *t = (DesTable *)KeyTable;
++    if (!t || !Key)
++        return;
++    t->tag = DES_TAG;
++    t->cipher = CipherSelect ? 1u : 0u;
++    memset(t->key, 0, sizeof t->key);
++    memcpy(t->key, Key, CipherSelect ? 24u : 8u);
++}
++
++#if defined(_WIN32)
++typedef struct { uint32_t cipher; UCHAR key[24]; BCRYPT_KEY_HANDLE h; } DesKeyEnt;
++
++static BCRYPT_KEY_HANDLE des_key(const DesTable *t)
++{
++    static BCRYPT_ALG_HANDLE alg[2];
++    static DesKeyEnt cache[16];
++    static unsigned next;
++    static SRWLOCK lock = SRWLOCK_INIT;
++    BCRYPT_KEY_HANDLE h = NULL;
++    unsigned i;
++
++    AcquireSRWLockExclusive(&lock);
++    for (i = 0; i < 16; i++)
++        if (cache[i].h && cache[i].cipher == t->cipher && !memcmp(cache[i].key, t->key, sizeof t->key)) {
++            h = cache[i].h;
++            goto out;
++        }
++    if (!alg[t->cipher]) {
++        if (BCryptOpenAlgorithmProvider(&alg[t->cipher], t->cipher ? BCRYPT_3DES_ALGORITHM : BCRYPT_DES_ALGORITHM, NULL, 0) != 0)
++            goto out;
++        BCryptSetProperty(alg[t->cipher], BCRYPT_CHAINING_MODE, (PUCHAR)BCRYPT_CHAIN_MODE_ECB,
++                          sizeof(BCRYPT_CHAIN_MODE_ECB), 0);
++    }
++    if (BCryptGenerateSymmetricKey(alg[t->cipher], &h, NULL, 0, (PUCHAR)t->key, t->cipher ? 24u : 8u, 0) != 0) {
++        h = NULL;
++        goto out;
++    }
++    i = next++ % 16u;
++    if (cache[i].h)
++        BCryptDestroyKey(cache[i].h);
++    cache[i].cipher = t->cipher;
++    memcpy(cache[i].key, t->key, sizeof t->key);
++    cache[i].h = h;
++out:
++    ReleaseSRWLockExclusive(&lock);
++    return h;
+ }
+ 
++static void des_block(const DesTable *t, UCHAR *out, const UCHAR *in, int encrypt)
++{
++    BCRYPT_KEY_HANDLE h = (t && t->tag == DES_TAG) ? des_key(t) : NULL;
++    UCHAR buf[8];
++    ULONG got = 0;
++    memcpy(buf, in, 8);
++    if (!h) { memcpy(out, buf, 8); return; }
++    if (encrypt)
++        BCryptEncrypt(h, buf, 8, NULL, NULL, 0, out, 8, &got, 0);
++    else
++        BCryptDecrypt(h, buf, 8, NULL, NULL, 0, out, 8, &got, 0);
++}
++#else
++static void des_block(const DesTable *t, UCHAR *out, const UCHAR *in, int encrypt)
++{
++    (void)t; (void)encrypt;
++    memmove(out, in, 8);
++}
++#endif
++
+ VOID __stdcall xbox_XcBlockCrypt(ULONG CipherSelect, PVOID Output, PVOID Input, PVOID KeyTable, ULONG Operation)
+ {
+     (void)CipherSelect;
+-    (void)Output;
+-    (void)Input;
+-    (void)KeyTable;
+-    (void)Operation;
++    if (!Output || !Input)
++        return;
++    des_block((const DesTable *)KeyTable, (UCHAR *)Output, (const UCHAR *)Input, Operation != 0);
+ }
+ 
+ VOID __stdcall xbox_XcBlockCryptCBC(
+     ULONG CipherSelect, ULONG OutputLength, PVOID Output, PVOID Input,
+     PVOID KeyTable, ULONG Operation, PVOID FeedbackVector)
+ {
++    XC_TRACE("BlockCryptCBC cipher %lu len %lu op %lu", (unsigned long)CipherSelect, (unsigned long)OutputLength, (unsigned long)Operation);
++    UCHAR *out = (UCHAR *)Output, *fb = (UCHAR *)FeedbackVector;
++    const UCHAR *in = (const UCHAR *)Input;
++    const DesTable *t = (const DesTable *)KeyTable;
++    ULONG off, k;
+     (void)CipherSelect;
+-    (void)OutputLength;
+-    (void)Output;
+-    (void)Input;
+-    (void)KeyTable;
+-    (void)Operation;
+-    (void)FeedbackVector;
++    if (!out || !in || !fb)
++        return;
++    for (off = 0; off + 8 <= OutputLength; off += 8) {
++        UCHAR blk[8], save[8];
++        if (Operation) {
++            for (k = 0; k < 8; k++) blk[k] = (UCHAR)(in[off + k] ^ fb[k]);
++            des_block(t, out + off, blk, 1);
++            memcpy(fb, out + off, 8);
++        } else {
++            memcpy(save, in + off, 8);
++            des_block(t, blk, save, 0);
++            for (k = 0; k < 8; k++) out[off + k] = (UCHAR)(blk[k] ^ fb[k]);
++            memcpy(fb, save, 8);
++        }
++    }
+ }
+ 
+ VOID __stdcall xbox_XcCryptService(ULONG Operation, PVOID Param)
+ {
++    XC_TRACE("CryptService op %lu (stub)", (unsigned long)Operation);
+     (void)Operation;
+     (void)Param;
+ }
+diff --git a/src/kernel/kernel_hal.c b/src/kernel/kernel_hal.c
+index 45d548c..9a823c9 100644
+--- a/src/kernel/kernel_hal.c
++++ b/src/kernel/kernel_hal.c
+@@ -350,7 +350,7 @@ static int s_dpc_on;            /* RECOMP_DPC_ON_RAISE, under the gate */
+ static XBOX_THREAD_LOCAL int t_guest_thread;
+ static XBOX_THREAD_LOCAL int t_in_dpc;
+ static uint64_t s_irq_wait_ns;
+-static const char *const s_irq_names[XBOX_IRQ_LINES] = { "vblank", "apu", "ohci" };
++static const char *const s_irq_names[XBOX_IRQ_LINES] = { "vblank", "apu", "ohci", "nic" };
+ 
+ static struct {
+     volatile LONG posted[XBOX_IRQ_LINES], on_holder[XBOX_IRQ_LINES],
+diff --git a/src/kernel/kernel_xbox.c b/src/kernel/kernel_xbox.c
+index 1243f1a..f453090 100644
+--- a/src/kernel/kernel_xbox.c
++++ b/src/kernel/kernel_xbox.c
+@@ -10,6 +10,10 @@
+  */
+ 
+ #include "kernel.h"
++#include "nvnet.h"
++#include "console_id.h"
++#include <stdlib.h>
++#include <stdio.h>
+ #include <string.h>
+ #include <time.h>
+ 
+@@ -35,7 +39,7 @@ XBOX_HARDWARE_INFO xbox_HardwareInfo = {
+ XBOX_KRNL_VERSION xbox_KrnlVersion = {
+     .Major = 1,
+     .Minor = 0,
+-    .Build = 5849,
++    .Build = 5838,
+     .Qfe   = 1
+ };
+ 
+@@ -208,6 +212,8 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
+ 
+     xbox_log(XBOX_LOG_DEBUG, XBOX_LOG_XBOX,
+         "ExQueryNonVolatileSetting: index=0x%02X len=%u", ValueIndex, ValueLength);
++    if (getenv("RECOMP_XC_TRACE") && getenv("RECOMP_XC_TRACE")[0] == '1')
++        fprintf(stderr, "  [XC] ExQueryNonVolatileSetting 0x%X len %lu\n", (unsigned)ValueIndex, (unsigned long)ValueLength);
+ 
+     switch (ValueIndex) {
+     case XC_LANGUAGE:
+@@ -326,6 +332,69 @@ NTSTATUS __stdcall xbox_ExQueryNonVolatileSetting(
+         break;
+     }
+ 
++    case 0x101:     /* XC_FACTORY_ETHERNET_ADDR: the NIC model's (nvnet.c) */
++        if (ValueLength >= 6) {
++            xbox_ConsoleMac((uint8_t *)Value);
++            if (Type) *Type = 3;
++            if (ResultLength) *ResultLength = 6;
++        }
++        break;
++
++    /* The factory section and the block reads, from the player's own EEPROM
++     * (console_id.c): Xbox Live identifies a console by them. XNet reads the
++     * whole EEPROM (XC_MAX_ALL) at start-up for its identity. Without an
++     * EEPROM these fall to the default below as before. */
++    case 0x100:     /* XC_FACTORY_SERIAL_NUMBER */
++    case 0x102:     /* XC_FACTORY_ONLINE_KEY */
++    case 0x103:     /* XC_FACTORY_AV_REGION */
++    case 0x104:     /* XC_FACTORY_GAME_REGION */
++    case 0x1FF:     /* XC_MAX_FACTORY */
++    case 0xFFFE:    /* XC_ENCRYPTED_SECTION */
++    case 0xFFFF:    /* XC_MAX_ALL */
++        if (xbox_ConsoleHasEeprom()) {
++            const uint8_t *ee = xbox_ConsoleEeprom();
++            uint8_t all[256];
++            const uint8_t *src = NULL;
++            ULONG need = 0, type = 3;
++            uint32_t region;
++            switch (ValueIndex) {
++            case 0x100: src = ee + 0x34; need = 12; break;
++            case 0x102: src = ee + 0x48; need = 16; break;
++            case 0x103: src = ee + 0x58; need = 4; type = 4; break;
++            case 0x104:
++                region = xbox_ConsoleGameRegion();
++                if (!region) region = 1;                 /* North America, the disc's */
++                memcpy(all, &region, 4); src = all; need = 4; type = 4;
++                break;
++            case 0x1FF: src = ee + 0x30; need = 0x30; break;
++            case 0xFFFE: src = ee; need = 0x30; break;
++            default: {
++                /* the EEPROM with this runtime's user settings over 0x60..0xBF */
++                ULONG rl = 0;
++                memcpy(all, ee, 256);
++                if (xbox_ExQueryNonVolatileSetting(XC_MAX_OS, NULL, all + 0x60, 0x60, &rl) == STATUS_SUCCESS) {
++                    uint32_t c = xbox_EepromChecksum(all + 0x64, 0x5C);
++                    memcpy(all + 0x60, &c, 4);
++                }
++                src = all; need = 256;
++                break;
++            }
++            }
++            if (Type) *Type = type;
++            if (ResultLength) *ResultLength = need;
++            if (ValueLength < need)
++                return 0xC0000023L;                      /* STATUS_BUFFER_TOO_SMALL */
++            memcpy(Value, src, need);
++            break;
++        }
++        /* no EEPROM: as before */
++        xbox_log(XBOX_LOG_WARN, XBOX_LOG_XBOX,
++            "ExQueryNonVolatileSetting: unhandled index 0x%02X", ValueIndex);
++        memset(Value, 0, ValueLength);
++        if (Type) *Type = 4;
++        if (ResultLength) *ResultLength = ValueLength;
++        break;
++
+     default:
+         xbox_log(XBOX_LOG_WARN, XBOX_LOG_XBOX,
+             "ExQueryNonVolatileSetting: unhandled index 0x%02X", ValueIndex);
+@@ -360,11 +429,25 @@ NTSTATUS __stdcall xbox_ExSaveNonVolatileSetting(
+  * NIC. For PC, we report link-up since we'll handle networking differently.
+  * ============================================================================ */
+ 
++/* RECOMP_PHY_LINK=0: report the Ethernet cable as unplugged.
++ *
++ * Link-up is the default, but no network adapter is modelled behind it, so a
++ * title whose network stack starts on its own goes looking for an address
++ * that never comes. Counter-Strike starts one for every game, single player
++ * included (its local server binds through XNet): with the link up, XNet ran
++ * DHCP against no NIC and the map load waited out its 20 s timeout before the
++ * game gave up ("Could not get TCP/IP address, TCP/IP disabled") and went on
++ * -- polling this 200,000 times a second meanwhile. With the link down XNet
++ * gives up at once, as on a console with no cable. */
+ ULONG __stdcall xbox_PhyGetLinkState(BOOLEAN Verify)
+ {
++    static int link = -1;
+     (void)Verify;
+-    /* Return link up, 100 Mbps, full duplex */
+-    return 0x01; /* XNET_ETHERNET_LINK_ACTIVE */
++    if (link < 0) {
++        const char *e = getenv("RECOMP_PHY_LINK");
++        link = !(e && *e == '0');
++    }
++    return link ? 0x01u : 0u;   /* XNET_ETHERNET_LINK_ACTIVE, or nothing */
+ }
+ 
+ NTSTATUS __stdcall xbox_PhyInitialize(BOOLEAN ForceReset, PVOID Param2)
+diff --git a/src/kernel/nvnet.c b/src/kernel/nvnet.c
+new file mode 100644
+index 0000000..cb12f98
+--- /dev/null
++++ b/src/kernel/nvnet.c
+@@ -0,0 +1,815 @@
++/*
++ * nvnet.c -- the MCPX Ethernet controller, enough for the XDK's own driver.
++ *
++ * Register map and descriptor format as the nForce MAC (forcedeth, and xemu's
++ * model of the Xbox's): an 8-byte descriptor {buffer, length, flags}, TX
++ * length stored minus one, VALID/AVAIL in flag bit 15 handing a descriptor to
++ * the controller. The driver programs the ring bases and sizes, sets the
++ * transmitter and receiver going, and kicks TX through TX_RX_CONTROL; the
++ * controller walks the rings, raises TX/RX in IRQ_STATUS, and the title's ISR
++ * (connected on vector 4) acknowledges by writing the bits back.
++ *
++ * Registers are answered by trapping the page (PAGE_NOACCESS) and decoding
++ * the faulting instruction, as the OHCI model does. A device thread receives
++ * frames from the link and raises interrupts; register accesses come from
++ * guest threads. One lock guards the register file and the rings, and is
++ * never held while guest code runs.
++ */
++#include "nvnet.h"
++#include "nvnet_link.h"
++#include "console_id.h"
++#include "nvnet_nat.h"
++#include "../platform/mmio_decode.h"
++#include "xbox_memory_layout.h"
++#include "kernel.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <stddef.h>
++
++extern ptrdiff_t xbox_GetMemoryOffset(void);
++
++#if defined(_WIN32)
++
++typedef void (*recomp_func_t)(void);
++extern recomp_func_t recomp_lookup(uint32_t xbox_va);
++extern int  xbox_worker_stack_alloc(void);
++extern void xbox_worker_stack_free(int slot);
++extern uint32_t xbox_GetConnectedInterrupt(uint32_t vector);
++extern __declspec(thread) uint32_t g_eax, g_ecx, g_edx, g_esp;
++extern __declspec(thread) uint32_t g_ebx, g_esi, g_edi;
++extern __declspec(thread) uint32_t g_fs_base;
++extern uint32_t xbox_AllocThreadTib(void);
++
++#define NIC_BASE    0xFEF00000u
++#define NIC_PAGE    0x1000u
++#define NIC_REGS    0x400u
++#define NIC_VECTOR  4u          /* HalGetInterruptVector(4): the NIC's IRQ */
++
++/* Registers (byte offsets) */
++#define R_IRQ_STATUS        0x000
++#define R_IRQ_MASK          0x004
++#define R_TX_CONTROL        0x084
++#define R_TX_STATUS         0x088
++#define R_PACKET_FILTER     0x08C
++#define R_RX_CONTROL        0x094
++#define R_RX_STATUS         0x098
++#define R_MAC_A             0x0A8
++#define R_MAC_B             0x0AC
++#define R_MCAST_ADDR_A      0x0B0
++#define R_MCAST_ADDR_B      0x0B4
++#define R_MCAST_MASK_A      0x0B8
++#define R_MCAST_MASK_B      0x0BC
++#define R_TX_RING           0x100
++#define R_RX_RING           0x104
++#define R_RING_SIZE         0x108
++#define R_LINKSPEED         0x110
++#define R_TX_CUR            0x11C
++#define R_RX_CUR            0x120
++#define R_SETUP5            0x130
++#define R_TX_NEXT           0x134
++#define R_RX_NEXT           0x138
++#define R_TXRX_CONTROL      0x144
++#define R_MII_STATUS        0x180
++#define R_ADAPTER_CONTROL   0x188
++#define R_MDIO_ADDR         0x190
++#define R_MDIO_DATA         0x194
++#define R_POWERSTATE        0x26C
++
++#define IRQ_RX          0x02u
++#define IRQ_RX_NOBUF    0x04u
++#define IRQ_TX          0x10u
++#define IRQ_MIIEVENT    0x40u
++
++#define TXRX_KICK       0x01u
++#define TXRX_BIT1       0x02u
++#define TXRX_DMA_OFF    0x04u
++#define TXRX_IDLE       0x08u
++#define TXRX_RESET      0x10u
++
++#define ADAPTER_LINKUP  0x04u
++#define MDIO_INUSE      0x8000u
++#define MDIO_WRITE      0x0400u
++#define FILTER_MYADDR   0x20u
++#define SETUP5_BIT31    0x80000000u
++#define MII_LINKCHANGE  0x08u
++
++#define TX_LAST         0x0001u
++#define TX_LAST1        0x0100u
++#define TX_VALID        0x8000u
++#define TX_ERRBITS      0x7C08u     /* RETRYERROR, DEFERRED..ERROR */
++#define RX_DESCVALID    0x0001u
++#define RX_BIT4         0x0010u
++#define RX_AVAIL        0x8000u
++
++#define RXQ             64
++
++typedef struct { uint8_t data[NVLINK_MAX_FRAME]; int len; } Frame;
++
++static int s_enabled;
++static CRITICAL_SECTION s_lock;
++static uint32_t s_reg[NIC_REGS / 4];
++static uint16_t s_phy[32];
++static uint8_t  s_mac[6];
++static uint8_t  s_txbuf[NVLINK_MAX_FRAME];
++static int      s_txlen;
++static Frame    s_rxq[RXQ];
++static int      s_rxq_head, s_rxq_n;
++static unsigned s_reads, s_writes, s_undecoded, s_tx_frames, s_rx_frames, s_rx_dropped, s_irqs;
++static int      s_trace;
++static unsigned s_rx_link, s_rx_filtered, s_stat_sum;
++static DWORD    s_stat_at;
++
++/* An Ethernet address for the log: the maker prefix only (a console's address
++ * is part of the identity it registered with Xbox Live, and logs are sent with
++ * problem reports). Broadcast is shown whole. */
++static void mac_text(const uint8_t *m, char out[20])
++{
++    if (m[0] == 0xFF && m[1] == 0xFF && m[2] == 0xFF && m[3] == 0xFF && m[4] == 0xFF && m[5] == 0xFF)
++        strcpy(out, "FF:FF:FF:FF:FF:FF");
++    else
++        sprintf(out, "%02X:%02X:%02X:..", m[0], m[1], m[2]);
++}
++
++/* One line about a frame for the log: MACs, and IPv4/UDP addresses and ports. */
++static void frame_desc(const uint8_t *f, int n, char *out, size_t cap)
++{
++    char src[20], dst[20];
++    int k;
++    mac_text(f + 6, src); mac_text(f, dst);
++    k = snprintf(out, cap, "%d B %s->%s %02X%02X", n, src, dst, f[12], f[13]);
++    if (n >= 34 && f[12] == 8 && f[13] == 0 && k > 0 && (size_t)k < cap) {
++        const uint8_t *ip = f + 14;
++        int ihl = (ip[0] & 15) * 4;
++        k += snprintf(out + k, cap - (size_t)k, " %u.%u.%u.%u->%u.%u.%u.%u p%u", ip[12], ip[13], ip[14], ip[15],
++                      ip[16], ip[17], ip[18], ip[19], ip[9]);
++        if (ip[9] == 17 && n >= 14 + ihl + 4 && k > 0 && (size_t)k < cap)
++            snprintf(out + k, cap - (size_t)k, " udp %u->%u", ip[ihl] << 8 | ip[ihl + 1], ip[ihl + 2] << 8 | ip[ihl + 3]);
++    }
++}
++
++#define REG(o) s_reg[(o) / 4]
++
++/* ---- DMA: the driver hands over physical addresses (see ohci.c) ---------- */
++#define CONTIG_BASE 0x80000000u
++#define CONTIG_SIZE (64u * 1024u * 1024u)
++
++/* XNet builds its rings in contiguous memory but its packet buffers in the
++ * pool, and MmGetPhysicalAddress passes a pool address through unchanged:
++ * the same number can name either. A heap page the title named through
++ * MmGetPhysicalAddress is RAM (xbox_PhysRamNamedAt); otherwise an address
++ * below the window's high-water mark is the window's. */
++static uint32_t bus_resolve(uint32_t addr)
++{
++    if (addr >= g_xbox_image_lo && addr < g_xbox_image_hi)
++        return addr;
++    if (xbox_PhysRamNamedAt(addr))
++        return addr;
++    if (addr && addr < xbox_ContiguousAllocatedBytes())
++        return CONTIG_BASE + addr;
++    return addr;
++}
++
++static uint8_t *guest(uint32_t phys, uint32_t bytes)
++{
++    uint32_t va = bus_resolve(phys);
++    size_t mapped = xbox_GetMappedSize();
++    if (!va || !mapped)
++        return NULL;
++    if (va >= CONTIG_BASE && (uint64_t)va + bytes <= (uint64_t)CONTIG_BASE + CONTIG_SIZE)
++        return (uint8_t *)xbox_GetMemoryOffset() + va;
++    /* Past the end of RAM but below the window: one of the runtime's RAM
++     * mirrors ("RAM mirror: 28/28 views mapped"), the same bytes as the
++     * address modulo the RAM size, as the hardware's address lines wrap.
++     * MmGetPhysicalAddress passes a heap address through unchanged, and this
++     * runtime's heap can hand out mirror addresses: Auto Modellista's XNet
++     * built its DHCP discover at 0x056475A6 (RAM 0x016475A6), and every frame
++     * went out empty until this. */
++    if (va >= mapped && va < CONTIG_BASE)
++        va = (uint32_t)(va % mapped);
++    if ((uint64_t)va + bytes <= (uint64_t)mapped)
++        return (uint8_t *)xbox_GetMemoryOffset() + va;
++    return NULL;
++}
++
++/* ---- identity ------------------------------------------------------------ */
++void xbox_ConsoleMac(uint8_t mac[6])
++{
++    const char *e = getenv("RECOMP_XBOX_MAC");
++    unsigned v[6];
++    if (e && sscanf(e, "%x:%x:%x:%x:%x:%x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 6) {
++        int i;
++        for (i = 0; i < 6; i++) mac[i] = (uint8_t)v[i];
++        return;
++    }
++    if (xbox_ConsoleHasEeprom()) {          /* the player's console's (console_id.c) */
++        memcpy(mac, xbox_ConsoleEeprom() + 0x40, 6);
++        return;
++    }
++    {
++        char name[256];
++        DWORD n = sizeof name;
++        uint32_t h = 2166136261u;
++        DWORD i;
++        if (!GetComputerNameA(name, &n)) { strcpy(name, "xbox"); n = 4; }
++        for (i = 0; i < n; i++) h = (h ^ (uint8_t)name[i]) * 16777619u;
++        mac[0] = 0x00; mac[1] = 0x50; mac[2] = 0xF2;
++        mac[3] = (uint8_t)(h >> 16); mac[4] = (uint8_t)(h >> 8); mac[5] = (uint8_t)h;
++    }
++}
++
++/* ---- rings ------------------------------------------------------------- */
++static uint32_t ring_entries(int tx)
++{
++    uint32_t rs = REG(R_RING_SIZE);
++    return (tx ? (rs & 0xFFFFu) : (rs >> 16)) + 1u;
++}
++
++/* The descriptor to work on: NEXT, pulled back to the base when it is outside
++ * the ring, and CUR made to match. */
++static uint32_t ring_at(int tx)
++{
++    uint32_t base = REG(tx ? R_TX_RING : R_RX_RING);
++    uint32_t end = base + ring_entries(tx) * 8u;
++    uint32_t next = REG(tx ? R_TX_NEXT : R_RX_NEXT);
++    if (next < base || next + 8u > end)
++        next = base;
++    REG(tx ? R_TX_NEXT : R_RX_NEXT) = next;
++    REG(tx ? R_TX_CUR : R_RX_CUR) = next;
++    return next;
++}
++
++static void ring_advance(int tx)
++{
++    uint32_t base = REG(tx ? R_TX_RING : R_RX_RING);
++    uint32_t end = base + ring_entries(tx) * 8u;
++    uint32_t next = REG(tx ? R_TX_CUR : R_RX_CUR) + 8u;
++    if (next >= end)
++        next = base;
++    REG(tx ? R_TX_NEXT : R_RX_NEXT) = next;
++}
++
++static int dma_on(void)
++{
++    return !(REG(R_TXRX_CONTROL) & TXRX_DMA_OFF);
++}
++
++static void rxq_push(const uint8_t *f, int len)
++{
++    Frame *fr;
++    if (s_rxq_n >= RXQ || len > NVLINK_MAX_FRAME) { s_rx_dropped++; return; }
++    fr = &s_rxq[(s_rxq_head + s_rxq_n) % RXQ];
++    memcpy(fr->data, f, (size_t)len);
++    fr->len = len;
++    s_rxq_n++;
++}
++
++/* ---- DHCP, answered here --------------------------------------------------
++ * XNet starts with DHCP for every game, single player included, and waits out
++ * a 20 s timeout before falling back when nobody answers -- once per map load.
++ * A console on a LAN with no router is in the same place, so the NIC answers
++ * its own DHCP at once: 169.254.x.y/16 from the MAC, no gateway, no DNS. Every
++ * instance on the link is then on one subnet, which is what system link needs.
++ * RECOMP_NET_DHCP=0 lets the request out instead. */
++static uint16_t ip_csum(const uint8_t *p, int n)
++{
++    uint32_t s = 0;
++    int i;
++    for (i = 0; i + 1 < n; i += 2) s += (uint32_t)(p[i] << 8 | p[i + 1]);
++    if (n & 1) s += (uint32_t)p[n - 1] << 8;
++    while (s >> 16) s = (s & 0xFFFFu) + (s >> 16);
++    return (uint16_t)~s;
++}
++
++/* peer: the request came over the link from an xemu (nvlink_last_from_xemu),
++ * whose udp backend has no DHCP server. It gets the address its MAC gives
++ * under the same rule -- the same subnet as ours, which system link needs --
++ * but no router and no DNS (its traffic is not ours to route), and the
++ * answer goes back to it over the link. */
++static int dhcp_answer_for(const uint8_t *f, int len, int peer)
++{
++    static const uint8_t srv_mac[6] = { 0x00, 0x50, 0xF2, 0x00, 0x00, 0x01 };
++    const uint8_t *ip, *udp, *bp, *opt;
++    const uint8_t *m = peer ? f + 6 : s_mac;
++    uint8_t r[400], *rb, *o;
++    int ihl, type = 0, i, blen;
++    uint8_t yi[4], sv[4] = { 169, 254, 0, 1 };
++
++    if (len < 14 + 20 + 8 + 240 || f[12] != 0x08 || f[13] != 0x00)
++        return 0;
++    ip = f + 14;
++    ihl = (ip[0] & 15) * 4;
++    if (ip[9] != 17 || len < 14 + ihl + 8 + 240)
++        return 0;
++    udp = ip + ihl;
++    if (udp[0] != 0 || udp[1] != 68 || udp[2] != 0 || udp[3] != 67)
++        return 0;
++    bp = udp + 8;
++    if (bp[0] != 1 || bp[236] != 99 || bp[237] != 130 || bp[238] != 83 || bp[239] != 99)
++        return 0;
++    for (opt = bp + 240; opt < f + len && *opt != 255; ) {
++        if (*opt == 0) { opt++; continue; }
++        if (opt + 2 > f + len) break;
++        if (opt[0] == 53 && opt[1] >= 1) type = opt[2];
++        opt += 2 + opt[1];
++    }
++    if (type != 1 && type != 3)             /* DISCOVER, REQUEST */
++        return type != 0;                   /* other DHCP: swallow */
++    if (nat_enabled()) {
++        /* behind the router (nvnet_nat.c): 10.x.y.z/8 from the MAC, every
++         * console on one subnet for system link, 10.0.0.1 the way out */
++        yi[0] = 10; yi[1] = m[3]; yi[2] = m[4]; yi[3] = (uint8_t)(2 + m[5] % 252);
++        sv[0] = 10; sv[1] = 0; sv[2] = 0; sv[3] = 1;
++    } else {
++        yi[0] = 169; yi[1] = 254;
++        yi[2] = (uint8_t)(1 + m[4] % 253); yi[3] = (uint8_t)(1 + (m[5] ^ m[3]) % 253);
++    }
++
++    memset(r, 0, sizeof r);
++    memset(r, 0xFF, 6); memcpy(r + 6, srv_mac, 6); r[12] = 0x08; r[13] = 0x00;
++    rb = r + 14 + 20 + 8;
++    rb[0] = 2; rb[1] = 1; rb[2] = 6;
++    memcpy(rb + 4, bp + 4, 4);              /* xid */
++    memcpy(rb + 10, bp + 10, 2);            /* flags */
++    memcpy(rb + 16, yi, 4);                 /* yiaddr */
++    memcpy(rb + 20, sv, 4);                 /* siaddr */
++    memcpy(rb + 28, bp + 28, 16);           /* chaddr */
++    rb[236] = 99; rb[237] = 130; rb[238] = 83; rb[239] = 99;
++    o = rb + 240;
++    *o++ = 53; *o++ = 1; *o++ = (uint8_t)(type == 1 ? 2 : 5);   /* OFFER / ACK */
++    *o++ = 54; *o++ = 4; memcpy(o, sv, 4); o += 4;
++    *o++ = 51; *o++ = 4; *o++ = 0xFF; *o++ = 0xFF; *o++ = 0xFF; *o++ = 0xFF;
++    if (nat_enabled() && !peer) {
++        uint32_t dns[2];
++        int nd = nat_dns_servers(dns), k;
++        *o++ = 1; *o++ = 4; *o++ = 255; *o++ = 0; *o++ = 0; *o++ = 0;          /* 255.0.0.0 */
++        *o++ = 3; *o++ = 4; memcpy(o, sv, 4); o += 4;                         /* router */
++        if (nd) {
++            *o++ = 6; *o++ = (uint8_t)(4 * nd);                               /* DNS */
++            for (k = 0; k < nd; k++) { memcpy(o, &dns[k], 4); o += 4; }
++        }
++    } else if (nat_enabled()) {
++        *o++ = 1; *o++ = 4; *o++ = 255; *o++ = 0; *o++ = 0; *o++ = 0;          /* 255.0.0.0, no router */
++    } else {
++        *o++ = 1;  *o++ = 4; *o++ = 255; *o++ = 255; *o++ = 0; *o++ = 0;
++    }
++    *o++ = 255;
++    blen = (int)(o - rb);
++    if (blen < 300) blen = 300;
++    {   /* UDP 67 -> 68, no checksum; IPv4 to broadcast */
++        uint8_t *u = r + 14 + 20, *h = r + 14;
++        int ulen = 8 + blen;
++        u[0] = 0; u[1] = 67; u[2] = 0; u[3] = 68;
++        u[4] = (uint8_t)(ulen >> 8); u[5] = (uint8_t)ulen;
++        h[0] = 0x45; h[2] = (uint8_t)((20 + ulen) >> 8); h[3] = (uint8_t)(20 + ulen);
++        h[8] = 64; h[9] = 17;
++        memcpy(h + 12, sv, 4);
++        h[16] = h[17] = h[18] = h[19] = 255;
++        i = ip_csum(h, 20); h[10] = (uint8_t)(i >> 8); h[11] = (uint8_t)i;
++        if (peer) nvlink_send_xemu(r, 14 + 20 + ulen);
++        else rxq_push(r, 14 + 20 + ulen);
++    }
++    if (peer) {
++        static unsigned npeer;
++        if (npeer++ < 4)
++            fprintf(stderr, "  [NVNET] xemu's DHCP %s answered: same subnet, no router\n", type == 1 ? "discover" : "request");
++    }
++    if (s_trace)
++        fprintf(stderr, "  [NVNET] DHCP %s ->%u.%u.%u.%u\n", type == 1 ? "discover" : "request", yi[0], yi[1], yi[2], yi[3]);
++    return 1;
++}
++
++static int dhcp_answer(const uint8_t *f, int len) { return dhcp_answer_for(f, len, 0); }
++
++static int s_dhcp_local = 1;
++
++/* A frame from the router (nvnet_nat.c) for the console: into the receive
++ * queue. The lock is the NIC's; a transmit already holding it re-enters. */
++static void nic_inject(const uint8_t *f, int len)
++{
++    EnterCriticalSection(&s_lock);
++    rxq_push(f, len);
++    LeaveCriticalSection(&s_lock);
++}
++
++static void tx_kick(void)
++{
++    uint32_t n = ring_entries(1), i;
++    int sent = 0;
++    if (!(REG(R_TX_CONTROL) & 1u) || !dma_on() || !REG(R_TX_RING))
++        return;
++    for (i = 0; i < n; i++) {
++        uint32_t at = ring_at(1);
++        uint8_t *d = guest(at, 8);
++        uint32_t buf, len;
++        uint16_t flags;
++        uint8_t *src;
++        if (!d) break;
++        memcpy(&buf, d, 4);
++        len = (uint32_t)*(uint16_t *)(d + 4) + 1u;
++        flags = *(uint16_t *)(d + 6);
++        if (!(flags & TX_VALID))
++            break;
++        src = guest(buf, len);
++        if (s_trace && s_tx_frames < 8)
++            fprintf(stderr, "  [NVNET] tx desc %08X buf %08X -> %08X len %u flags %04X contig %08X img %08X-%08X\n",
++                    at, buf, bus_resolve(buf), len, flags, xbox_ContiguousAllocatedBytes(), g_xbox_image_lo, g_xbox_image_hi);
++        if (src && s_txlen + (int)len <= NVLINK_MAX_FRAME) {
++            memcpy(s_txbuf + s_txlen, src, len);
++            s_txlen += (int)len;
++        }
++        flags &= (uint16_t)~(TX_VALID | TX_ERRBITS);
++        *(uint16_t *)(d + 6) = flags;
++        ring_advance(1);
++        if (flags & (TX_LAST | TX_LAST1)) {
++            if (s_tx_frames < (s_trace ? 200u : 16u)) {
++                char dsc[160];
++                frame_desc(s_txbuf, s_txlen, dsc, sizeof dsc);
++                fprintf(stderr, "  [NVNET] tx %s\n", dsc);
++            }
++            if (!(s_dhcp_local && dhcp_answer(s_txbuf, s_txlen)) && !nat_from_console(s_txbuf, s_txlen))
++                nvlink_send(s_txbuf, s_txlen);
++            s_tx_frames++;
++            s_txlen = 0;
++            sent = 1;
++        }
++    }
++    if (sent)
++        REG(R_IRQ_STATUS) |= IRQ_TX;
++}
++
++static int rx_accept(const uint8_t *f, int len)
++{
++    static const uint8_t bcast[6] = { 255, 255, 255, 255, 255, 255 };
++    uint8_t mine[6];
++    uint32_t a = REG(R_MAC_A), b = REG(R_MAC_B);
++    if (len < 14)
++        return 0;
++    if (!memcmp(f, bcast, 6))
++        return 1;
++    if (!(REG(R_PACKET_FILTER) & FILTER_MYADDR))
++        return 1;
++    if (f[0] & 1u) {            /* multicast: the masked compare */
++        uint32_t ma = REG(R_MCAST_ADDR_A), mb = REG(R_MCAST_ADDR_B);
++        uint32_t ka = REG(R_MCAST_MASK_A), kb = REG(R_MCAST_MASK_B);
++        uint32_t fa = (uint32_t)f[0] | ((uint32_t)f[1] << 8) | ((uint32_t)f[2] << 16) | ((uint32_t)f[3] << 24);
++        uint32_t fb = (uint32_t)f[4] | ((uint32_t)f[5] << 8);
++        return (fa & ka) == (ma & ka) && (fb & kb & 0xFFFFu) == (mb & kb & 0xFFFFu);
++    }
++    mine[0] = (uint8_t)a; mine[1] = (uint8_t)(a >> 8); mine[2] = (uint8_t)(a >> 16); mine[3] = (uint8_t)(a >> 24);
++    mine[4] = (uint8_t)b; mine[5] = (uint8_t)(b >> 8);
++    return !memcmp(f, mine, 6);
++}
++
++/* Queued frames into RX descriptors the driver has made available. */
++static void rx_deliver(void)
++{
++    while (s_rxq_n) {
++        Frame *fr = &s_rxq[s_rxq_head];
++        uint32_t at, buf;
++        uint8_t *d, *dst;
++        uint16_t flags, cap;
++        if (!(REG(R_RX_CONTROL) & 1u) || !dma_on() || !REG(R_RX_RING))
++            return;
++        at = ring_at(0);
++        d = guest(at, 8);
++        if (!d) return;
++        flags = *(uint16_t *)(d + 6);
++        if (!(flags & RX_AVAIL))
++            return;                         /* no buffer yet: keep it queued */
++        memcpy(&buf, d, 4);
++        cap = (uint16_t)(*(uint16_t *)(d + 4) + 1u);
++        if (fr->len <= cap && (dst = guest(buf, (uint32_t)fr->len)) != NULL) {
++            memcpy(dst, fr->data, (size_t)fr->len);
++            *(uint16_t *)(d + 4) = (uint16_t)fr->len;
++            *(uint16_t *)(d + 6) = RX_BIT4 | RX_DESCVALID;
++            s_rx_frames++;
++        } else {
++            *(uint16_t *)(d + 6) = RX_BIT4 | RX_DESCVALID | 0x4000u;    /* RX_ERROR */
++            s_rx_dropped++;
++        }
++        ring_advance(0);
++        REG(R_IRQ_STATUS) |= IRQ_RX;
++        s_rxq_head = (s_rxq_head + 1) % RXQ;
++        s_rxq_n--;
++    }
++}
++
++/* ---- registers --------------------------------------------------------- */
++static void phy_reset(void)
++{
++    memset(s_phy, 0, sizeof s_phy);
++    s_phy[0] = 0x1100;      /* BMCR: autoneg on, full duplex */
++    s_phy[1] = 0x782D;      /* BMSR: 10/100 capable, autoneg complete, link up */
++    s_phy[2] = 0x0000; s_phy[3] = 0x0000;
++    s_phy[4] = 0x01E1;      /* ANAR: 10/100 half/full */
++    s_phy[5] = 0x45E1;      /* ANLPAR: the same, acknowledged */
++}
++
++static void nic_reset(void)
++{
++    memset(s_reg, 0, sizeof s_reg);
++    REG(R_TXRX_CONTROL) = TXRX_IDLE;
++    REG(R_ADAPTER_CONTROL) = ADAPTER_LINKUP;
++    REG(R_LINKSPEED) = 100;
++    REG(R_POWERSTATE) = 0x8000u;            /* powered up */
++    phy_reset();
++    s_txlen = 0;
++}
++
++static uint32_t nic_read32(uint32_t off)
++{
++    uint32_t v;
++    if (off >= NIC_REGS)
++        return 0;
++    v = s_reg[off / 4];
++    switch (off) {
++    case R_TXRX_CONTROL: v |= TXRX_IDLE; break;
++    case R_ADAPTER_CONTROL: v |= ADAPTER_LINKUP; break;
++    case R_MDIO_ADDR: v &= ~MDIO_INUSE; break;
++    case R_TX_STATUS: case R_RX_STATUS: v = 0; break;      /* never busy */
++    }
++    return v;
++}
++
++static void nic_write32(uint32_t off, uint32_t v)
++{
++    if (off >= NIC_REGS)
++        return;
++    switch (off) {
++    case R_IRQ_STATUS:
++    case R_MII_STATUS:
++        s_reg[off / 4] &= ~v;                   /* write 1 to clear */
++        return;
++    case R_MDIO_ADDR: {
++        uint32_t phyaddr = (v >> 5) & 0x1Fu, reg = v & 0x1Fu;
++        if (v & MDIO_WRITE) {
++            if (phyaddr == 1) s_phy[reg] = (uint16_t)REG(R_MDIO_DATA);
++        } else {
++            REG(R_MDIO_DATA) = phyaddr == 1 ? s_phy[reg] : 0xFFFFFFFFu;
++        }
++        REG(R_MDIO_ADDR) = v & ~MDIO_INUSE;
++        return;
++    }
++    case R_TXRX_CONTROL:
++        if (v == 0)
++            REG(R_SETUP5) |= SETUP5_BIT31;
++        if (v & TXRX_BIT1)
++            REG(R_IRQ_STATUS) = 0;
++        if (v & TXRX_RESET) {
++            REG(R_TX_CUR) = REG(R_TX_NEXT) = REG(R_TX_RING);
++            REG(R_RX_CUR) = REG(R_RX_NEXT) = REG(R_RX_RING);
++            s_txlen = 0;
++        }
++        REG(R_TXRX_CONTROL) = v & ~(TXRX_KICK | TXRX_IDLE);
++        if (v & TXRX_KICK)
++            tx_kick();
++        rx_deliver();
++        return;
++    case R_TX_RING:
++        REG(R_TX_RING) = v; REG(R_TX_CUR) = REG(R_TX_NEXT) = v;
++        return;
++    case R_RX_RING:
++        REG(R_RX_RING) = v; REG(R_RX_CUR) = REG(R_RX_NEXT) = v;
++        return;
++    }
++    s_reg[off / 4] = v;
++    if (off == R_RX_CONTROL)
++        rx_deliver();
++}
++
++static uint64_t nic_read(void *dev, uint32_t off, int size)
++{
++    uint32_t v;
++    (void)dev;
++    EnterCriticalSection(&s_lock);
++    s_reads++;
++    v = nic_read32(off & ~3u);
++    LeaveCriticalSection(&s_lock);
++    if (size == 8) {
++        uint64_t hi;
++        EnterCriticalSection(&s_lock);
++        hi = nic_read32((off & ~3u) + 4);
++        LeaveCriticalSection(&s_lock);
++        return v | (hi << 32);
++    }
++    v >>= (off & 3u) * 8u;
++    if (size == 1) return v & 0xFFu;
++    if (size == 2) return v & 0xFFFFu;
++    return v;
++}
++
++static void nic_write(void *dev, uint32_t off, uint64_t val, int size)
++{
++    (void)dev;
++    EnterCriticalSection(&s_lock);
++    s_writes++;
++    if (s_trace && s_writes < 200)
++        fprintf(stderr, "  [NVNET] w %03X = %08X (%d)\n", off, (uint32_t)val, size);
++    if (size == 8) {
++        nic_write32(off, (uint32_t)val);
++        nic_write32(off + 4, (uint32_t)(val >> 32));
++    } else if (size == 4) {
++        nic_write32(off, (uint32_t)val);
++    } else {                                    /* merge a narrow write */
++        uint32_t sh = (off & 3u) * 8u, m = (size == 1 ? 0xFFu : 0xFFFFu) << sh;
++        uint32_t cur = s_reg[(off & ~3u) / 4];
++        nic_write32(off & ~3u, (cur & ~m) | (((uint32_t)val << sh) & m));
++    }
++    LeaveCriticalSection(&s_lock);
++}
++
++int xbox_NvnetOwnsAddress(uint32_t va)
++{
++    return s_enabled && va >= NIC_BASE && va < NIC_BASE + NIC_PAGE;
++}
++
++int xbox_NvnetHandleMmio(void *ctx, uint32_t va)
++{
++    int ok;
++    if (!xbox_NvnetOwnsAddress(va))
++        return 0;
++    ok = mmio_emulate((PCONTEXT)ctx, va - NIC_BASE, NULL, nic_read, nic_write);
++    if (!ok && s_undecoded++ < 20) {
++        const uint8_t *ip = (const uint8_t *)((PCONTEXT)ctx)->Rip;
++        fprintf(stderr, "  [NVNET] undecoded access at +0x%03X: %02X %02X %02X %02X %02X %02X\n",
++                va - NIC_BASE, ip[0], ip[1], ip[2], ip[3], ip[4], ip[5]);
++    }
++    return ok;
++}
++
++/* ---- interrupts -------------------------------------------------------- */
++/* XNet asks HalGetInterruptVector for the NIC's level (4); a route that
++ * answers 0 leaves it connected on vector 0, which nothing else uses. */
++static uint32_t nic_kint(void)
++{
++    uint32_t k = xbox_GetConnectedInterrupt(NIC_VECTOR);
++    return k ? k : xbox_GetConnectedInterrupt(0);
++}
++
++static int isr_call(void)
++{
++    uint32_t kint = nic_kint();
++    uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
++    uint32_t routine, context;
++    recomp_func_t fn;
++    if (!kint)
++        return -1;
++    routine = *(uint32_t *)(mem + kint + 0);
++    context = *(uint32_t *)(mem + kint + 4);
++    if (!routine || !(fn = recomp_lookup(routine)))
++        return -1;
++    g_esp -= 4; *(uint32_t *)(mem + g_esp) = context;
++    g_esp -= 4; *(uint32_t *)(mem + g_esp) = kint;
++    g_esp -= 4; *(uint32_t *)(mem + g_esp) = 0xDEADBEEFu;
++    { int irql = xbox_IrqlEnterInterrupt(16); fn(); xbox_IrqlLeaveInterrupt(irql); }
++    s_irqs++;
++    return (int)(g_eax & 1u);
++}
++
++static void isr_on_holder(void)
++{
++    isr_call();
++}
++
++static void isr_on_worker(void)
++{
++    int slot = xbox_worker_stack_alloc();
++    if (slot < 0)
++        return;
++    g_esp = XBOX_WORKER_STACK_TOP(slot);
++    g_eax = g_ecx = g_edx = g_ebx = g_esi = g_edi = 0;
++    isr_call();
++    xbox_worker_stack_free(slot);
++}
++
++/* Level-triggered: called each pass while an unmasked source is set. */
++static void raise_line(void)
++{
++    static unsigned held_off;
++    int gated;
++    xbox_IrqSetHandler(XBOX_IRQ_NIC, isr_on_holder);
++    if (xbox_IrqSafePointsOn()) {
++        int how = xbox_IrqPost(XBOX_IRQ_NIC);
++        if (how == XBOX_IRQ_POSTED)
++            return;
++        gated = how == XBOX_IRQ_GATED;
++        if (!gated) xbox_IrqNoteUngated(XBOX_IRQ_NIC);
++    } else {
++        gated = xbox_DispatchGateOn() ? xbox_DispatchGateTryEnter() : !xbox_IrqlBlocksInterrupts();
++        if (!gated && ++held_off <= 500)
++            return;
++        held_off = 0;
++        if (!gated) xbox_IrqNoteUngated(XBOX_IRQ_NIC);
++    }
++    isr_on_worker();
++    if (gated)
++        xbox_DispatchGateLeave();
++}
++
++static DWORD WINAPI nic_thread(LPVOID unused)
++{
++    static uint8_t f[NVLINK_MAX_FRAME];
++    uint32_t tib = xbox_AllocThreadTib();
++    (void)unused;
++    if (!tib) {
++        fprintf(stderr, "  [NVNET] no TIB for the device thread; NIC off\n");
++        return 0;
++    }
++    g_fs_base = tib;
++    for (;;) {
++        int n = nvlink_recv(f, sizeof f, 1);
++        uint32_t pending;
++        DWORD now = GetTickCount();
++        EnterCriticalSection(&s_lock);
++        if (n > 0 && s_dhcp_local && nvlink_last_from_xemu() && dhcp_answer_for(f, n, 1))
++            n = 0;                          /* xemu's DHCP, answered over the link */
++        if (n > 0) {
++            int ok = rx_accept(f, n);
++            s_rx_link++;
++            if (!ok) s_rx_filtered++;
++            if (s_rx_link <= 12) {
++                char d[160];
++                frame_desc(f, n, d, sizeof d);
++                fprintf(stderr, "  [NVNET] rx %s%s\n", d, ok ? "" : " (filtered)");
++            }
++            if (ok) rxq_push(f, n);
++        }
++        rx_deliver();
++        pending = REG(R_IRQ_STATUS) & REG(R_IRQ_MASK);
++        if (now - s_stat_at >= 5000) {
++            unsigned sum = s_tx_frames + s_rx_link + s_rx_frames + s_irqs;
++            if (sum != s_stat_sum) {
++                uint32_t at = REG(R_RX_NEXT);
++                uint8_t *dd = REG(R_RX_RING) ? guest(at, 8) : NULL;
++                fprintf(stderr, "  [NVNET] tx %u, link rx %u (filtered %u), delivered %u, dropped %u, queued %d, ISR %u; "
++                                "rxctl %X txrx %X irq %X/%X rx desc %08X flags %04X\n",
++                        s_tx_frames, s_rx_link, s_rx_filtered, s_rx_frames, s_rx_dropped, s_rxq_n, s_irqs,
++                        REG(R_RX_CONTROL), REG(R_TXRX_CONTROL), REG(R_IRQ_STATUS), REG(R_IRQ_MASK),
++                        at, dd ? *(uint16_t *)(dd + 6) : 0xFFFFu);
++                s_stat_sum = sum;
++            }
++            s_stat_at = now;
++        }
++        LeaveCriticalSection(&s_lock);
++        if (pending && nic_kint())
++            raise_line();
++    }
++}
++
++void xbox_NvnetInit(void)
++{
++    static int done;
++    const char *e = getenv("RECOMP_NET");
++    if (done) return;
++    done = 1;
++    if (!e || e[0] != '1')
++        return;
++    InitializeCriticalSection(&s_lock);
++    s_trace = getenv("RECOMP_NET_TRACE") != NULL;
++    { const char *d = getenv("RECOMP_NET_DHCP"); s_dhcp_local = !(d && d[0] == '0'); }
++    xbox_ConsoleMac(s_mac);
++    nic_reset();
++    {
++        ptrdiff_t off = xbox_GetMemoryOffset();
++        DWORD old;
++        if (!off || !VirtualProtect((LPVOID)((uintptr_t)off + NIC_BASE), NIC_PAGE, PAGE_NOACCESS, &old)) {
++            fprintf(stderr, "  [NVNET] cannot trap the NIC registers; NIC off\n");
++            return;
++        }
++    }
++    s_enabled = 1;
++    nat_init(nic_inject);
++    if (nvlink_open(s_mac) != 0)
++        fprintf(stderr, "  [NVNET] no network link; the NIC sends nowhere\n");
++    {
++        char m[20];
++        mac_text(s_mac, m);
++        fprintf(stderr, "  [NVNET] NIC at 0x%08X, MAC %s\n", NIC_BASE, m);
++    }
++    {
++        HANDLE th = CreateThread(NULL, 0, nic_thread, NULL, 0, NULL);
++        if (th) CloseHandle(th);
++    }
++}
++
++void xbox_NvnetReport(void)
++{
++    if (!s_enabled) return;
++    fprintf(stderr, "  [NVNET] %u reads, %u writes, %u undecoded; tx %u, rx %u (%u dropped), %u ISR calls; "
++                    "irq %08X/%08X txrx %08X rxctl %08X txctl %08X\n",
++            s_reads, s_writes, s_undecoded, s_tx_frames, s_rx_frames, s_rx_dropped, s_irqs,
++            REG(R_IRQ_STATUS), REG(R_IRQ_MASK), REG(R_TXRX_CONTROL), REG(R_RX_CONTROL), REG(R_TX_CONTROL));
++}
++
++#else   /* POSIX hosts: not yet */
++void xbox_NvnetInit(void) {}
++int  xbox_NvnetOwnsAddress(uint32_t va) { (void)va; return 0; }
++int  xbox_NvnetHandleMmio(void *ctx, uint32_t va) { (void)ctx; (void)va; return 0; }
++void xbox_NvnetReport(void) {}
++void xbox_ConsoleMac(uint8_t mac[6])
++{
++    mac[0] = 0x00; mac[1] = 0x50; mac[2] = 0xF2; mac[3] = 0x01; mac[4] = 0x02; mac[5] = 0x03;
++}
++#endif
+diff --git a/src/kernel/nvnet.h b/src/kernel/nvnet.h
+new file mode 100644
+index 0000000..b421f6b
+--- /dev/null
++++ b/src/kernel/nvnet.h
+@@ -0,0 +1,24 @@
++/*
++ * nvnet.h -- the MCPX Ethernet controller (NVNET) at 0xFEF00000.
++ *
++ * The XDK's network stack (XNet) is linked into every title that uses it and
++ * drives the NIC's registers and descriptor rings itself, so system link and
++ * Xbox Live run the title's own code over a model of the controller. Frames
++ * go out through nvnet_link.c. Off unless RECOMP_NET=1.
++ */
++#ifndef NVNET_H
++#define NVNET_H
++
++#include <stdint.h>
++
++void xbox_NvnetInit(void);
++int  xbox_NvnetOwnsAddress(uint32_t xbox_va);
++int  xbox_NvnetHandleMmio(void *ctx, uint32_t xbox_va);
++void xbox_NvnetReport(void);
++
++/* This console's Ethernet address: RECOMP_XBOX_MAC (aa:bb:cc:dd:ee:ff), else
++ * one made from the computer's name under Microsoft's 00:50:F2 prefix. The
++ * EEPROM's XC_FACTORY_ETHERNET_ADDR answers with it too. */
++void xbox_ConsoleMac(uint8_t mac[6]);
++
++#endif
+diff --git a/src/kernel/nvnet_link.c b/src/kernel/nvnet_link.c
+new file mode 100644
+index 0000000..c4af931
+--- /dev/null
++++ b/src/kernel/nvnet_link.c
+@@ -0,0 +1,497 @@
++/*
++ * nvnet_link.c -- the wire under the NIC model (nvnet.c): Ethernet frames
++ * carried in UDP datagrams between hosts.
++ *
++ * System link is Xbox-to-Xbox Ethernet: the consoles find each other with
++ * broadcast frames and then talk by MAC. Carrying each frame whole in one UDP
++ * datagram makes every running instance on the LAN one Ethernet segment, with
++ * no driver to install (raw Ethernet on Windows needs Npcap). Frames go to the
++ * directed broadcast address of every IPv4 interface that is up, and to any
++ * peers named in RECOMP_NET_PEERS (host[:port],...) -- broadcast does not
++ * cross a VPN such as Tailscale, a peer list does.
++ *
++ * Tailscale is found by itself: only while this PC's Tailscale adapter is
++ * connected (seen in the same adapter walk as the LAN broadcast), a
++ * background thread asks Tailscale for the tailnet's peers every 15 s
++ * (`tailscale status --json`) and every online peer's IPv4 address becomes a
++ * destination too, so friends in one tailnet need no peer list. Without
++ * Tailscale nothing is started and only the LAN is searched.
++ * RECOMP_NET_TAILSCALE=0 turns it off. Addresses are never logged, only counts.
++ *
++ * Datagram: "XBL1" then the frame (14-byte Ethernet header first, no FCS).
++ * RECOMP_NET_PORT sets the UDP port (default 30740). The model filters by
++ * MAC; this layer only drops what is not a frame and what this instance sent.
++ *
++ * xemu: its "udp" network backend carries the same frames bare, one per
++ * datagram, between its bind address and one remote address. Its default
++ * "nat" backend keeps system link inside the emulator, and "pcap" puts raw
++ * Ethernet on a network card, which this layer does not read. With
++ * RECOMP_NET_XEMU=<host>:<port> (xemu's bind address; xemu's remote address
++ * is this PC's, port RECOMP_NET_PORT) frames also go there without the tag,
++ * and untagged datagrams from exactly that address are taken as frames.
++ */
++#if defined(_WIN32)
++#include <winsock2.h>
++#include <ws2tcpip.h>
++#include <iphlpapi.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "nvnet_link.h"
++
++#define LINK_MAGIC "XBL1"
++#define LINK_MAX_DEST 64
++#define TS_MAX_PEERS 48
++
++static SOCKET s_sock = INVALID_SOCKET;
++static struct sockaddr_in s_dest[LINK_MAX_DEST];
++static int s_ndest;
++static uint8_t s_mac[6];
++static unsigned short s_port = 30740;
++static DWORD s_last_scan;
++static struct sockaddr_in s_xemu;      /* RECOMP_NET_XEMU; sin_port 0: none */
++static int s_last_xemu;                /* the last frame returned came from it */
++
++/* Tailscale peers (network byte order), written by ts_thread, read by scan_dests. */
++static CRITICAL_SECTION s_ts_lock;
++static uint32_t s_ts_ip[TS_MAX_PEERS];
++static int s_ts_n;
++/* ts_thread exists only once a connected Tailscale adapter has been seen, and
++ * asks Tailscale for peers only while one is up (s_ts_up, set by scan_dests,
++ * which already walks the adapters every 10 s for the LAN broadcast). */
++static volatile LONG s_ts_up;
++static HANDLE s_ts_wake;
++static int s_ts_allowed;
++
++/* Runs `"<exe>" status --json` with no window; returns its stdout (malloc'd) or NULL. */
++static char *ts_run(const char *exe)
++{
++    SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
++    HANDLE rd = NULL, wr = NULL;
++    STARTUPINFOA si;
++    PROCESS_INFORMATION pi;
++    char cmd[MAX_PATH + 32];
++    char *out = NULL;
++    size_t len = 0, cap = 0;
++    DWORD start = GetTickCount();
++
++    if (!CreatePipe(&rd, &wr, &sa, 0))
++        return NULL;
++    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
++    memset(&si, 0, sizeof si);
++    si.cb = sizeof si;
++    si.dwFlags = STARTF_USESTDHANDLES;
++    si.hStdOutput = wr;
++    si.hStdError = NULL;
++    si.hStdInput = NULL;
++    snprintf(cmd, sizeof cmd, "\"%s\" status --json", exe);
++    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
++        CloseHandle(rd); CloseHandle(wr);
++        return NULL;
++    }
++    CloseHandle(wr);
++    for (;;) {
++        DWORD avail = 0, got = 0;
++        if (!PeekNamedPipe(rd, NULL, 0, NULL, &avail, NULL))
++            break;                                   /* the tool exited and the pipe is drained */
++        if (avail == 0) {
++            if (GetTickCount() - start > 5000) {     /* hung: stop the tool this thread started */
++                TerminateProcess(pi.hProcess, 1);
++                break;
++            }
++            Sleep(20);
++            continue;
++        }
++        if (len + avail + 1 > cap) {
++            char *n;
++            cap = (len + avail + 1) * 2;
++            if (cap > 8u * 1024 * 1024) break;
++            n = (char *)realloc(out, cap);
++            if (!n) break;
++            out = n;
++        }
++        if (!ReadFile(rd, out + len, avail, &got, NULL) || got == 0)
++            break;
++        len += got;
++    }
++    if (out) out[len] = 0;
++    WaitForSingleObject(pi.hProcess, 1000);
++    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
++    CloseHandle(rd);
++    return out;
++}
++
++/* The end of the JSON value starting at p (an object or array), honouring strings. */
++static const char *json_skip(const char *p)
++{
++    int depth = 0, in_str = 0;
++    for (; *p; p++) {
++        if (in_str) {
++            if (*p == '\\' && p[1]) p++;
++            else if (*p == '"') in_str = 0;
++        } else if (*p == '"') in_str = 1;
++        else if (*p == '{' || *p == '[') depth++;
++        else if (*p == '}' || *p == ']') { if (--depth == 0) return p + 1; }
++    }
++    return p;
++}
++
++/* Finds "key" inside [p, end) and returns the first non-space character after its colon. */
++static const char *json_field(const char *p, const char *end, const char *key)
++{
++    size_t kl = strlen(key);
++    for (; p + kl + 2 < end; p++) {
++        if (*p == '"' && memcmp(p + 1, key, kl) == 0 && p[kl + 1] == '"') {
++            const char *q = p + kl + 2;
++            while (q < end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) q++;
++            if (q < end && *q == ':') {
++                q++;
++                while (q < end && (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\n')) q++;
++                return q;
++            }
++        }
++    }
++    return NULL;
++}
++
++/* The online peers' IPv4 addresses from `tailscale status --json`. */
++static int ts_parse(const char *json, uint32_t *ip, int max)
++{
++    const char *end = json + strlen(json), *p = json_field(json, end, "Peer"), *peers_end;
++    int n = 0;
++    if (!p || *p != '{')
++        return 0;                                    /* "Peer": null -- nobody else in the tailnet */
++    peers_end = json_skip(p);
++    p++;
++    while (p < peers_end && n < max) {
++        const char *obj, *obj_end, *v;
++        while (p < peers_end && *p != '{') {         /* skip the node key and its colon */
++            if (*p == '"') { p++; while (p < peers_end && *p != '"') { if (*p == '\\') p++; p++; } }
++            p++;
++        }
++        if (p >= peers_end) break;
++        obj = p;
++        obj_end = json_skip(obj);
++        v = json_field(obj, obj_end, "Online");
++        if (v && strncmp(v, "true", 4) == 0) {
++            v = json_field(obj, obj_end, "TailscaleIPs");
++            if (v && *v == '[') {
++                const char *arr_end = json_skip(v), *s = v;
++                while ((s = memchr(s, '"', (size_t)(arr_end - s))) != NULL && s < arr_end) {
++                    char addr[64];
++                    const char *e = memchr(s + 1, '"', (size_t)(arr_end - s - 1));
++                    struct in_addr a;
++                    if (!e) break;
++                    if ((size_t)(e - s - 1) < sizeof addr) {
++                        memcpy(addr, s + 1, (size_t)(e - s - 1));
++                        addr[e - s - 1] = 0;
++                        if (inet_pton(AF_INET, addr, &a) == 1) { ip[n++] = a.s_addr; break; }
++                    }
++                    s = e + 1;
++                }
++            }
++        }
++        p = obj_end;
++    }
++    return n;
++}
++
++static DWORD WINAPI ts_thread(LPVOID unused)
++{
++    int last = -1;
++    (void)unused;
++    for (;;) {
++        char exe[MAX_PATH], pf[MAX_PATH];
++        uint32_t ip[TS_MAX_PEERS];
++        int n = 0, found = 0;
++        if (!s_ts_up) {                         /* Tailscale disconnected: forget its peers and wait */
++            EnterCriticalSection(&s_ts_lock);
++            s_ts_n = 0;
++            LeaveCriticalSection(&s_ts_lock);
++            if (last != 0 && last != -1)
++                fprintf(stderr, "  [NVNET] Tailscale: disconnected\n");
++            last = -1;
++            WaitForSingleObject(s_ts_wake, INFINITE);
++            continue;
++        }
++        DWORD got = GetEnvironmentVariableA("ProgramFiles", pf, sizeof pf);
++        if (got && got < sizeof pf - 32) {
++            snprintf(exe, sizeof exe, "%s\\Tailscale\\tailscale.exe", pf);
++            found = GetFileAttributesA(exe) != INVALID_FILE_ATTRIBUTES;
++        }
++        if (!found)
++            found = SearchPathA(NULL, "tailscale.exe", NULL, sizeof exe, exe, NULL) != 0;
++        if (found) {
++            char *json = ts_run(exe);
++            if (json) { n = ts_parse(json, ip, TS_MAX_PEERS); free(json); }
++        }
++        EnterCriticalSection(&s_ts_lock);
++        memcpy(s_ts_ip, ip, sizeof ip[0] * (size_t)n);
++        s_ts_n = n;
++        LeaveCriticalSection(&s_ts_lock);
++        if (n != last) {
++            if (found)
++                fprintf(stderr, "  [NVNET] Tailscale: %d online peer(s)\n", n);
++            last = n;
++        }
++        if (!found) {                           /* adapter without the command-line tool: LAN only */
++            fprintf(stderr, "  [NVNET] Tailscale: adapter is up but tailscale.exe was not found, "
++                            "LAN only (add the other players to [network] peers=)\n");
++            return 0;
++        }
++        WaitForSingleObject(s_ts_wake, 15000);
++    }
++}
++
++/* Tailscale's adapter (named "Tailscale", or holding a single 100.64.0.0/10
++ * address) is connected: start or wake the peer lookup. */
++static void ts_seen(int up)
++{
++    LONG was = InterlockedExchange(&s_ts_up, up);
++    if (!up || !s_ts_allowed)
++        return;
++    if (!s_ts_wake) {
++        HANDLE t;
++        s_ts_wake = CreateEventA(NULL, FALSE, FALSE, NULL);
++        if (!s_ts_wake) return;
++        t = CreateThread(NULL, 0, ts_thread, NULL, 0, NULL);
++        if (t) CloseHandle(t);
++    } else if (!was)
++        SetEvent(s_ts_wake);
++}
++
++static void add_dest(uint32_t addr_be, unsigned short port)
++{
++    int i;
++    for (i = 0; i < s_ndest; i++)
++        if (s_dest[i].sin_addr.s_addr == addr_be && s_dest[i].sin_port == htons(port))
++            return;
++    if (s_ndest == LINK_MAX_DEST)
++        return;
++    memset(&s_dest[s_ndest], 0, sizeof s_dest[0]);
++    s_dest[s_ndest].sin_family = AF_INET;
++    s_dest[s_ndest].sin_addr.s_addr = addr_be;
++    s_dest[s_ndest].sin_port = htons(port);
++    s_ndest++;
++}
++
++/* Every up IPv4 interface's directed broadcast, then the configured peers.
++ * Rescanned now and then, so a laptop that joins Wi-Fi after the game started
++ * is reached too. */
++static void scan_dests(void)
++{
++    ULONG size = 16 * 1024;
++    IP_ADAPTER_ADDRESSES *aa = NULL, *a;
++    const char *peers = getenv("RECOMP_NET_PEERS");
++    int tries, ts_up = 0;
++
++    s_ndest = 0;
++    for (tries = 0; tries < 3; tries++) {
++        ULONG r;
++        aa = (IP_ADAPTER_ADDRESSES *)malloc(size);
++        if (!aa) break;
++        r = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
++                                 NULL, aa, &size);
++        if (r == NO_ERROR) break;
++        free(aa); aa = NULL;
++        if (r != ERROR_BUFFER_OVERFLOW) break;
++    }
++    for (a = aa; a; a = a->Next) {
++        IP_ADAPTER_UNICAST_ADDRESS *u;
++        if (a->OperStatus != IfOperStatusUp || a->IfType == IF_TYPE_SOFTWARE_LOOPBACK)
++            continue;
++        if ((a->FriendlyName && wcsstr(a->FriendlyName, L"Tailscale")) ||
++            (a->Description && wcsstr(a->Description, L"Tailscale")))
++            ts_up = 1;
++        for (u = a->FirstUnicastAddress; u; u = u->Next) {
++            const struct sockaddr_in *sa = (const struct sockaddr_in *)u->Address.lpSockaddr;
++            uint32_t ip, mask;
++            if (sa->sin_family == AF_INET && u->OnLinkPrefixLength == 32 &&
++                (ntohl(sa->sin_addr.s_addr) & 0xFFC00000u) == 0x64400000u)
++                ts_up = 1;                      /* 100.64.0.0/10, one address: Tailscale's */
++            if (sa->sin_family != AF_INET || u->OnLinkPrefixLength == 0 || u->OnLinkPrefixLength >= 31)
++                continue;
++            ip = ntohl(sa->sin_addr.s_addr);
++            mask = 0xFFFFFFFFu << (32 - u->OnLinkPrefixLength);
++            add_dest(htonl(ip | ~mask), s_port);
++        }
++    }
++    free(aa);
++    ts_seen(ts_up);
++    if (s_ndest == 0)
++        add_dest(htonl(INADDR_BROADCAST), s_port);
++    if (peers && *peers) {
++        char buf[1024], *tok, *ctx = NULL;
++        strncpy(buf, peers, sizeof buf - 1); buf[sizeof buf - 1] = 0;
++        for (tok = strtok_s(buf, ",; ", &ctx); tok; tok = strtok_s(NULL, ",; ", &ctx)) {
++            char *colon = strrchr(tok, ':');
++            unsigned short port = s_port;
++            struct addrinfo hints, *res = NULL;
++            if (colon) { *colon = 0; port = (unsigned short)atoi(colon + 1); }
++            memset(&hints, 0, sizeof hints);
++            hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
++            if (getaddrinfo(tok, NULL, &hints, &res) == 0 && res) {
++                add_dest(((struct sockaddr_in *)res->ai_addr)->sin_addr.s_addr, port);
++                freeaddrinfo(res);
++            }
++        }
++    }
++    {
++        int i;
++        EnterCriticalSection(&s_ts_lock);
++        for (i = 0; i < s_ts_n; i++)
++            add_dest(s_ts_ip[i], s_port);
++        LeaveCriticalSection(&s_ts_lock);
++    }
++    s_last_scan = GetTickCount();
++}
++
++int nvlink_open(const uint8_t mac[6])
++{
++    WSADATA wd;
++    struct sockaddr_in me;
++    BOOL on = TRUE;
++    const char *p = getenv("RECOMP_NET_PORT");
++    int i;
++
++    memcpy(s_mac, mac, 6);
++    if (p && atoi(p) > 0 && atoi(p) < 65536)
++        s_port = (unsigned short)atoi(p);
++    if (WSAStartup(MAKEWORD(2, 2), &wd) != 0)
++        return -1;
++    /* Not inheritable: a title that relaunches itself (XLaunchNewImage as a new
++     * process) would hand this socket to its successor, keep the port bound
++     * after it exits, and the frames sent to it would go to a socket nobody
++     * reads. */
++    s_sock = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_NO_HANDLE_INHERIT);
++    if (s_sock == INVALID_SOCKET)
++        return -1;
++    SetHandleInformation((HANDLE)s_sock, HANDLE_FLAG_INHERIT, 0);
++    setsockopt(s_sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&on, sizeof on);
++    setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof on);
++    {   /* A datagram to a closed port (a peer not started yet, xemu between
++         * restarts) makes Windows fail the socket's next receive with
++         * WSAECONNRESET. Turn that report off: UDP has no connection. */
++        BOOL off = FALSE;
++        DWORD got = 0;
++        WSAIoctl(s_sock, _WSAIOW(IOC_VENDOR, 12) /* SIO_UDP_CONNRESET */, &off, sizeof off, NULL, 0, &got, NULL, NULL);
++    }
++    memset(&me, 0, sizeof me);
++    me.sin_family = AF_INET;
++    me.sin_addr.s_addr = htonl(INADDR_ANY);
++    me.sin_port = htons(s_port);
++    if (bind(s_sock, (struct sockaddr *)&me, sizeof me) != 0) {
++        fprintf(stderr, "  [NVNET] cannot bind UDP port %u (error %d)\n", s_port, WSAGetLastError());
++        closesocket(s_sock); s_sock = INVALID_SOCKET;
++        return -1;
++    }
++    static int ts_init;
++    if (!ts_init) {
++        const char *ts = getenv("RECOMP_NET_TAILSCALE");
++        InitializeCriticalSection(&s_ts_lock);
++        s_ts_allowed = !ts || strcmp(ts, "0") != 0;
++        ts_init = 1;
++    }
++    scan_dests();
++    {
++        const char *x = getenv("RECOMP_NET_XEMU");
++        memset(&s_xemu, 0, sizeof s_xemu);
++        if (x && *x) {
++            char host[256], *colon;
++            struct addrinfo hints, *res = NULL;
++            strncpy(host, x, sizeof host - 1); host[sizeof host - 1] = 0;
++            colon = strrchr(host, ':');
++            if (colon && atoi(colon + 1) > 0 && atoi(colon + 1) < 65536) {
++                *colon = 0;
++                memset(&hints, 0, sizeof hints);
++                hints.ai_family = AF_INET; hints.ai_socktype = SOCK_DGRAM;
++                if (getaddrinfo(host, NULL, &hints, &res) == 0 && res) {
++                    s_xemu.sin_family = AF_INET;
++                    s_xemu.sin_addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr;
++                    s_xemu.sin_port = htons((unsigned short)atoi(colon + 1));
++                    freeaddrinfo(res);
++                }
++            }
++            fprintf(stderr, "  [NVNET] xemu peer: %s\n", s_xemu.sin_port ? "on (untagged frames, its udp backend)"
++                                                                        : "RECOMP_NET_XEMU is not host:port, ignored");
++        }
++    }
++    fprintf(stderr, "  [NVNET] link: UDP port %u, %d destination(s):", s_port, s_ndest);
++    for (i = 0; i < s_ndest; i++) {
++        uint32_t a = ntohl(s_dest[i].sin_addr.s_addr);
++        fprintf(stderr, " %u.%u.%u.%u", a >> 24, (a >> 16) & 255, (a >> 8) & 255, a & 255);
++    }
++    fprintf(stderr, "\n");
++    if (s_ts_allowed)
++        fprintf(stderr, "  [NVNET] Tailscale: %s\n", s_ts_up ? "connected, looking for peers" : "not connected, LAN only");
++    return 0;
++}
++
++void nvlink_send(const uint8_t *frame, int len)
++{
++    char buf[4 + NVLINK_MAX_FRAME];
++    int i;
++    if (s_sock == INVALID_SOCKET || len < 14 || len > NVLINK_MAX_FRAME)
++        return;
++    if (GetTickCount() - s_last_scan > 10000)
++        scan_dests();
++    memcpy(buf, LINK_MAGIC, 4);
++    memcpy(buf + 4, frame, (size_t)len);
++    for (i = 0; i < s_ndest; i++)
++        sendto(s_sock, buf, 4 + len, 0, (const struct sockaddr *)&s_dest[i], sizeof s_dest[i]);
++    if (s_xemu.sin_port)
++        sendto(s_sock, buf + 4, len, 0, (const struct sockaddr *)&s_xemu, sizeof s_xemu);
++}
++
++int nvlink_last_from_xemu(void) { return s_last_xemu; }
++
++void nvlink_send_xemu(const uint8_t *frame, int len)
++{
++    if (s_sock != INVALID_SOCKET && s_xemu.sin_port && len >= 14 && len <= NVLINK_MAX_FRAME)
++        sendto(s_sock, (const char *)frame, len, 0, (const struct sockaddr *)&s_xemu, sizeof s_xemu);
++}
++
++int nvlink_recv(uint8_t *frame, int max, int timeout_ms)
++{
++    char buf[4 + NVLINK_MAX_FRAME];
++    fd_set rs;
++    struct timeval tv;
++    int n;
++
++    if (s_sock == INVALID_SOCKET) { Sleep((DWORD)timeout_ms); return 0; }
++    FD_ZERO(&rs); FD_SET(s_sock, &rs);
++    tv.tv_sec = 0; tv.tv_usec = timeout_ms * 1000;
++    if (select(0, &rs, NULL, NULL, &tv) <= 0)
++        return 0;
++    int off = 4;
++    s_last_xemu = 0;
++    {
++        struct sockaddr_in from;
++        int fl = sizeof from;
++        n = recvfrom(s_sock, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl);
++        if (n >= 14 && s_xemu.sin_port && from.sin_port == s_xemu.sin_port &&
++            from.sin_addr.s_addr == s_xemu.sin_addr.s_addr && memcmp(buf, LINK_MAGIC, 4) != 0)
++            off = 0;                            /* xemu's udp backend: a bare frame */
++        else if (n < 4 + 14 || memcmp(buf, LINK_MAGIC, 4) != 0)
++            return 0;
++    }
++    n -= off;
++    s_last_xemu = off == 0;
++    if (memcmp(buf + off + 6, s_mac, 6) == 0)   /* our own, looped back */
++        return 0;
++    if (n > max) n = max;
++    memcpy(frame, buf + off, (size_t)n);
++    return n;
++}
++
++#else   /* POSIX: not yet */
++#include <stdint.h>
++#include "nvnet_link.h"
++int  nvlink_open(const uint8_t mac[6]) { (void)mac; return -1; }
++void nvlink_send(const uint8_t *frame, int len) { (void)frame; (void)len; }
++int  nvlink_recv(uint8_t *frame, int max, int timeout_ms) { (void)frame; (void)max; (void)timeout_ms; return 0; }
++int  nvlink_last_from_xemu(void) { return 0; }
++void nvlink_send_xemu(const uint8_t *frame, int len) { (void)frame; (void)len; }
++#endif
+diff --git a/src/kernel/nvnet_link.h b/src/kernel/nvnet_link.h
+new file mode 100644
+index 0000000..5cdbefc
+--- /dev/null
++++ b/src/kernel/nvnet_link.h
+@@ -0,0 +1,21 @@
++/* nvnet_link.h -- Ethernet frames over UDP between hosts (nvnet_link.c). */
++#ifndef NVNET_LINK_H
++#define NVNET_LINK_H
++
++#include <stdint.h>
++
++#define NVLINK_MAX_FRAME 1600
++
++/* Bind the UDP port and find where to send; mac is this console's, to drop
++ * our own frames when they come back. 0 on success. */
++int  nvlink_open(const uint8_t mac[6]);
++/* One frame, Ethernet header first, no FCS. */
++void nvlink_send(const uint8_t *frame, int len);
++/* Wait up to timeout_ms for one frame; its length, or 0. */
++int  nvlink_recv(uint8_t *frame, int max, int timeout_ms);
++/* The RECOMP_NET_XEMU peer: did the frame nvlink_recv just returned come
++ * from it, and send one frame to it alone (untagged). */
++int  nvlink_last_from_xemu(void);
++void nvlink_send_xemu(const uint8_t *frame, int len);
++
++#endif
+diff --git a/src/kernel/nvnet_nat.c b/src/kernel/nvnet_nat.c
+new file mode 100644
+index 0000000..e27c01d
+--- /dev/null
++++ b/src/kernel/nvnet_nat.c
+@@ -0,0 +1,971 @@
++/*
++ * nvnet_nat.c -- a small router behind the NIC model (nvnet.c): the
++ * console's way to the internet, for Xbox Live on Insignia.
++ *
++ * The NIC's DHCP answer puts the console at 10.x.y.z/8 with this router at
++ * 10.0.0.1 and Insignia's DNS server first. Frames the console addresses to
++ * the router's MAC come here; everything else still goes out on the system
++ * link (nvnet_link.c), so system link and Xbox Live work side by side.
++ *
++ *   ARP for 10.0.0.1          answered here
++ *   ICMP echo to 10.0.0.1     answered here
++ *   UDP to anywhere           one host socket per console port, bound to the
++ *                             same port when it is free (3074 leaves as 3074);
++ *                             replies from any host come back (endpoint-
++ *                             independent mapping, which XNet's NAT test likes)
++ *   IP fragments              reassembled on the way out, made on the way in
++ *   TCP                       refused with a reset for now (logged), so a
++ *                             connect fails at once instead of timing out
++ *
++ * Xbox Live's sign-in (Kerberos, UDP 88) and its security gateway (UDP 3074)
++ * are UDP. RECOMP_NET_NAT=0 turns the router off; RECOMP_NET_DNS sets the DNS
++ * servers (comma-separated; default 46.101.64.175, Insignia's, then 1.1.1.1).
++ * The log names the first DNS lookups and the first host each way, never
++ * payloads.
++ *
++ * Nothing leaves for the internet without the player's console identity (a
++ * valid eeprom.bin and a hard-drive key, console_id.c): without one the
++ * router still answers locally but drops every packet bound beyond it, DNS
++ * included, so Insignia is never contacted with a blank or made-up console.
++ */
++#include "nvnet_nat.h"
++#include "console_id.h"
++
++#if defined(_WIN32)
++#include <stddef.h>
++#include <winsock2.h>
++#include <ws2tcpip.h>
++#include <ctype.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++const uint8_t g_nat_router_mac[6] = { 0x00, 0x50, 0xF2, 0x00, 0x00, 0x01 };
++
++#define MAX_UDP     64
++#define UDP_IDLE_MS 300000u
++#define MTU         1500
++
++typedef struct {
++    SOCKET s;
++    uint16_t cport;         /* the console's source port */
++    DWORD used;
++} UdpMap;
++
++typedef struct {            /* one datagram being reassembled */
++    uint32_t src, dst;
++    uint16_t id;
++    uint8_t proto;
++    int have, total;        /* bytes held, total once the last fragment came */
++    DWORD started;
++    uint8_t got[8192 / 8];  /* which 8-byte units arrived */
++    uint8_t data[8192];
++} Frag;
++
++static int s_on = -1;
++static void (*s_inject)(const uint8_t *frame, int len);
++static CRITICAL_SECTION s_lock;
++static UdpMap s_udp[MAX_UDP];
++static Frag s_frag;
++static uint8_t s_console_mac[6];
++static uint32_t s_console_ip;           /* host order, learned from its frames */
++static uint32_t s_dns[2];               /* network order */
++static int s_ndns;
++static uint16_t s_ip_id = 1;
++static unsigned s_log_dns, s_log_hosts, s_log_tcp;
++static unsigned long s_out, s_in;
++static int s_identity;                  /* 1: the player's EEPROM and hard-drive key, verified */
++static int (*volatile s_gate)(void);     /* nat_set_internet_gate */
++static unsigned s_log_blocked;
++/* Xbox Live traffic (UDP 3074, either way). Signed in, the console trades a
++ * keep-alive with the security gateway every few seconds, and short bursts
++ * with it (and other service gateways) at sign-in and for service requests --
++ * more than 8 packets in a second at times (Halo 2 on Insignia, 2026-11-20:
++ * 51.68.122.14 and 49.13.14.21 only, no match). In a match it trades game
++ * traffic with the other consoles without a break, dozens of packets a
++ * second. So a match is NAT_LIVE_MATCH_SECS seconds in a row with at least
++ * NAT_LIVE_MATCH_PPS packets each, outside the sign-in grace period below
++ * (nat_live_match_recent); any packet marks
++ * being signed in (nat_live_recent). RECOMP_NET_LIVE_LOG=1 logs every busy
++ * second, for tuning. */
++#define NAT_LIVE_MATCH_PPS  8
++#define NAT_LIVE_MATCH_SECS 5
++/* Signing in trades with the gateways alone at match rates for several
++ * seconds in a row (Halo 2 on Insignia: up to 64 packets a second, 6 busy
++ * seconds, 51.68.122.14 only). So the first NAT_LIVE_SIGNIN_GRACE_MS after
++ * Live traffic starts -- the first packet, or the first after
++ * NAT_LIVE_QUIET_MS without any -- never count as a match. */
++#define NAT_LIVE_SIGNIN_GRACE_MS 60000u
++#define NAT_LIVE_QUIET_MS        60000u
++static volatile DWORD s_last_live, s_last_live_match;
++static SRWLOCK s_live_lock = SRWLOCK_INIT;
++static LONG s_live_second, s_live_count, s_live_streak;
++static DWORD s_live_signin;
++static int s_live_in_match, s_live_log = -1;
++
++static void live_note(void)
++{
++    DWORD now = GetTickCount();
++    LONG sec = (LONG)(now / 1000u);
++    AcquireSRWLockExclusive(&s_live_lock);
++    if (!s_last_live || now - s_last_live > NAT_LIVE_QUIET_MS) {
++        s_live_signin = now;                              /* Live traffic starts: a sign-in */
++        s_live_streak = 0;
++        fprintf(stderr, "  [NAT] Xbox Live traffic starts (sign-in): no match detection for %u s\n",
++                NAT_LIVE_SIGNIN_GRACE_MS / 1000u);
++    }
++    s_last_live = now;
++    if (sec != s_live_second) {
++        /* the second before this one is complete: extend or end the streak */
++        int busy = s_live_count >= NAT_LIVE_MATCH_PPS;
++        int grace = now - s_live_signin < NAT_LIVE_SIGNIN_GRACE_MS;
++        if (s_live_log < 0) { const char *e = getenv("RECOMP_NET_LIVE_LOG"); s_live_log = e && e[0] == '1'; }
++        s_live_streak = busy && !grace && sec - s_live_second == 1 ? s_live_streak + 1 : 0;
++        if (s_live_log && s_live_count >= NAT_LIVE_MATCH_PPS)
++            fprintf(stderr, "  [NAT] Xbox Live: %ld packets in a second, %lu s after sign-in%s"
++                            " (busy seconds in a row: %ld)\n",
++                    (long)s_live_count, (unsigned long)((now - s_live_signin) / 1000u),
++                    grace ? ", ignored" : "", (long)s_live_streak);
++        s_live_second = sec;
++        s_live_count = 0;
++    }
++    s_live_count++;
++    if (s_live_streak >= NAT_LIVE_MATCH_SECS - 1 && s_live_count >= NAT_LIVE_MATCH_PPS) {
++        s_last_live_match = now;
++        if (!s_live_in_match) {
++            s_live_in_match = 1;
++            fprintf(stderr, "  [NAT] Xbox Live match traffic (%d+ packets a second for %d s)\n",
++                    NAT_LIVE_MATCH_PPS, NAT_LIVE_MATCH_SECS);
++        }
++    } else if (s_live_in_match && now - s_last_live_match > 10000u) {
++        s_live_in_match = 0;
++        fprintf(stderr, "  [NAT] Xbox Live match traffic stopped\n");
++    }
++    ReleaseSRWLockExclusive(&s_live_lock);
++}
++
++static uint16_t csum(const uint8_t *p, int n, uint32_t s)
++{
++    int i;
++    for (i = 0; i + 1 < n; i += 2) s += (uint32_t)(p[i] << 8 | p[i + 1]);
++    if (n & 1) s += (uint32_t)p[n - 1] << 8;
++    while (s >> 16) s = (s & 0xFFFFu) + (s >> 16);
++    return (uint16_t)~s;
++}
++
++static void put16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
++static void put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
++static uint32_t get32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
++static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
++
++static void ipstr(uint32_t ip, char *out) { sprintf(out, "%u.%u.%u.%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255); }
++
++/* An IPv4 packet to the console, split into fragments when it does not fit. */
++static void send_ip(uint32_t src, uint32_t dst, uint8_t proto, const uint8_t *payload, int plen)
++{
++    uint8_t f[14 + MTU];
++    int off = 0;
++    uint16_t id = s_ip_id++;
++    do {
++        int room = MTU - 20, n = plen - off, more = 0;
++        if (n > room) { n = room & ~7; more = 1; }
++        memcpy(f, s_console_mac, 6);
++        memcpy(f + 6, g_nat_router_mac, 6);
++        f[12] = 0x08; f[13] = 0x00;
++        memset(f + 14, 0, 20);
++        f[14] = 0x45;
++        put16(f + 16, (uint32_t)(20 + n));
++        put16(f + 18, id);
++        put16(f + 20, (uint32_t)((more ? 0x2000 : 0) | (off / 8)));
++        f[22] = 64; f[23] = proto;
++        put32(f + 26, src); put32(f + 30, dst);
++        put16(f + 24, csum(f + 14, 20, 0));
++        memcpy(f + 34, payload + off, (size_t)n);
++        s_inject(f, 14 + 20 + n);
++        off += n;
++    } while (off < plen);
++}
++
++static void arp_reply(const uint8_t *req)
++{
++    uint8_t f[42];
++    memcpy(f, req + 6, 6);
++    memcpy(f + 6, g_nat_router_mac, 6);
++    f[12] = 0x08; f[13] = 0x06;
++    put16(f + 14, 1); put16(f + 16, 0x0800); f[18] = 6; f[19] = 4; put16(f + 20, 2);
++    memcpy(f + 22, g_nat_router_mac, 6);
++    put32(f + 28, NAT_ROUTER_IP);
++    memcpy(f + 32, req + 22, 10);                       /* the asker's MAC and IP */
++    s_inject(f, 42);
++}
++
++static UdpMap *udp_for(uint16_t cport)
++{
++    int i, free_i = -1;
++    DWORD now = GetTickCount();
++    for (i = 0; i < MAX_UDP; i++) {
++        if (s_udp[i].s != INVALID_SOCKET && s_udp[i].cport == cport) { s_udp[i].used = now; return &s_udp[i]; }
++        if (s_udp[i].s != INVALID_SOCKET && now - s_udp[i].used > UDP_IDLE_MS) {
++            closesocket(s_udp[i].s); s_udp[i].s = INVALID_SOCKET;
++        }
++        if (s_udp[i].s == INVALID_SOCKET && free_i < 0) free_i = i;
++    }
++    if (free_i < 0) return NULL;
++    {
++        SOCKET s = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_NO_HANDLE_INHERIT);
++        struct sockaddr_in a;
++        u_long nb = 1;
++        if (s == INVALID_SOCKET) return NULL;
++        memset(&a, 0, sizeof a);
++        a.sin_family = AF_INET;
++        a.sin_port = htons(cport);
++        if (bind(s, (struct sockaddr *)&a, sizeof a) != 0) {       /* the same port, else any */
++            a.sin_port = 0;
++            bind(s, (struct sockaddr *)&a, sizeof a);
++        }
++        ioctlsocket(s, FIONBIO, &nb);
++        s_udp[free_i].s = s;
++        s_udp[free_i].cport = cport;
++        s_udp[free_i].used = now;
++        {
++            int len = sizeof a;
++            getsockname(s, (struct sockaddr *)&a, &len);
++            fprintf(stderr, "  [NAT] console UDP port %u -> host port %u\n", cport, ntohs(a.sin_port));
++        }
++        return &s_udp[free_i];
++    }
++}
++
++static void log_dns(const uint8_t *q, int n)
++{
++    char name[128];
++    int i = 12, k = 0;
++    if (n < 13 || s_log_dns >= 48) return;
++    while (i < n && q[i] && k < (int)sizeof name - 2) {
++        int l = q[i++];
++        if (k) name[k++] = '.';
++        while (l-- > 0 && i < n && k < (int)sizeof name - 1) name[k++] = (char)q[i++];
++    }
++    name[k] = 0;
++    s_log_dns++;
++    fprintf(stderr, "  [NAT] DNS lookup: %s\n", name);
++}
++
++/* Xbox Live names always to the first DNS server (Insignia's).
++ *
++ * The console asks its DHCP DNS servers in turn: Insignia's first, then the
++ * public one Insignia's guide says to set as secondary. When Insignia's does
++ * not answer in time (one lost packet is enough), the console asks the public
++ * one, which answers with Microsoft's old Xbox Live servers -- long gone -- and
++ * sign-in then waits on a server that never replies (seen: TGS.XBOXLIVE.COM ->
++ * 40.90.8.164, Kerberos resent until it timed out). So a lookup of an
++ * *.xboxlive.com name is sent to the first server whichever one the console
++ * addressed, and the reply is given back as if from the one it asked (the
++ * query id tells the replies apart). */
++#define DNS_REDIRECTS 16
++static struct { uint16_t cport, id; uint32_t asked; DWORD at; } s_dns_redirect[DNS_REDIRECTS];
++static unsigned s_dns_redirect_next, s_log_redirect;
++
++static int dns_is_xboxlive(const uint8_t *q, int n)
++{
++    char name[128];
++    int i = 12, k = 0, len;
++    static const char tail[] = "xboxlive.com";
++    if (n < 13) return 0;
++    while (i < n && q[i] && k < (int)sizeof name - 2) {
++        int l = q[i++];
++        if (k) name[k++] = '.';
++        while (l-- > 0 && i < n && k < (int)sizeof name - 1) name[k++] = (char)tolower(q[i++]);
++    }
++    name[k] = 0;
++    len = (int)strlen(name);
++    return len >= (int)sizeof tail - 1 && !strcmp(name + len - (int)(sizeof tail - 1), tail)
++        && (len == (int)sizeof tail - 1 || name[len - (int)sizeof tail] == '.');
++}
++
++/* The server a redirected reply should look like it came from, or 0. */
++static uint32_t dns_redirected_from(uint16_t cport, const uint8_t *reply, int n)
++{
++    unsigned i;
++    if (n < 2) return 0;
++    for (i = 0; i < DNS_REDIRECTS; i++)
++        if (s_dns_redirect[i].asked && s_dns_redirect[i].cport == cport &&
++            s_dns_redirect[i].id == get16(reply) && GetTickCount() - s_dns_redirect[i].at < 10000) {
++            uint32_t asked = s_dns_redirect[i].asked;
++            s_dns_redirect[i].asked = 0;
++            return asked;
++        }
++    return 0;
++}
++
++/* One whole IPv4 packet from the console, for the router or beyond it. */
++/* ---- TCP relay ------------------------------------------------------------
++ *
++ * The console runs its own TCP stack, so the router ends each connection
++ * itself (as slirp does) and carries the bytes over a host socket to the same
++ * server. Halo 2's content downloader needs it: the packs come over plain
++ * HTTP from Insignia's content server (188.240.13.12:8081), and with TCP
++ * refused every download ended in "Installation of content failed".
++ *
++ * The console side runs from the NIC's transmit path (tcp_from_console). A
++ * thread of its own (tcp_thread) completes connects, reads the server, sends
++ * within the console's window, retransmits what the console has not
++ * acknowledged (the virtual link can drop a frame when the receive ring is
++ * full), and closes. The thread builds its frames under s_tcp_lock and sends
++ * them after letting go of it: injecting takes the NIC's lock, which the
++ * transmit path already holds when it calls in here. */
++#define MAX_TCP   32
++#define TCP_BUF   65536u
++#define TCP_MSS   1460u
++#define TCP_FIN   0x01
++#define TCP_SYN   0x02
++#define TCP_RST   0x04
++#define TCP_PSH   0x08
++#define TCP_ACK   0x10
++enum { TC_FREE, TC_CONNECTING, TC_SYNACK, TC_OPEN };
++
++typedef struct {
++    int state;
++    SOCKET s;
++    uint32_t cip, rip;          /* host order */
++    uint16_t cport, rport;
++    uint32_t c_next;            /* next sequence number expected from the console */
++    uint32_t r_una, r_nxt;      /* ours: oldest unacknowledged, next to send */
++    uint32_t c_win;             /* the console's receive window */
++    uint32_t mss;
++    uint32_t buflen;
++    int host_eof, fin_sent, console_fin;
++    DWORD last_tx, last_use, opened;
++    uint64_t up, down;          /* bytes console->server, server->console */
++    char req[72], resp[48];     /* first request line (no query string), first status line */
++    /* Last, so a new connection clears every field above with one memset up
++     * to here. With the buffer in the middle, a reused slot kept the previous
++     * connection's buflen and end-of-stream flags: the next download's
++     * connection was closed 15 ms after it opened, which is why only the
++     * first pack of a downloader session installed. */
++    uint8_t buf[TCP_BUF];       /* server bytes from r_una on, sent or not */
++} TcpConn;
++
++/* Copy a protocol's first line for the log: printable bytes up to the line
++ * end; a request stops at '?' so no query string (which can carry a token)
++ * is ever written. */
++static void tcp_first_line(char *dst, size_t cap, const uint8_t *p, int n, int stop_at_query)
++{
++    size_t k = 0;
++    int i;
++    if (dst[0]) return;
++    for (i = 0; i < n && k + 1 < cap; i++) {
++        uint8_t ch = p[i];
++        if (ch == '\r' || ch == '\n' || (stop_at_query && ch == '?')) break;
++        dst[k++] = (ch >= 0x20 && ch < 0x7F) ? (char)ch : '.';
++    }
++    dst[k] = 0;
++    if (!k) { dst[0] = '-'; dst[1] = 0; }
++}
++
++static TcpConn s_tcp[MAX_TCP];
++static CRITICAL_SECTION s_tcp_lock;
++static int s_tcp_ready;
++static unsigned s_log_tcp_open;
++
++/* Frames the thread built, sent after the lock is released. */
++#define TCP_OUTQ 96
++static struct { uint32_t src, dst; int n; uint8_t d[20 + 4 + TCP_MSS]; } s_tcp_q[TCP_OUTQ];
++static int s_tcp_nq, s_tcp_queueing;
++
++static void tcp_seg(TcpConn *c, uint32_t seq, uint8_t flags, const uint8_t *data, uint32_t n, int mss_opt)
++{
++    uint8_t seg[20 + 4 + TCP_MSS];
++    uint8_t ph[12];
++    uint32_t s = 0, hl = mss_opt ? 24u : 20u;
++    int i;
++    if (n > TCP_MSS) n = TCP_MSS;
++    memset(seg, 0, hl);
++    put16(seg, c->rport); put16(seg + 2, c->cport);
++    put32(seg + 4, seq);
++    put32(seg + 8, (flags & TCP_ACK) ? c->c_next : 0);
++    seg[12] = (uint8_t)((hl / 4) << 4);
++    seg[13] = flags;
++    put16(seg + 14, 65535);                     /* what we take from the console */
++    if (mss_opt) { seg[20] = 2; seg[21] = 4; put16(seg + 22, TCP_MSS); }
++    if (n) memcpy(seg + hl, data, n);
++    put32(ph, c->rip); put32(ph + 4, c->cip); ph[8] = 0; ph[9] = 6; put16(ph + 10, hl + n);
++    for (i = 0; i < 12; i += 2) s += (uint32_t)(ph[i] << 8 | ph[i + 1]);
++    put16(seg + 16, csum(seg, (int)(hl + n), s));
++    c->last_tx = GetTickCount();
++    if (s_tcp_queueing) {
++        if (s_tcp_nq < TCP_OUTQ) {
++            s_tcp_q[s_tcp_nq].src = c->rip; s_tcp_q[s_tcp_nq].dst = c->cip;
++            s_tcp_q[s_tcp_nq].n = (int)(hl + n);
++            memcpy(s_tcp_q[s_tcp_nq].d, seg, hl + n);
++            s_tcp_nq++;
++        }
++        return;
++    }
++    send_ip(c->rip, c->cip, 6, seg, (int)(hl + n));
++}
++
++static unsigned s_log_tcp_close;
++static void tcp_free(TcpConn *c, const char *why)
++{
++    if (s_log_tcp_close < 64) {
++        char a[20];
++        s_log_tcp_close++;
++        ipstr(c->rip, a);
++        fprintf(stderr, "  [NAT] TCP %u -> %s:%u closed (%s) after %lu ms: %llu bytes up, %llu down;"
++                        " request '%s', reply '%s'\n", c->cport, a, c->rport, why,
++                (unsigned long)(GetTickCount() - c->opened), (unsigned long long)c->up,
++                (unsigned long long)c->down, c->req[0] ? c->req : "-", c->resp[0] ? c->resp : "-");
++    }
++    if (c->s != INVALID_SOCKET) closesocket(c->s);
++    c->s = INVALID_SOCKET;
++    c->state = TC_FREE;
++}
++
++/* A reset to a segment with no connection behind it. */
++static void tcp_reset_reply(uint32_t src, uint32_t dst, const uint8_t *p, int n)
++{
++    TcpConn t;
++    uint32_t seq = get32(p + 4), ack = get32(p + 8);
++    uint8_t fl = p[13];
++    int hl = (p[12] >> 4) * 4, payload = n - hl;
++    if (fl & TCP_RST) return;
++    memset(&t, 0, sizeof t);
++    t.rip = dst; t.cip = src; t.rport = get16(p + 2); t.cport = get16(p);
++    if (fl & TCP_ACK) { t.c_next = 0; tcp_seg(&t, ack, TCP_RST, NULL, 0, 0); }
++    else {
++        t.c_next = seq + (payload > 0 ? (uint32_t)payload : 0) + ((fl & TCP_SYN) ? 1u : 0u) + ((fl & TCP_FIN) ? 1u : 0u);
++        tcp_seg(&t, 0, TCP_RST | TCP_ACK, NULL, 0, 0);
++    }
++}
++
++/* Drop what the console has acknowledged from the send buffer. */
++static void tcp_acked(TcpConn *c, uint32_t ack)
++{
++    uint32_t inflight = c->r_nxt - c->r_una, adv = ack - c->r_una;
++    if (adv == 0 || adv > inflight) return;
++    if (c->state == TC_SYNACK) { adv--; c->r_una++; c->state = TC_OPEN; }
++    if (adv > c->buflen) { adv = c->buflen; c->r_una = ack; }   /* the FIN */
++    else c->r_una += adv;
++    if (adv) { memmove(c->buf, c->buf + adv, c->buflen - adv); c->buflen -= adv; }
++}
++
++/* A TCP segment from the console to anywhere but the router. 1: handled. */
++static int tcp_from_console(uint32_t src, uint32_t dst, const uint8_t *p, int n)
++{
++    uint16_t sp = get16(p), dp = get16(p + 2);
++    uint32_t seq = get32(p + 4), ack = get32(p + 8);
++    uint8_t fl = p[13];
++    int hl = (p[12] >> 4) * 4, plen, i;
++    TcpConn *c = NULL;
++    if (!s_tcp_ready || hl < 20 || hl > n) return 0;
++    plen = n - hl;
++    EnterCriticalSection(&s_tcp_lock);
++    for (i = 0; i < MAX_TCP; i++)
++        if (s_tcp[i].state != TC_FREE && s_tcp[i].cport == sp && s_tcp[i].rport == dp && s_tcp[i].rip == dst) {
++            c = &s_tcp[i]; break;
++        }
++    if (!c) {
++        struct sockaddr_in to;
++        u_long nb = 1;
++        char a[20];
++        if (!(fl & TCP_SYN) || (fl & TCP_ACK)) { LeaveCriticalSection(&s_tcp_lock); tcp_reset_reply(src, dst, p, n); return 1; }
++        if ((s_gate && s_gate()) || !s_identity) { LeaveCriticalSection(&s_tcp_lock); tcp_reset_reply(src, dst, p, n); return 1; }
++        for (i = 0; i < MAX_TCP && s_tcp[i].state != TC_FREE; i++) ;
++        if (i == MAX_TCP) { LeaveCriticalSection(&s_tcp_lock); tcp_reset_reply(src, dst, p, n); return 1; }
++        c = &s_tcp[i];
++        memset(c, 0, offsetof(TcpConn, buf));
++        c->s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
++        if (c->s == INVALID_SOCKET) { c->state = TC_FREE; LeaveCriticalSection(&s_tcp_lock); tcp_reset_reply(src, dst, p, n); return 1; }
++        ioctlsocket(c->s, FIONBIO, &nb);
++        memset(&to, 0, sizeof to);
++        to.sin_family = AF_INET; to.sin_addr.s_addr = htonl(dst); to.sin_port = htons(dp);
++        connect(c->s, (struct sockaddr *)&to, sizeof to);
++        c->cip = src; c->rip = dst; c->cport = sp; c->rport = dp;
++        c->c_next = seq + 1;
++        c->r_una = c->r_nxt = (GetTickCount() << 10) ^ 0x5A3C0000u;
++        c->c_win = get16(p + 14);
++        c->mss = 536;
++        for (i = 20; i + 1 < hl; ) {                          /* the console's MSS */
++            uint8_t k = p[i];
++            if (k == 0) break;
++            if (k == 1) { i++; continue; }
++            if (k == 2 && p[i + 1] == 4 && i + 4 <= hl) c->mss = get16(p + i + 2);
++            if (p[i + 1] < 2) break;
++            i += p[i + 1];
++        }
++        if (c->mss > TCP_MSS) c->mss = TCP_MSS;
++        c->state = TC_CONNECTING;
++        c->opened = GetTickCount();
++        c->last_use = GetTickCount();
++        if (s_log_tcp_open < 16) { s_log_tcp_open++; ipstr(dst, a); fprintf(stderr, "  [NAT] TCP %u -> %s:%u connecting (relayed)\n", sp, a, dp); }
++        LeaveCriticalSection(&s_tcp_lock);
++        return 1;
++    }
++    c->last_use = GetTickCount();
++    if (fl & TCP_RST) { tcp_free(c, "console reset"); LeaveCriticalSection(&s_tcp_lock); return 1; }
++    if (fl & TCP_SYN) {                                     /* a retransmitted SYN */
++        if (c->state == TC_SYNACK) tcp_seg(c, c->r_una, TCP_SYN | TCP_ACK, NULL, 0, 1);
++        LeaveCriticalSection(&s_tcp_lock);
++        return 1;
++    }
++    c->c_win = get16(p + 14);
++    if (fl & TCP_ACK) tcp_acked(c, ack);
++    if (plen > 0 || (fl & TCP_FIN)) {
++        if (seq == c->c_next && c->state == TC_OPEN) {
++            int sent = 0;
++            if (plen > 0) {
++                sent = send(c->s, (const char *)p + hl, plen, 0);
++                if (sent < 0) sent = 0;                    /* would block: the console resends */
++                if (sent > 0) { tcp_first_line(c->req, sizeof c->req, p + hl, sent, 1); c->up += (uint32_t)sent; }
++                c->c_next += (uint32_t)sent;
++            }
++            if ((fl & TCP_FIN) && sent == plen && !c->console_fin) {
++                c->c_next++;
++                c->console_fin = 1;
++                shutdown(c->s, SD_SEND);
++            }
++        }
++        tcp_seg(c, c->r_nxt, TCP_ACK, NULL, 0, 0);
++    }
++    if (c->console_fin && c->fin_sent && c->r_una == c->r_nxt) tcp_free(c, "closed by both");
++    LeaveCriticalSection(&s_tcp_lock);
++    return 1;
++}
++
++static DWORD WINAPI tcp_thread(LPVOID unused)
++{
++    (void)unused;
++    for (;;) {
++        fd_set rs, ws, es;
++        struct timeval tv = { 0, 2000 };
++        int i, any = 0;
++        FD_ZERO(&rs); FD_ZERO(&ws); FD_ZERO(&es);
++        EnterCriticalSection(&s_tcp_lock);
++        for (i = 0; i < MAX_TCP; i++) {
++            TcpConn *c = &s_tcp[i];
++            if (c->state == TC_FREE) continue;
++            any = 1;
++            if (c->state == TC_CONNECTING) { FD_SET(c->s, &ws); FD_SET(c->s, &es); }
++            else if (!c->host_eof && c->buflen < TCP_BUF) FD_SET(c->s, &rs);
++        }
++        LeaveCriticalSection(&s_tcp_lock);
++        if (!any) { Sleep(5); continue; }
++        select(0, &rs, &ws, &es, &tv);
++
++        EnterCriticalSection(&s_tcp_lock);
++        s_tcp_queueing = 1;
++        s_tcp_nq = 0;
++        for (i = 0; i < MAX_TCP; i++) {
++            TcpConn *c = &s_tcp[i];
++            DWORD now = GetTickCount();
++            uint32_t inflight, unsent;
++            if (c->state == TC_FREE) continue;
++            if (c->state == TC_CONNECTING) {
++                if (FD_ISSET(c->s, &es) || now - c->last_use > 20000) {
++                    tcp_seg(c, 0, TCP_RST | TCP_ACK, NULL, 0, 0);
++                    tcp_free(c, FD_ISSET(c->s, &es) ? "connect failed" : "connect timed out");
++                } else if (FD_ISSET(c->s, &ws)) {
++                    c->state = TC_SYNACK;
++                    tcp_seg(c, c->r_nxt, TCP_SYN | TCP_ACK, NULL, 0, 1);
++                    c->r_nxt++;
++                }
++                continue;
++            }
++            if (FD_ISSET(c->s, &rs)) {
++                int got = recv(c->s, (char *)c->buf + c->buflen, (int)(TCP_BUF - c->buflen), 0);
++                if (got > 0) {
++                    tcp_first_line(c->resp, sizeof c->resp, c->buf + c->buflen, got, 0);
++                    c->buflen += (uint32_t)got; c->down += (uint32_t)got; c->last_use = now;
++                }
++                else if (got == 0) c->host_eof = 1;
++                else if (WSAGetLastError() != WSAEWOULDBLOCK) {
++                    tcp_seg(c, c->r_nxt, TCP_RST | TCP_ACK, NULL, 0, 0);
++                    tcp_free(c, "server connection error");
++                    continue;
++                }
++            }
++            if (c->state != TC_OPEN) {
++                if (c->state == TC_SYNACK && now - c->last_tx > 500)
++                    tcp_seg(c, c->r_una, TCP_SYN | TCP_ACK, NULL, 0, 1);
++                continue;
++            }
++            /* Go back to the oldest unacknowledged byte when the console has
++             * gone quiet on it: the link dropped a frame. */
++            if (c->r_nxt != c->r_una && now - c->last_tx > 400) {
++                c->r_nxt = c->r_una;
++                c->fin_sent = 0;
++            }
++            inflight = c->r_nxt - c->r_una;
++            if (inflight > c->buflen) inflight = c->buflen;
++            unsent = c->buflen - inflight;
++            while (unsent && inflight < c->c_win && s_tcp_nq < TCP_OUTQ - 2) {
++                uint32_t k = unsent, room = c->c_win - inflight;
++                if (k > c->mss) k = c->mss;
++                if (k > room) k = room;
++                tcp_seg(c, c->r_nxt, TCP_ACK | TCP_PSH, c->buf + inflight, k, 0);
++                c->r_nxt += k; inflight += k; unsent -= k;
++            }
++            if (c->host_eof && !unsent && !c->fin_sent) {
++                tcp_seg(c, c->r_nxt, TCP_FIN | TCP_ACK, NULL, 0, 0);
++                c->r_nxt++;
++                c->fin_sent = 1;
++            }
++            if (c->console_fin && c->fin_sent && c->r_una == c->r_nxt)
++                tcp_free(c, "closed by both");
++            else if (now - c->last_use > 300000)
++                tcp_free(c, "idle 5 minutes");
++        }
++        s_tcp_queueing = 0;
++        {
++            int nq = s_tcp_nq;
++            static struct { uint32_t src, dst; int n; uint8_t d[20 + 4 + TCP_MSS]; } out[TCP_OUTQ];
++            memcpy(out, s_tcp_q, sizeof out[0] * (size_t)nq);
++            s_tcp_nq = 0;
++            LeaveCriticalSection(&s_tcp_lock);
++            for (i = 0; i < nq; i++) send_ip(out[i].src, out[i].dst, 6, out[i].d, out[i].n);
++        }
++    }
++}
++
++static void tcp_init(void)
++{
++    int i;
++    InitializeCriticalSection(&s_tcp_lock);
++    for (i = 0; i < MAX_TCP; i++) { s_tcp[i].s = INVALID_SOCKET; s_tcp[i].state = TC_FREE; }
++    s_tcp_ready = 1;
++    {
++        HANDLE th = CreateThread(NULL, 0, tcp_thread, NULL, 0, NULL);
++        if (th) CloseHandle(th);
++    }
++}
++
++static void ip_out(uint32_t src, uint32_t dst, uint8_t proto, const uint8_t *p, int n)
++{
++    char a[20];
++    s_console_ip = src;
++    if (proto == 1 && dst == NAT_ROUTER_IP && n >= 8 && p[0] == 8) {      /* ping the router */
++        uint8_t r[MTU];
++        if (n > (int)sizeof r) return;
++        memcpy(r, p, (size_t)n);
++        r[0] = 0; r[2] = r[3] = 0;
++        put16(r + 2, csum(r, n, 0));
++        send_ip(NAT_ROUTER_IP, src, 1, r, n);
++        return;
++    }
++    if (proto == 17 && n >= 8) {
++        uint16_t sp = get16(p), dp = get16(p + 2);
++        UdpMap *m;
++        struct sockaddr_in to;
++        if (dst == NAT_ROUTER_IP) return;
++        if (s_gate && s_gate())                 /* the title's own rule, first: it says why */
++            return;
++        if (!s_identity) {
++            if (!s_log_blocked++)
++                fprintf(stderr, "  [NAT] no verified console identity (EEPROM and hard-drive key checked "
++                                "against your BIOS): internet traffic blocked, Xbox Live is off. Run "
++                                "Insignia Setup to add yours.\n");
++            return;
++        }
++        if (dp == 53) log_dns(p + 8, n - 8);
++        if (!(m = udp_for(sp))) return;
++        if (dp == 53 && s_ndns && dst != ntohl(s_dns[0]) && n >= 10 && dns_is_xboxlive(p + 8, n - 8)) {
++            unsigned k = s_dns_redirect_next++ % DNS_REDIRECTS;
++            s_dns_redirect[k].cport = sp;
++            s_dns_redirect[k].id = get16(p + 8);
++            s_dns_redirect[k].asked = dst;
++            s_dns_redirect[k].at = GetTickCount();
++            if (s_log_redirect < 8) {
++                s_log_redirect++;
++                ipstr(dst, a);
++                fprintf(stderr, "  [NAT] Xbox Live lookup sent to %s: given to the first DNS server instead\n", a);
++            }
++            dst = ntohl(s_dns[0]);
++        }
++        memset(&to, 0, sizeof to);
++        to.sin_family = AF_INET;
++        to.sin_addr.s_addr = htonl(dst);
++        to.sin_port = htons(dp);
++        sendto(m->s, (const char *)p + 8, n - 8, 0, (struct sockaddr *)&to, sizeof to);
++        if (dp == 3074 || sp == 3074) live_note();          /* Xbox Live (gateway or another console) */
++        s_out++;
++        if (s_log_hosts < 24 && dp != 53) { s_log_hosts++; ipstr(dst, a); fprintf(stderr, "  [NAT] UDP %u -> %s:%u (%d bytes)\n", sp, a, dp, n - 8); }
++        return;
++    }
++    if (proto == 6 && n >= 20 && dst != NAT_ROUTER_IP && tcp_from_console(src, dst, p, n))
++        return;                                                           /* TCP: relayed */
++    if (proto == 6 && n >= 20) {                                          /* TCP to the router: refuse */
++        uint8_t r[20];
++        uint32_t seq = get32(p + 4), ack = get32(p + 8);
++        uint8_t fl = p[13];
++        uint8_t ph[12];
++        uint32_t s = 0;
++        int i;
++        if (fl & 0x04) return;                                            /* no reset for a reset */
++        if (s_log_tcp < 12) { s_log_tcp++; ipstr(dst, a); fprintf(stderr, "  [NAT] TCP %u -> %s:%u refused (no TCP relay yet)\n", get16(p), a, get16(p + 2)); }
++        memset(r, 0, sizeof r);
++        put16(r, get16(p + 2)); put16(r + 2, get16(p));
++        if (fl & 0x10) { put32(r + 4, ack); r[13] = 0x04; }
++        else { put32(r + 8, seq + 1 + (uint32_t)((n - (p[12] >> 4) * 4) > 0 ? (n - (p[12] >> 4) * 4) : 0)); r[13] = 0x14; }
++        r[12] = 5 << 4;
++        put32(ph, dst); put32(ph + 4, src); ph[8] = 0; ph[9] = 6; put16(ph + 10, 20);
++        for (i = 0; i < 12; i += 2) s += (uint32_t)(ph[i] << 8 | ph[i + 1]);
++        put16(r + 16, csum(r, 20, s));
++        send_ip(dst, src, 6, r, 20);
++    }
++}
++
++/* UPnP discovery (SSDP M-SEARCH to 239.255.255.250:1900). XNet's sign-in
++ * looks for a UPnP gateway first and, with no answer at all, keeps retrying
++ * until the sign-in times out (0x80151001) without ever reaching DNS or
++ * Kerberos. The router answers as a gateway whose description is on TCP
++ * port 2869; fetching it is refused at once (TCP gets a reset), so XNet
++ * settles on "no UPnP" right away and goes on to sign in. */
++static unsigned s_log_ssdp;
++static int ssdp_answer(const uint8_t *f, int len)
++{
++    const uint8_t *ip = f + 14, *udp, *q;
++    int ihl, tot, n, i;
++    char st[128] = "upnp:rootdevice", reply[512];
++    uint8_t pkt[8 + 512];
++    uint32_t src;
++    if (f[0] != 0x01 || f[1] != 0x00 || f[2] != 0x5E || f[12] != 0x08 || f[13] != 0x00 || len < 42) return 0;
++    ihl = (ip[0] & 15) * 4;
++    tot = get16(ip + 2);
++    if (ip[9] != 17 || get32(ip + 16) != 0xEFFFFFFAu || ihl < 20 || 14 + tot > len) return 0;
++    udp = ip + ihl;
++    if (get16(udp + 2) != 1900) return 0;
++    q = udp + 8;
++    n = tot - ihl - 8;
++    if (n < 8 || memcmp(q, "M-SEARCH", 8)) return 1;              /* other SSDP: drop */
++    for (i = 0; i + 3 < n; i++)
++        if ((i == 0 || q[i - 1] == '\n') && (q[i] == 'S' || q[i] == 's') && (q[i + 1] == 'T' || q[i + 1] == 't') && q[i + 2] == ':') {
++            int j = i + 3, k = 0;
++            while (j < n && q[j] == ' ') j++;
++            while (j < n && q[j] != '\r' && q[j] != '\n' && k + 1 < (int)sizeof st) st[k++] = (char)q[j++];
++            st[k] = 0;
++            break;
++        }
++    src = get32(ip + 12);
++    n = snprintf(reply, sizeof reply,
++                 "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\n"
++                 "LOCATION: http://10.0.0.1:2869/gateway.xml\r\nSERVER: Windows/10 UPnP/1.0 recomp-nat/1\r\n"
++                 "ST: %s\r\nUSN: uuid:7265636f-6d70-2d6e-6174-000000000001::%s\r\n\r\n", st, st);
++    if (n <= 0 || n >= (int)sizeof reply) return 1;
++    EnterCriticalSection(&s_lock);
++    memcpy(s_console_mac, f + 6, 6);
++    put16(pkt, 1900); put16(pkt + 2, get16(udp)); put16(pkt + 4, (uint32_t)(8 + n)); put16(pkt + 6, 0);
++    memcpy(pkt + 8, reply, (size_t)n);
++    send_ip(NAT_ROUTER_IP, src, 17, pkt, 8 + n);
++    LeaveCriticalSection(&s_lock);
++    if (s_log_ssdp < 4) { s_log_ssdp++; fprintf(stderr, "  [NAT] UPnP search answered (%s)\n", st); }
++    return 1;
++}
++
++int nat_from_console(const uint8_t *f, int len)
++{
++    const uint8_t *ip;
++    int ihl, tot, off;
++    uint32_t src, dst;
++    if (!nat_enabled() || len < 14) return 0;
++    {
++        static int ssdp_on = -1;
++        if (ssdp_on < 0) { const char *v = getenv("RECOMP_NET_SSDP"); ssdp_on = v && *v == '1'; }
++        if (ssdp_on && ssdp_answer(f, len)) return 1;
++    }
++    if (f[12] == 0x08 && f[13] == 0x06 && len >= 42) {                    /* ARP */
++        if (get16(f + 20) == 1 && get32(f + 38) == NAT_ROUTER_IP) {
++            EnterCriticalSection(&s_lock);
++            memcpy(s_console_mac, f + 6, 6);
++            arp_reply(f);
++            LeaveCriticalSection(&s_lock);
++            return 1;
++        }
++        return 0;
++    }
++    if (memcmp(f, g_nat_router_mac, 6) || f[12] != 0x08 || f[13] != 0x00 || len < 34)
++        return 0;
++    ip = f + 14;
++    ihl = (ip[0] & 15) * 4;
++    tot = get16(ip + 2);
++    if (ihl < 20 || tot < ihl || 14 + tot > len) return 1;
++    src = get32(ip + 12); dst = get32(ip + 16);
++    off = get16(ip + 6);
++    EnterCriticalSection(&s_lock);
++    memcpy(s_console_mac, f + 6, 6);
++    if ((off & 0x3FFF) == 0) {
++        ip_out(src, dst, ip[9], ip + ihl, tot - ihl);
++    } else {                                                              /* a fragment */
++        Frag *g = &s_frag;
++        int fo = (off & 0x1FFF) * 8, n = tot - ihl, k;
++        if (g->id != get16(ip + 4) || g->src != src || g->dst != dst || g->proto != ip[9] ||
++            GetTickCount() - g->started > 5000) {
++            memset(g->got, 0, sizeof g->got);
++            g->id = get16(ip + 4); g->src = src; g->dst = dst; g->proto = ip[9];
++            g->have = 0; g->total = 0; g->started = GetTickCount();
++        }
++        if (fo + n <= (int)sizeof g->data) {
++            memcpy(g->data + fo, ip + ihl, (size_t)n);
++            for (k = fo / 8; k < (fo + n + 7) / 8; k++) if (!g->got[k]) { g->got[k] = 1; g->have += 8; }
++            if (!(off & 0x2000)) g->total = fo + n;
++            if (g->total && g->have >= ((g->total + 7) & ~7)) {
++                ip_out(src, dst, g->proto, g->data, g->total);
++                g->id = 0; g->total = 0;
++            }
++        }
++    }
++    LeaveCriticalSection(&s_lock);
++    return 1;
++}
++
++/* Replies from the internet, into frames for the console. */
++static DWORD WINAPI nat_thread(LPVOID unused)
++{
++    static uint8_t buf[65536 + 8];
++    (void)unused;
++    /* The router's lock is only held to copy the socket list: injecting takes
++     * the NIC's lock, and a transmit holds the NIC's while it calls in here,
++     * so holding both the other way round would deadlock. */
++    for (;;) {
++        fd_set rs;
++        struct timeval tv = { 0, 5000 };
++        SOCKET socks[MAX_UDP];
++        uint16_t cports[MAX_UDP];
++        int i, n = 0;
++        FD_ZERO(&rs);
++        EnterCriticalSection(&s_lock);
++        for (i = 0; i < MAX_UDP; i++)
++            if (s_udp[i].s != INVALID_SOCKET) {
++                socks[n] = s_udp[i].s; cports[n] = s_udp[i].cport;
++                FD_SET(socks[n], &rs); n++;
++            }
++        LeaveCriticalSection(&s_lock);
++        if (!n) { Sleep(5); continue; }
++        if (select(0, &rs, NULL, NULL, &tv) <= 0) continue;
++        for (i = 0; i < n; i++) {
++            struct sockaddr_in from;
++            int fl = sizeof from, got;
++            if (!FD_ISSET(socks[i], &rs)) continue;
++            while ((got = recvfrom(socks[i], (char *)buf + 8, 65536, 0, (struct sockaddr *)&from, &fl)) > 0) {
++                uint32_t rip = ntohl(from.sin_addr.s_addr);
++                if (ntohs(from.sin_port) == 53 && s_ndns && rip == ntohl(s_dns[0])) {
++                    uint32_t asked;
++                    EnterCriticalSection(&s_lock);
++                    asked = dns_redirected_from(cports[i], buf + 8, got);
++                    LeaveCriticalSection(&s_lock);
++                    if (asked) rip = asked;
++                }
++                {
++                    /* The first replies, by size and first byte (for Kerberos
++                     * the message tag: 6B AS-REP, 6D TGS-REP, 7E KRB-ERROR). */
++                    static unsigned logged_in;
++                    if (logged_in < 24 && ntohs(from.sin_port) != 53) {
++                        char a[20];
++                        logged_in++;
++                        ipstr(rip, a);
++                        fprintf(stderr, "  [NAT] UDP %s:%u -> console %u (%d bytes, first byte %02X)\n",
++                                a, ntohs(from.sin_port), cports[i], got, got > 0 ? buf[8] : 0);
++                        /* A Kerberos error from the KDC: its error-code ([6]
++                         * INTEGER), the one field that says why. Nothing else
++                         * of the reply is printed. */
++                        if (ntohs(from.sin_port) == 88 && got > 8 && buf[8] == 0x7E) {
++                            int k, code = -1;
++                            for (k = 8; k + 4 < 8 + got; k++)
++                                if (buf[k] == 0xA6 && buf[k + 2] == 0x02 && buf[k + 3] >= 1 && buf[k + 3] <= 2) {
++                                    code = buf[k + 4];
++                                    if (buf[k + 3] == 2) code = code << 8 | buf[k + 5];
++                                    break;
++                                }
++                            fprintf(stderr, "  [NAT] Kerberos error from the KDC: code %d%s\n", code,
++                                    code == 6 ? " (KDC_ERR_C_PRINCIPAL_UNKNOWN: the account)" :
++                                    code == 12 ? " (KDC_ERR_POLICY: e.g. title keys, or an old account record)" :
++                                    code == 18 ? " (KDC_ERR_CLIENT_REVOKED)" :
++                                    code == 24 ? " (KDC_ERR_PREAUTH_FAILED: the account key)" :
++                                    code == 37 ? " (KRB_AP_ERR_SKEW: the clock)" : "");
++                        }
++                    }
++                }
++                if (s_console_ip) {
++                    if (ntohs(from.sin_port) == 3074 || cports[i] == 3074) live_note();
++                    put16(buf, ntohs(from.sin_port));
++                    put16(buf + 2, cports[i]);
++                    put16(buf + 4, (uint32_t)(8 + got));
++                    buf[6] = buf[7] = 0;                                  /* no UDP checksum */
++                    send_ip(rip, s_console_ip, 17, buf, 8 + got);
++                    s_in++;
++                }
++                fl = sizeof from;
++            }
++        }
++    }
++}
++
++int nat_live_recent(unsigned ms)
++{
++    DWORD t = s_last_live;
++    return t && GetTickCount() - t < ms;
++}
++
++int nat_live_match_recent(unsigned ms)
++{
++    DWORD t = s_last_live_match;
++    return t && GetTickCount() - t < ms;
++}
++
++int nat_enabled(void)
++{
++    if (s_on < 0) { const char *e = getenv("RECOMP_NET_NAT"); s_on = !(e && e[0] == '0'); }
++    return s_on && s_inject != NULL;
++}
++
++int nat_dns_servers(uint32_t out[2])
++{
++    int i;
++    for (i = 0; i < s_ndns; i++) out[i] = s_dns[i];
++    return s_ndns;
++}
++
++void nat_set_internet_gate(int (*blocked)(void)) { s_gate = blocked; }
++
++void nat_init(void (*inject)(const uint8_t *frame, int len))
++{
++    const char *d = getenv("RECOMP_NET_DNS");
++    char buf[256], *tok, *ctx = NULL;
++    int i;
++    if (s_inject) return;
++    {   const char *e = getenv("RECOMP_NET_NAT"); if (e && e[0] == '0') { s_on = 0; return; } }
++    InitializeCriticalSection(&s_lock);
++    for (i = 0; i < MAX_UDP; i++) s_udp[i].s = INVALID_SOCKET;
++    strncpy(buf, d && *d ? d : "46.101.64.175,1.1.1.1", sizeof buf - 1);
++    buf[sizeof buf - 1] = 0;
++    for (tok = strtok_s(buf, ", ", &ctx); tok && s_ndns < 2; tok = strtok_s(NULL, ", ", &ctx)) {
++        struct in_addr a;
++        if (inet_pton(AF_INET, tok, &a) == 1) s_dns[s_ndns++] = a.s_addr;
++    }
++    {
++        /* Only a console identity verified against the player's own BIOS
++         * (console_id.c) reaches the internet. */
++        s_identity = xbox_ConsoleIdentityVerified();
++    }
++    s_inject = inject;
++    s_on = 1;
++    {
++        HANDLE th = CreateThread(NULL, 0, nat_thread, NULL, 0, NULL);
++        if (th) CloseHandle(th);
++    }
++    tcp_init();
++    fprintf(stderr, "  [NAT] router at 10.0.0.1, %d DNS server(s)%s\n", s_ndns,
++            s_identity ? "" : "; internet blocked: no verified console identity");
++}
++
++#else
++#include <string.h>
++const uint8_t g_nat_router_mac[6] = { 0x00, 0x50, 0xF2, 0x00, 0x00, 0x01 };
++void nat_init(void (*inject)(const uint8_t *frame, int len)) { (void)inject; }
++void nat_set_internet_gate(int (*blocked)(void)) { (void)blocked; }
++int  nat_enabled(void) { return 0; }
++int  nat_live_recent(unsigned ms) { (void)ms; return 0; }
++int  nat_live_match_recent(unsigned ms) { (void)ms; return 0; }
++int  nat_dns_servers(uint32_t out[2]) { (void)out; return 0; }
++int  nat_from_console(const uint8_t *frame, int len) { (void)frame; (void)len; return 0; }
++#endif
+diff --git a/src/kernel/nvnet_nat.h b/src/kernel/nvnet_nat.h
+new file mode 100644
+index 0000000..fd22967
+--- /dev/null
++++ b/src/kernel/nvnet_nat.h
+@@ -0,0 +1,42 @@
++/* nvnet_nat.h -- the router behind the NIC model: the console's way to the
++ * internet (Xbox Live / Insignia). See nvnet_nat.c. */
++#ifndef NVNET_NAT_H
++#define NVNET_NAT_H
++
++#include <stdint.h>
++
++/* Router and console addressing handed out by the NIC's DHCP answer. */
++#define NAT_ROUTER_IP   0x0A000001u     /* 10.0.0.1 */
++#define NAT_NETMASK     0xFF000000u     /* 255.0.0.0 */
++
++extern const uint8_t g_nat_router_mac[6];
++
++/* Start the router; inject(frame, len) hands a frame to the console (the NIC's
++ * receive queue, taking its own lock). Off unless RECOMP_NET_NAT is not 0. */
++void nat_init(void (*inject)(const uint8_t *frame, int len));
++int  nat_enabled(void);
++
++/* The DNS servers DHCP gives the console (network order, up to 2). */
++int  nat_dns_servers(uint32_t out[2]);
++
++/* A frame the console sent. Returns 1 if the router took it (it was for the
++ * router or the internet), 0 to send it on the system link. */
++int  nat_from_console(const uint8_t *frame, int len);
++
++/* A title's own rule for the internet, asked for every packet bound beyond
++ * the router: nonzero drops it (the console sees no answer, as with no
++ * console identity). NULL (the default) lets everything out. Called on the
++ * NIC's thread, so it must be quick. */
++void nat_set_internet_gate(int (*blocked)(void));
++
++/* Nonzero while the console is on Xbox Live: a packet went to or came from
++ * the security gateway (UDP 3074) within the last `ms` milliseconds. System
++ * link never goes through the router, so it never counts. */
++int  nat_live_recent(unsigned ms);
++
++/* Nonzero while an Xbox Live match is in progress: within the last `ms`
++ * milliseconds a second carried at least 8 packets of UDP 3074 traffic (game
++ * traffic with other consoles), far above a signed-in console's keep-alives. */
++int  nat_live_match_recent(unsigned ms);
++
++#endif
+diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
+index d017e41..dbddf56 100644
+--- a/src/kernel/xbox_memory_layout.c
++++ b/src/kernel/xbox_memory_layout.c
+@@ -20,6 +20,7 @@
+ #include "guest_vmem.h"
+ #include "kernel_missing.h"
+ #include "nv2a_flip_hold.h"
++#include "nvnet.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -879,6 +880,8 @@ int xbox_VehMmioFault(void *exception_pointers)
+                    ep->ExceptionRecord->ExceptionInformation[0] ? 1 : 0);
+     if (xbox_OhciOwnsAddress(va))
+         return xbox_OhciHandleMmio(ep->ContextRecord, va);
++    if (xbox_NvnetOwnsAddress(va))
++        return xbox_NvnetHandleMmio(ep->ContextRecord, va);
+     return 0;
+ }
+ #else

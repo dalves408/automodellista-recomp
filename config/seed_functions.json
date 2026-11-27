@@ -1,0 +1,32 @@
+[
+  {
+    "start": "0x001F0E2D",
+    "observed": true,
+    "note": "Thread start routine the CRT's _beginthreadex trampoline passes as ctx1 to PsCreateSystemThreadEx; lies inside sub_001F0E23, so it must be observed to pass the mid-instruction guard. (ICALL failure, first boot)"
+  },
+  {
+    "start": "0x001F7E8B",
+    "observed": true,
+    "note": "Worker threads' callback, reached through an indirect call; address taken at 0x001F4739. (ICALL failure, first boot)"
+  },
+  {
+    "start": "0x0003DAF0",
+    "observed": true,
+    "note": "Byte switch on [arg+0x34] through a jump table, called while the first race loads (hit 384x at the Suzuka intro camera); sat in an undetected gap before sub_0003DB10. Without it a wild write crashed the load."
+  },
+  {
+    "start": "0x000E02A0",
+    "observed": true,
+    "note": "Byte switch on [arg+0x34] through a jump table, first race load; failed millions of times on Osaka hi.way (sub-1 fps) when missing."
+  },
+  {
+    "start": "0x001F2395",
+    "observed": true,
+    "note": "CRT x87 exp kernel, reached only through the _trandisp table entry for \"exp\" at 0x003FFCB2; called during races."
+  },
+  {
+    "start": "0x0008E880",
+    "observed": true,
+    "note": "Tail-jump vtable-dispatch thunk ([obj+0x110] -> byte-switch table at 0x0037FDF0) that analysis merged into sub_0008E870; missing, it failed opening game options and late in sessions (sounds left hanging)."
+  }
+]
