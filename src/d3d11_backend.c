@@ -33,13 +33,14 @@
 #include <windows.h>
 #include <d3d11_1.h>
 #include <dxgi.h>
-#include <dxgi1_4.h>
+#include <dxgi1_6.h>
 #include <d3dcompiler.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
+#include <math.h>
 
 #include "../external/xboxrecomp/src/kernel/nv2a_backend.h"
 #include "am_vsh_hlsl.h"
@@ -495,6 +496,7 @@ static int init(void)
     D3D11_SAMPLER_DESC smp;
     ID3DBlob *vs, *ps, *bvs, *bps;
     HRESULT hr;
+    IDXGIAdapter1 *gpu = NULL;
 
     if (s_ready) return 1;
     if (s_init_failed) return 0;
@@ -535,16 +537,42 @@ static int init(void)
     }
     if (s_tearing)
         sd.Flags = 2048;   /* DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING */
-    hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
+    {   /* A laptop with two GPUs: the fast one (Windows' "high performance"
+         * choice), not the default, which is usually the integrated one.
+         * AM_GPU=default leaves the choice to Windows. */
+        const char *g = getenv("AM_GPU");
+        IDXGIFactory6 *f6 = NULL;
+        if (!(g && strcmp(g, "default") == 0) &&
+            SUCCEEDED(CreateDXGIFactory1(&IID_IDXGIFactory6, (void **)&f6)) && f6) {
+            IDXGIAdapter1 *a = NULL;
+            DXGI_ADAPTER_DESC1 d;
+            if (SUCCEEDED(IDXGIFactory6_EnumAdapterByGpuPreference(f6, 0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                                                                  &IID_IDXGIAdapter1, (void **)&a)) && a) {
+                if (SUCCEEDED(IDXGIAdapter1_GetDesc1(a, &d)) && !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE))
+                    gpu = a;
+                else
+                    IDXGIAdapter1_Release(a);
+            }
+            IDXGIFactory6_Release(f6);
+        }
+    }
+    hr = D3D11CreateDeviceAndSwapChain((IDXGIAdapter *)gpu, gpu ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
                                        D3D11_SDK_VERSION, &sd, &s_swap, &s_dev, NULL, &s_ctx);
+    if (FAILED(hr) && gpu) {           /* that adapter refused: Windows' choice */
+        IDXGIAdapter1_Release(gpu);
+        gpu = NULL;
+        hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
+                                           D3D11_SDK_VERSION, &sd, &s_swap, &s_dev, NULL, &s_ctx);
+    }
     if (FAILED(hr) && s_tearing) {
         fprintf(stderr, "[D3D11] tearing swap chain unsupported; presenting with vsync\n");
         s_tearing = 0;
         sd.Flags = 0;
-        hr = D3D11CreateDeviceAndSwapChain(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
+        hr = D3D11CreateDeviceAndSwapChain((IDXGIAdapter *)gpu, gpu ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0,
                                            D3D11_SDK_VERSION, &sd, &s_swap, &s_dev, NULL, &s_ctx);
     } else if (s_tearing)
         fprintf(stderr, "[D3D11] AM_UNCAPPED: presenting with tearing, not paced by the monitor\n");
+    if (gpu) IDXGIAdapter1_Release(gpu);
     if (FAILED(hr)) {
         fprintf(stderr, "[D3D11] device creation failed (0x%08lX)\n", (unsigned long)hr);
         return 0;
@@ -1065,6 +1093,25 @@ static void note_depth_range(const Nv2aRenderState *rs)
 
 /* ---- Textures ----------------------------------------------------------- */
 
+/* Hor+ on the title screen. Its backdrop is 256x256 tiles with the logo
+ * painted in, so it can't be stretched; but its stripes are horizontal, so
+ * the outer column of each tile that meets the 4:3 picture's left or right
+ * edge, drawn out to the screen's edge, continues them exactly (be_draw).
+ * These are the tiles (their exact texture hashes, as the pack names them):
+ * the title and its "U.S.-tuned" form. */
+static int title_tile(uint64_t h)
+{
+    static const uint64_t tiles[] = {
+        0x72629ec99534f40aull, 0xa470df8068e6de1cull, 0x2c15dffbbedb1593ull, 0xcb8435f4780cd752ull,
+        0x0e78fed661b01152ull, 0xa024c0aa41d09ac4ull, 0xc8fe995a5e0e0678ull, 0x1d6dd16cbec0def0ull,
+        0x875c15c919567e0dull };
+    size_t i;
+    for (i = 0; i < sizeof tiles / sizeof tiles[0]; i++)
+        if (tiles[i] == h) return 1;
+    return 0;
+}
+static int s_tex_title;           /* the texture tex_get just returned is a title tile */
+
 typedef struct {
     int      used;
     uint32_t offset, w, h, pitch, color, palette;
@@ -1076,6 +1123,7 @@ typedef struct {
     ID3D11ShaderResourceView *srv;    /* NULL if the format could not be decoded */
     int      pack;                    /* am_texpack request, -1: no replacement */
     ID3D11ShaderResourceView *pack_srv;   /* the replacement, once loaded */
+    int      title_edge;              /* a title-screen backdrop tile (title_tile) */
 } TexEntry;
 
 #define MAX_TEX 512
@@ -1304,7 +1352,7 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
      * palettised one, image-only (texels). AM_TEX_DUMP saves a new texture
      * once (not one the game keeps rewriting: glyph sheets, CPU-fed frames);
      * a hi-res pack (am_texpack.c) starts loading its replacement. */
-    if ((am_texdump_on() || am_texpack_installed()) && !s_tex_force_full) {
+    if ((am_texdump_on() || am_texpack_installed() || s_hp_k < 0.999f) && !s_tex_force_full) {
         uint32_t len = tex_bytes(t);
         int pal = t->color == 0x0B && t->palette && guest_readable(t->palette, 1024);
         if (guest_readable(t->offset, len)) {
@@ -1315,6 +1363,7 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
                 am_texdump_add(h, hi, s_decode_buf, t->width, t->height, t->color, t->levels, s_frame);
             if (am_texpack_installed())
                 e->pack = am_texpack_request(h, hi, t->width, t->height, pal ? mem + t->palette : NULL);
+            e->title_edge = title_tile(h);
         }
     }
 
@@ -1355,6 +1404,8 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
 {
     TexEntry *e = NULL;
     int i, free_slot = -1, lru = 0;
+
+    s_tex_title = 0;
 
     if (!t->width || !t->height || t->width > 4096 || t->height > 4096)
         return NULL;
@@ -1410,6 +1461,7 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
             }
         }
         e->last_used = s_frame;
+        s_tex_title = e->title_edge;
         return tex_srv(e);
     }
     e = &s_tex[free_slot >= 0 ? free_slot : lru];
@@ -1423,6 +1475,7 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
     e->hash_full = tex_hash(t, 2); e->hash_full_valid = 1;
     e->checked_frame = e->last_used = s_frame;
     tex_upload(e, t);
+    s_tex_title = e->title_edge;
     return tex_srv(e);
 }
 
@@ -1717,6 +1770,7 @@ static int culled(const Nv2aVertex *v, const Nv2aRenderState *rs)
 static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     Target *t;
+    s_tex_title = 0;
     const Nv2aRenderState *rs = b->state;
     ID3D11ShaderResourceView *srv = NULL;
     ID3D11SamplerState *samp = s_blit_sampler;
@@ -1794,7 +1848,15 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
     c.hp_k = 1.0f;
     if (t->hw != t->w) {
         squeeze = 1;
-        if (b->vertices && b->count <= 24 && (!b->texture || gpu_rt)) {
+        /* A textured quad whose corners all read one texel is a solid fill
+         * too (the intro and title fades are drawn so). */
+        int solid = !b->texture || gpu_rt;
+        if (!solid && b->vertices && b->count <= 24) {
+            solid = 1;
+            for (i = 1; i < b->count && solid; i++)
+                if (b->vertices[i].u != b->vertices[0].u || b->vertices[i].v != b->vertices[0].v) solid = 0;
+        }
+        if (b->vertices && b->count <= 24 && solid) {
             float lo = b->vertices[0].x, hi = lo;
             float z0 = b->vertices[0].z, w0 = b->vertices[0].rhw;
             int flat = 1;
@@ -1913,14 +1975,75 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
     return t;
 }
 
+/* Hor+ on the title screen (title_tile): a backdrop tile in the outer column
+ * (the backdrop sits inside the 4:3 picture, x 59..582) is drawn again from
+ * its outer edge out to the screen's, its texture coordinates held on the
+ * tile's outer column (1.5 texels in, clear of the far side the sampler
+ * wraps to), so the horizontal stripes run on to the edge of a wide screen.
+ * Positions are the guest's, before the squeeze: the screen's left edge is
+ * cx - cx / k. */
+static int s_title_ext;
+
+static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
+{
+    Target *t = target_get(s);
+    Nv2aVertex v[24];
+    float lo, hi, cx;
+    uint32_t i, k;
+    int side;
+    if (s_title_ext || !t || t->hw == t->w || !b->vertices || b->count > 24 || s_hp_k >= 0.999f) return;
+    lo = hi = b->vertices[0].x;
+    for (i = 1; i < b->count; i++) {
+        if (b->vertices[i].x < lo) lo = b->vertices[i].x;
+        if (b->vertices[i].x > hi) hi = b->vertices[i].x;
+    }
+    cx = t->w * 0.5f;
+    for (side = 0; side < 2; side++) {
+        float edge = side == 0 ? lo : hi, out = side == 0 ? cx - cx / s_hp_k : cx + cx / s_hp_k, inward = 0;
+        Nv2aBatch q;
+        int ok = 1;
+        /* the backdrop's outer columns (it sits inside the 4:3 picture) */
+        if (side == 0 ? lo > t->w * 0.25f : hi < t->w * 0.75f) continue;
+        for (i = 0; i < b->count; i++) {                 /* which way the texture runs inward */
+            if (fabsf(b->vertices[i].x - edge) < 0.5f) continue;
+            for (k = 0; k < b->count; k++)
+                if (fabsf(b->vertices[k].x - edge) < 0.5f && fabsf(b->vertices[k].y - b->vertices[i].y) < 0.5f) {
+                    if (b->vertices[i].u != b->vertices[k].u)
+                        inward = b->vertices[i].u > b->vertices[k].u ? 1.5f : -1.5f;
+                    break;
+                }
+            if (inward != 0) break;
+        }
+        if (inward == 0) continue;
+        for (i = 0; i < b->count && ok; i++) {
+            v[i] = b->vertices[i];
+            if (fabsf(v[i].x - edge) < 0.5f) { v[i].x = out; v[i].u += inward; continue; }
+            ok = 0;          /* the inner vertex: a texel over the edge (its outer column blends with the far side), with the edge's u */
+            for (k = 0; k < b->count; k++)
+                if (fabsf(b->vertices[k].x - edge) < 0.5f && fabsf(b->vertices[k].y - v[i].y) < 0.5f) {
+                    v[i].x = edge + (side == 0 ? 1.5f : -1.5f); v[i].u = b->vertices[k].u + inward; ok = 1;
+                    break;
+                }
+        }
+        if (!ok) continue;
+        q = *b;
+        q.vertices = v;
+        s_title_ext = 1;
+        be_draw(s, &q);
+        s_title_ext = 0;
+    }
+}
+
 static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     const Nv2aRenderState *rs = b->state;
     D3D11_MAPPED_SUBRESOURCE m;
     uint32_t i;
+    int title;
 
     if (!init() || !b->count || !s->color_va || !s->width || !s->height) return;
     if (!draw_setup(s, b)) return;
+    title = s_tex_title;
 
     /* Copy surviving triangles into the ring buffer and draw, in chunks.
      * Each pass consumes at least one triangle, so this always ends. */
@@ -1940,6 +2063,13 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
         for (; i + 2 < b->count && n + 3 <= room; i += 3) {
             if (culled(&b->vertices[i], rs)) continue;
             memcpy(dst + n, &b->vertices[i], 3 * sizeof(Nv2aVertex));
+            if (title && b->texture) {   /* a title tile's outer column, half a texel in: no wrap from its far side */
+                float tw = (float)b->texture->width; int q;
+                for (q = 0; q < 3; q++) {
+                    if (dst[n + q].u < 0.5f) dst[n + q].u = 0.5f;
+                    if (dst[n + q].u > tw - 0.5f) dst[n + q].u = tw - 0.5f;
+                }
+            }
             n += 3;
         }
         ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)s_vb, 0);
@@ -1947,6 +2077,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
         s_vb_pos += n;
         if (n) ID3D11DeviceContext_Draw(s_ctx, n, first);
     }
+    if (title) title_extend(s, b);
 }
 
 /* ---- Vertex programs on the GPU ------------------------------------------

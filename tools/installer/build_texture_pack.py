@@ -44,6 +44,10 @@ PART_LIMIT = 2_000_000_000          # GitHub's per-asset ceiling is 2 GiB; stay 
 PACK_GUID = '5FEA4EC5-FDFA-4E4A-836B-9C9A434EBCB5'
 MAX_PARTS = 4                       # what texture_download_code.iss is written for
 HASH_NAME = re.compile(r'^[0-9a-fA-F]{16}_\d+x\d+')   # what src/am_texpack.c can match
+# Never packed: the game's runtime text caches. It draws the glyphs a screen needs into a scratch texture as it runs
+# (the load prompt's "OK to load game data?" and another screen's text); an upscale of those tiny glyphs came out
+# as white blocks.
+EXCLUDE = {'27f753a4e4dbce5b', 'c4e91c06de60b41d'}
 PACK_DIR = 'textures'               # the folder beside the game that src/am_texpack.c loads
 SEVENZIP_ARGS = ['-t7z', '-m0=LZMA2', '-mx=7', '-md=64m', '-ms=on', '-mmt=on',
                  '-mtc=off', '-mta=off', '-mtm=off', '-bsp0', '-bso0']
@@ -84,6 +88,7 @@ def pack_files(folder):
     """{relative posix path: file} for the pack's files under folder: the exact-hash .dds files and the
     palette-following _i.png files (src/am_texpack.c's names)."""
     return {p.relative_to(folder).as_posix(): p for p in folder.rglob('*') if p.is_file() and HASH_NAME.match(p.name)
+            and p.name[:16].lower() not in EXCLUDE
             and (p.suffix.lower() == '.dds' or p.name.lower().endswith('_i.png'))}
 
 

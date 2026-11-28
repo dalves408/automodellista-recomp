@@ -172,6 +172,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_FULLSCREEN` | 1 (default), 0 | Start in borderless fullscreen (0: a window). **Alt+Enter** or **F11** toggles. |
 | `AM_VSYNC` | 1 (default), 0 | Present on the monitor's refresh, no tearing; 0 presents at once, tearing allowed. |
 | `AM_WIDE_CULL` | 1 (default), 0 | Widescreen: the game culls for the whole wide view (0: its 4:3 view, so objects pop in and out at the sides). |
+| `AM_GPU` | high-performance (default), default | Laptops with two GPUs: run on the dedicated one (`default`: let Windows choose). |
 | `AM_ASPECT` | 16:9 (default), 16:10, 21:9, 4:3 | Hor+ widescreen (see above). |
 | `AM_AA` | off (default), smaa, smaa_high | Anti-aliasing: [SMAA](https://github.com/iryoku/smaa) 1x on each finished frame, before it is scaled to the window. `smaa` is the Ultra preset; `smaa_high` is cheaper. HUD and text stay sharp. |
 
