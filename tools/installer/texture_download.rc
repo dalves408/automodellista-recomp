@@ -1,0 +1,5 @@
+/* am_texture_download.exe's resources: the icon and its version. */
+1 ICON "../../assets/icon.ico"
+#define AM_FILE_DESC "Auto Modellista Recomp - texture pack download"
+#define AM_FILE_NAME "am_texture_download.exe"
+#include "../../src/am_version.rc"

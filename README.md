@@ -1,5 +1,29 @@
 # Auto Modellista: static recompilation for Windows
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
+## How to play
+
+You need your own copy of the Xbox disc: **Auto Modellista (USA)**, as a disc image (a full Redump `.iso` or a plain
+XISO) or a folder with its files. No game files come with the recomp.
+
+1. Download `AutoModellista-Recomp-Setup-<version>.exe` from the
+   [releases](https://github.com/dalves408/automodellista-recomp/releases), run it, pick a folder you can write to
+   (the default is `C:\Games\Auto Modellista Recomp`) and your disc image or folder. Setup copies the game files
+   from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 750 MB
+   download).
+2. Start **Auto Modellista Recomp** from the Start menu. F1 in the game, or the **Settings** shortcut, has the video
+   and control settings.
+3. For Xbox Live through [Insignia](https://insignia.live), run **Auto Modellista Recomp Insignia Setup** first.
+
+Or install it from [RecompLauncher](https://recomplauncher.com): drop in your disc image and press Play. The hi-res
+texture pack also comes as its own installer (`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
+
+Problems: the game writes a log of every run to `SaveData\logs` in its folder (the newest five are kept); attach the
+newest one to a bug report.
+
+## About
+
 A native Windows x64 build of Capcom's *Auto Modellista* (Xbox, 2003, title
 0x4343000E), recompiled from the original `default.xbe` with the
 [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) toolkit.
@@ -41,7 +65,7 @@ cmake --build build --config Release
 What the steps do:
 
 1. `git submodule update --init` fetches the toolkit, pinned at 3eb5746.
-2. `apply-patches.ps1` applies this game's toolkit patch. It's safe to re-run.
+2. `apply-patches.ps1` applies this game's toolkit patches (`patches\`). It's safe to re-run.
 3. The `.venv` line sets up the Python environment for the pipeline.
 4. `extract-iso.ps1` extracts the disc into `game_files\`.
 5. `regen.ps1` runs the pipeline (xbe_parser, disasm, func_id, abi, recomp) and writes `src\recomp\gen\`.
@@ -56,11 +80,65 @@ After editing `src\am_overrides.c`, only the last pipeline step is needed:
 .\scripts\run.ps1
 ```
 
+### Logs
+
+Every run writes `SaveData\logs\automodellista-<date>-<time>.log` (the newest five are kept), whether it is started
+from a shortcut, a script or RecompLauncher; anything that redirects the game's output still gets every line too.
+The log starts with a `[BUILD]` line (version, Windows, CPU, GPU, memory) and a `[SETTINGS]` line, ends with
+`[CRASH]` lines if the game crashes, and has the Windows user name, profile folder and computer name replaced by
+`%USERNAME%`, `%USERPROFILE%` and `%COMPUTERNAME%`, so a player can attach it as it is. Past 20 MB only crash lines
+are kept. `RECOMP_LOG_UNBUFFERED=1` writes it straight to the file (debugging).
+
 Logs go to `work\run_out.log` and `work\run_err.log`. Useful flags:
 
 - `-Cpu`: software renderer
 - `-Watchdog 120`: kill after 120 s and dump the guest stack
 - `-Profile`: hot-function report every 10 s
+
+### Menus: Esc, F1 and Config.exe
+
+- **Esc** asks "Quit Auto Modellista?" (no / yes).
+- **F1** (or **BACK + START** on a controller) opens the settings over the
+  game, in two pages:
+  - **video**: render scale, screen shape, race display, anti-aliasing,
+    texture filtering, picture scaling, and window or fullscreen.
+  - **controls**: keyboard play on or off, and two keys for each of the
+    game's controls (accelerator, brake, emergency brake, steering, shifts,
+    rear view, change view, hazard lights, horn, start/pause, menu
+    directions). Click a key slot or press Enter on it, then press the new
+    key. Right-click or Delete clears a slot.
+- Keyboard, mouse (point, click, right-click to step back, wheel) and
+  controller (d-pad, A, B) all work in the menus.
+- Changes are saved at once to `automodellista.ini` (`[settings]` and
+  `[keyboard]`). Anti-aliasing, picture scaling, fullscreen and keyboard play
+  change at once. The render scale, screen shape, race display and filtering
+  change the next time you start the game (marked `*`). Mipmaps stay on;
+  `AM_MIPMAPS=0` in the ini still turns them off.
+- The game is paused while a menu is open: its display clock is held and the
+  sound muted. Not on Xbox Live or in a system link game (traffic with Xbox
+  Live or another console in the last few seconds): there a paused console
+  would drop out, so the game keeps running under the menu. `AM_MENU_PAUSE=0`
+  under `[settings]` turns the pause off everywhere.
+- **Config.exe**, next to the game, is the same two pages in a window of its
+  own, for setting things up before you play. Its "play" button starts the
+  game.
+
+The look follows the game's own options screens (purple frame, capsule rows,
+the gold hose couplings on the selected row, the navy info box), with the
+manual's checkered flag and the strategy guide's headings.
+
+Keyboard play is on by default. The defaults:
+
+| Control | Keys | Control | Keys |
+|---|---|---|---|
+| accelerator (A) | W, Z | rear view (black) | R |
+| brake (X) | S, C | change view (white) | F |
+| emergency brake (B) | Space, X | hazard lights (Y) | H, V |
+| steer (left stick) | A, D | horn (BACK) | G, Backspace |
+| up shift (R) | E, 3 | start / pause | Enter, P |
+| down shift (L) | Q, 1 | menu directions (d-pad, also steers) | arrow keys |
+
+The bindings drive pad 1. A controller works alongside them.
 
 ### Widescreen
 
@@ -81,6 +159,154 @@ middle, and scenery the game culls by its own 4:3 view can appear late at
 the far sides. Ported from
 [apexJCL/automodellista-recomp](https://github.com/apexJCL/automodellista-recomp).
 
+### Picture options
+
+Under `[settings]` in `automodellista.ini` (or as environment variables):
+
+| Setting | Values | What it does |
+|---|---|---|
+| `AM_RENDER_SCALE` | 1 (default) to 4 | Draws at that multiple of the Xbox's 640x480: 2 = 1280x960, 3 = 1920x1440 (wider at 16:9). Sharper 3D, HUD and menus; GPU cost only. |
+| `AM_ANISO` | 0 (default), 2, 4, 8, 16 | Anisotropic filtering: sharper road and walls at a slant. |
+| `AM_MIPMAPS` | 1 (default), 0 | Full mip chains for the textures the game mip-mapped: less shimmer in the distance. |
+| `AM_PRESENT_FILTER` | linear (default), nearest, integer | How the picture is scaled to the window; integer uses whole multiples. |
+| `AM_FULLSCREEN` | 0 (default), 1 | Start in borderless fullscreen. **Alt+Enter** or **F11** toggles. |
+| `AM_ASPECT` | 16:9 (default), 16:10, 21:9, 4:3 | Hor+ widescreen (see above). |
+| `AM_AA` | off (default), smaa, smaa_high | Anti-aliasing: [SMAA](https://github.com/iryoku/smaa) 1x on each finished frame, before it is scaled to the window. `smaa` is the Ultra preset; `smaa_high` is cheaper. HUD and text stay sharp. |
+
+The game itself has no anti-aliasing (the Xbox drew it at one sample per
+pixel). With `AM_AA=smaa` jagged edges (car outlines, road lines, poles) are
+smoothed. On a Radeon 680M (Ryzen 7 6800H) a race holds 60 fps with
+`AM_RENDER_SCALE=3` and `AM_AA=smaa` together; scale 4 with SMAA is at the
+edge (an occasional repeated frame).
+
+The log names the GPU the game got (`[D3D11] adapter: ...`). If it says
+"Microsoft Basic Render Driver", Windows is drawing in software, usually
+because the graphics card is disabled or has no driver: everything above
+render scale 1 will be slow until it is enabled in Device Manager.
+
+For example, for a sharp 1440p picture:
+
+```ini
+[settings]
+AM_RENDER_SCALE=3
+AM_ANISO=16
+```
+
+The window title shows the frame rate. Races hold 60 fps; see
+`docs/PERFORMANCE.md` for what changed and where the time goes. Switches for
+comparing against the older paths, all on by default:
+
+| Setting | What `0` does |
+|---|---|
+| `AM_GPU_VSH` | Runs the game's vertex programs on the CPU again instead of the GPU. |
+| `RECOMP_PB_SEG_ACK` | The GPU model stops answering D3D's KickOff partway through a pushbuffer segment, so the game waits for every whole segment (races drop to 30-59 fps). |
+| `RECOMP_PB_SW_INTR` | D3D's "wait for the GPU" interrupt (software method 5) is no longer delivered. Without it, a game that gets far ahead of the GPU model can freeze. |
+
+To measure how fast the game could run without the 60 Hz pace, set all of these
+(a test setting: the game steps once per vblank, so the race runs about 4x real
+speed):
+
+| Setting | Effect |
+|---|---|
+| `AM_UNCAPPED=1` | Presents with tearing, so the monitor's refresh no longer paces the window. |
+| `RECOMP_VBLANK_HZ=1000` | Raises the emulated vblank rate (30-1000; the default is 60). |
+| `RECOMP_VBLANK_HZ_AFTER=115` | Keeps 60 Hz until this many seconds after boot. The CRI logo movie never ends at a raised rate. |
+| `AM_FPS_LOG=1` | Logs the frame rate every second (`[FPS]` lines). |
+
+For checking smoothness at 60 fps (`docs/PERFORMANCE.md`, "Frame pacing"):
+
+| Setting | Effect |
+|---|---|
+| `AM_PACE_LOG=1` | Each second: display refreshes, frames shown, repeats and drops (`[PACE]` lines), and every slow frame (`[PACE] hitch`). |
+| `AM_HITCH_PROFILE=1` | With `AM_PACE_LOG`, where the game, GPU model and vblank clock threads were during each frame of 60 ms or more (`[HITCH]` lines). |
+| `AM_ASYNC_SHADERS=0` | Compiles new shaders on the GPU model's thread again (a 100-200 ms hitch each). |
+| `AM_LOG_ASYNC=0` | Writes the log file from the thread that logs again (a slow disk write stalls that thread). |
+
+### Dumping the textures (for a hi-res texture pack)
+
+`AM_TEX_DUMP=1` saves every texture the game shows, once, as a PNG in
+`textures_dump\` next to the exe; `AM_TEX_DUMP=D:\some\folder` picks the
+folder. Play (or run `work/ws/tex_tour.sh`, which drives every car, style
+and course) and the folder fills up. Each file is named
+
+    <hash16>_<W>x<H>_f<NV2A format>.png
+
+and `index.csv` lists them with their size, format, mip levels and the frame
+they first appeared on. The hash is a 64-bit FNV-1a of the texture's bytes in
+the game's memory as uploaded (and its palette), so a texture pack can be
+matched to the game's textures by name: a replacement keeps the hash and may
+be any multiple of the original size. Textures the game rewrites as it goes
+(text drawn into a glyph sheet, movie frames) are not saved.
+
+**Every texture on the disc**, without playing: 
+
+```powershell
+py -3 tools\textures\extract_textures.py
+py -3 tools\textures\merge_dump.py
+```
+
+The first writes all of them (about 2,000, 39 MB) to `work\textures_extracted`
+with the same names the dump uses; the second adds what only the dump has and
+puts both in `work\textures_all`. Needs Pillow and numpy. How it works:
+
+- The textures are Sony TIM2 images in `src\afs\afs01_xu/_xj/_xp.afs` (one per
+  language; `afs.py` reads the CRI archives), mostly compressed with the
+  game's own LZ (`amlz.py`, a port of the game's `sub_000E59D0`: 16-bit
+  words, a flag word per 16 items, 5-bit length and 11-bit distance).
+- The game uploads each as an 8-bit palettised texture: the indices
+  Morton-swizzled, the palette put back in index order (PS2 CSM1) as BGRA;
+  16-bit palettes widened with `(c - 1) * 255 // 31` (31 becomes 255). The
+  extractor reproduces those bytes, so its hash is the game's: of the 134
+  textures the dump had caught, 118 have the identical name.
+- The rest are textures the game changes after loading: a car's paint colour
+  (the same picture with another palette), car sheets with details drawn in,
+  menu text. Only the runtime dump has those; `merge_dump.py` adds them.
+- Nine 4-bit images get `nohash_...` names (no upload of theirs seen yet).
+
+### Hi-res texture packs
+
+Put the pack's images in a `textures` folder next to the exe (subfolders are
+fine; `AM_TEX_PACK_DIR` picks another folder). Each image replaces the
+texture its name names, as the extractor and the dump name them:
+
+| Name | Replaces |
+|---|---|
+| `<hash16>_<W>x<H>[_anything].png` or `.dds` | that texture exactly |
+| `<hash16>_<W>x<H>_i[_anything].png` or `.dds` | that image in any palette (hash = `image_hash` in the index) |
+
+- **Size:** any whole multiple of the original, the same both ways
+  (256x256 can be 512x512, 1024x1024...). Nothing else is needed.
+- **Formats:** PNG (8-bit indexed or RGBA; a mip chain is made for it) and
+  DDS (BC1-BC7 or 32-bit, with its own mips; sRGB loads as plain). A DDS wins
+  over a PNG of the same name. For a big pack, BC7 DDS loads fastest and
+  uses a quarter of the memory.
+- **Car paint:** the game recolours a car's body sheet for the paint colour
+  you pick, so its exact hash changes with the colour. Make a palette-following
+  file instead: upscale the extracted (indexed) PNG, then
+
+  ```powershell
+  py -3 tools\textures\make_indexed.py upscaled.png work\textures_extracted\<file>.png
+  ```
+
+  It snaps the upscaled image to the original palette and writes
+  `<image_hash>_<W>x<H>_i.png` into `build\Release\textures`; the game draws
+  it with whatever palette the car has, so every paint colour works. An
+  exact file still wins for its one colour.
+- **Loading:** two background threads read and decode each replacement the
+  first time its texture appears; the GPU texture is then made a few at a
+  time (at most ~3 ms of each frame), and the original is drawn until it is
+  ready, so a race never waits for the pack. With a 4,000-file test pack the
+  Suzuka race kept its usual pacing (3 repeated frames in 36 s). `[TEXPACK]` lines report progress
+  (`AM_TEX_PACK_LOG=1` names every file as it loads).
+- **Switch:** "hi-res textures" in F1 or Config.exe (`AM_TEX_PACK=0`),
+  live: the originals come back at once.
+- **Edges:** for cut-out textures (fences, trees, HUD) keep the alpha
+  channel's edges hard when upscaling, or they gain a halo; the mip chain
+  made for a PNG weights colour by alpha so they do not darken far away.
+
+Textures the game alters after loading (car sheets with details drawn in,
+menu text) have their own hashes: take those from the runtime dump.
+
 ### Xbox Live (Insignia) and system link
 
 The game's own Xbox Live code runs against an emulated network card, so it
@@ -97,18 +323,20 @@ bring your own console's. Nothing is built in or invented. Run
   2. your console's BIOS and MCPX boot ROM, which prove the EEPROM is a real
      console's (they're read, not kept)
   3. its hard-drive key, typed in or from `hddinfo.txt`
-  4. your account, from a dump of your console's drive, a raw drive image or
-     an xemu drive (`.qcow2`)
+  4. your account: "recover from insignia" with your gamertag and the 16-digit
+     number on your insignia.live Web Dashboard (the game starts in its window,
+     signs this console in, fetches the account, saves it and closes, in about
+     a minute), or from a dump of your console's drive, a raw drive image or an
+     xemu drive (`.qcow2`)
 - Nothing is saved, and the game sends nothing to Insignia, until the
   identity is verified. The game then reads it from `SaveData\Identity\` and
   the account from `SaveData\DiskConfig.bin`.
 - One console identity may be online in one place at a time, so don't sign
   in here and on another port or xemu with the same identity at once.
 - **If the sign-in is refused** ("cannot connect", `KDC_ERR_POLICY` in the log),
-  the account record is stale. Run "Recover from Insignia" in another port's
-  Insignia Setup (Halo 2's works), then import that install again here. A
-  recovered record is signed with your console's hard-drive key, so it carries
-  over between games. Recovery inside this game isn't available yet.
+  the account record is stale: recover it from Insignia (step 4). A recovered
+  record is signed with your console's hard-drive key, so one recovered in
+  another port's Insignia Setup and imported here works too.
 - Saves made before your title keys were added won't load afterwards ("Unable
   to load"): they were signed with the default key.
 
@@ -148,6 +376,28 @@ holds only real files the game stores: `UDATA\4343000e` (saves), `TDATA`, the ti
 and `DiskConfig.bin`, the console's 8 KB config sectors (written only when
 the game changes them).
 
+## Releases
+
+```powershell
+py -3 tools\installer\build_release.py --version 1.0.0
+```
+
+builds the programs and writes, to `tools\installer\Output` (each with a `.sha256`):
+
+- `AutoModellista-Recomp-Setup-<version>.exe`: the game's installer, in the menus' look. Portable (no uninstaller,
+  nothing in the registry); it asks for the player's disc and runs `am_import.exe`, which copies the 514 game files
+  and checks each against `tools/installer/manifest.h` (paths, sizes and SHA-256s only). Pointed at a folder that
+  already has the game, it updates or repairs the program files without asking for the disc.
+- `AutoModellista-Recomp-v<version>-Windows-x64.zip`: the RecompLauncher release, with `recomplauncher.json` on
+  top (Easy Setup from the disc, `am_import --prepare` as the setup step, the settings, saves and logs).
+- `AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`: the texture add-on.
+
+The texture pack's download parts come from `py -3 tools\installer\build_texture_pack.py --revision <n>` (7z parts
+under 2 GB, in `out\texture-release`); they go on the `textures-<n>` release, and both installers also use parts
+placed beside them. `tools\media\make_icon.py` draws the icon (`assets\icon.ico`) and
+`tools\media\make_store_assets.py` the release's image pack (logo, covers, backdrop, screenshots). The version is in
+`src\am_version.h`. The game never updates itself; RecompLauncher or the next Setup does.
+
 ## Layout
 
 ```
@@ -155,12 +405,26 @@ src/main.c               host entry: config, env defaults, crash handler, boot
 src/recomp_manual.c      runtime glue (cli/sti as IRQL, unimplemented-op trap)
 src/am_overrides.c       native replacements for generated functions
 src/d3d11_backend.c      GPU renderer (toolkit back-end slot)
-src/am_profiler.c        sampling profiler
+src/am_profiler.c        sampling profiler (and AM_HITCH_PROFILE)
+src/am_smaa.c            AM_AA=smaa: SMAA on the presented frame
+src/am_texpack.c         hi-res texture packs (textures\ next to the exe)
+src/am_texdump.c         AM_TEX_DUMP: every texture the game shows, as PNGs
+tools/textures/          extract every texture from the disc, make pack files
+src/am_overlay.c         Esc and F1 menus over the game, pause, keyboard play
+src/am_menu.c            the settings pages (shared by the F1 menu and Config.exe)
+src/am_ui.c              drawing in the game's menu style (shared)
+src/am_account.c         Insignia account recovery through the game's own XOnline (AM_ACCT)
+src/am_version.h         the release version (version resources, the log's [BUILD] line)
+tools/installer/         am_import, the texture downloader, the Inno Setup scripts, build_release.py
+tools/media/             the icon and the release image pack
+src/am_config.c          settings and key bindings in automodellista.ini (shared)
+src/config_main.c        Config.exe
 src/recomp/gen/          GENERATED by regen.ps1 - never edit
 config/seed_functions.json  indirect-call targets the analysis misses
 patches/                 changes to the toolkit
 external/xboxrecomp      toolkit submodule
 external/SDL3            SDL3 3.4.20 SDK (headers, x64 import lib, DLL; zlib license)
+external/smaa            SMAA shader and lookup textures (iryoku/smaa; MIT license, LICENSE.txt)
 docs/NOTES.md            engineering notes
 docs/ROADMAP.md          what's next
 docs/reference/          Project A's widescreen/HUD work, for porting
