@@ -10,13 +10,13 @@
 #define PackGuid "5FEA4EC5-FDFA-4E4A-836B-9C9A434EBCB5"
 #endif
 #ifndef TextureExtractedBytes
-#define TextureExtractedBytes 2060905420
+#define TextureExtractedBytes 2058108656
 #endif
 #ifndef TextureManifestSHA256
-#define TextureManifestSHA256 "12d713e13d31952779427b04b20d861db4796a7f9bc2464e2eda1b7aa351ffbe"
+#define TextureManifestSHA256 "272a56c08cb1661ab8496c9c7abd38b113f5aca57f360c176a2c509338742762"
 #endif
 #ifndef TextureFileCount
-#define TextureFileCount 4056
+#define TextureFileCount 4054
 #endif
 #ifndef TextureCacheRoot
 #define TextureCacheRoot "{app}\SaveData\Downloads"
@@ -25,14 +25,14 @@
 #define TexturePartCount 1
 #endif
 #ifndef TextureDownloadBytes
-#define TextureDownloadBytes 746632985
+#define TextureDownloadBytes 746083490
 #endif
 #ifndef TextureURL1
 #define TextureURL1 "https://github.com/dalves408/automodellista-recomp/releases/download/textures-1/texture-01.bin"
 #endif
 #ifndef TextureSHA2561
-#define TextureSHA2561 "3db07e3a11f4cd6972932e9e78de234154b45ddefe14c08cb757a96659617af9"
+#define TextureSHA2561 "a83a85027d574618466f47cdec175d999b2ccf585975dfe452c3bc2ef17b9bd9"
 #endif
 #ifndef TextureBytes1
-#define TextureBytes1 746632985
+#define TextureBytes1 746083490
 #endif
