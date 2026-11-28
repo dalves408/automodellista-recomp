@@ -2034,6 +2034,53 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
     }
 }
 
+/* The movies (the intro, VJ & theater) as large as the screen allows. The
+ * game's picture is 448 lines: it draws a frame off-screen, then copies rows
+ * 0..448 of it to rows 16..464 of the 480-line front buffer, so every screen
+ * has a 16-line band at the top and bottom (a TV's overscan hid them). A
+ * movie is a 320x448 texture drawn over the whole 640x448 picture; in a frame
+ * that has one, the copy is zoomed 480/448 about the centre, so the movie
+ * fills the screen's height with its aspect kept. Every other frame (menus,
+ * races) is copied as the game copies it. Positions are the guest's. */
+static uint32_t s_movie_frame;
+
+static int movie_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
+{
+    static int busy;
+    float xlo, xhi, ylo, yhi;
+    uint32_t i;
+    if (busy || !b->texture || !b->vertices || b->count > 24) return 0;
+    xlo = xhi = b->vertices[0].x; ylo = yhi = b->vertices[0].y;
+    for (i = 1; i < b->count; i++) {
+        const Nv2aVertex *v = &b->vertices[i];
+        if (v->x < xlo) xlo = v->x;
+        if (v->x > xhi) xhi = v->x;
+        if (v->y < ylo) ylo = v->y;
+        if (v->y > yhi) yhi = v->y;
+    }
+    if (b->texture->width == 320 && b->texture->height == 448) {     /* a movie frame */
+        if (xlo <= 0.5f && xhi >= 638.0f && ylo <= 0.5f && yhi >= 446.0f) s_movie_frame = s_frame;
+        return 0;
+    }
+    if (s_movie_frame == s_frame && b->texture->width == 640 && b->texture->height == 480 &&
+        s->height == 480 && xlo <= 1.0f && xhi >= 639.0f && ylo > 15.0f && ylo < 17.0f && yhi > 463.0f && yhi < 465.0f) {
+        Nv2aVertex v[24];
+        Nv2aBatch q = *b;
+        const float z = 480.0f / 448.0f, cx = 320.0f, cy = 240.0f;
+        for (i = 0; i < b->count; i++) {
+            v[i] = b->vertices[i];
+            v[i].x = cx + (v[i].x - cx) * z;
+            v[i].y = cy + (v[i].y - cy) * z;
+        }
+        q.vertices = v;
+        busy = 1;
+        be_draw(s, &q);
+        busy = 0;
+        return 1;
+    }
+    return 0;
+}
+
 static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     const Nv2aRenderState *rs = b->state;
@@ -2042,6 +2089,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     int title;
 
     if (!init() || !b->count || !s->color_va || !s->width || !s->height) return;
+    if (movie_zoom(s, b)) return;
     if (!draw_setup(s, b)) return;
     title = s_tex_title;
 

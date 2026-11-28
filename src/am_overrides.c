@@ -107,7 +107,11 @@ void sub_001075D0(void)
     float a, wide = am_d3d11_wide_aspect();
     uint32_t u = MEM32(g_esp + 0x14);
     memcpy(&a, &u, 4);
-    if (wide > 0.0f && a > 1.333f && a < 1.334f) {
+    /* Not the one sub_0001C890 builds (its call returns to 0x1C959): the
+     * camera of 3D menu and HUD pieces, which the game places by 4:3 sums
+     * (built wide, the main menu's help box slid off its text). It culls no
+     * scenery, so it keeps its 4:3 projection and is squeezed like 2D. */
+    if (wide > 0.0f && a > 1.333f && a < 1.334f && MEM32(g_esp) != 0x0001C959u) {
         memcpy(&u, &wide, 4);
         MEM32(g_esp + 0x14) = u;        /* the caller's argument: cdecl, it pops it */
     }
