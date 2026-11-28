@@ -29,7 +29,6 @@ import argparse
 import re
 import hashlib
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -41,7 +40,7 @@ INSTALLER = ROOT / 'tools' / 'installer'
 SEVENZIP = Path(r'C:\Program Files\7-Zip\7z.exe')
 REPO = 'dalves408/automodellista-recomp'
 PART_LIMIT = 2_000_000_000          # GitHub's per-asset ceiling is 2 GiB; stay under 2 GB
-PART_TARGET = 1_850_000_000         # uncompressed bytes per part: BC7 barely compresses, so plan as if it did not
+# One part when the compressed pack fits under the limit (this pack: about 750 MB from 2.06 GB); more only if not.
 PACK_GUID = '5FEA4EC5-FDFA-4E4A-836B-9C9A434EBCB5'
 MAX_PARTS = 4                       # what texture_download_code.iss is written for
 HASH_NAME = re.compile(r'^[0-9a-fA-F]{16}_\d+x\d+')   # what src/am_texpack.c can match
@@ -155,8 +154,7 @@ def main():
     names = [f'{PACK_DIR}/{rel}' for _, _, rel in entries]
     sizes = [n for _, n, _ in entries]
     extras = [f'{PACK_DIR}/manifest.txt', f'{PACK_DIR}/README.txt']
-    first = max(1, math.ceil(total / PART_TARGET))
-    for count in range(first, MAX_PARTS + 1):
+    for count in range(1, MAX_PARTS + 1):
         groups = split(names, sizes, count)
         groups[-1] = groups[-1] + extras
         for old in out.glob('texture-*.bin'):
