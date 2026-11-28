@@ -8,6 +8,8 @@
  */
 
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include "recomp/gen/recomp_types.h"
 
 /* CRT sqrt (double), guest 0x001EEB84.
@@ -85,4 +87,29 @@ void sub_00022B20(void) { am_hud_draw_time(sub_00022B20_gen); }
 void sub_0017F4F8(void)
 {
     g_esp += 4;                         /* ret (caller pops its argument) */
+}
+
+/* ── The 3D projection builder (sub_001075D0): Hor+ culling ──────────────
+ *
+ * sub_001075D0(index, far, near, fov radians, aspect) builds a perspective
+ * matrix into the table at 0x4453F0 (64 bytes an entry) and makes it current.
+ * The race camera (sub_0001C050) passes its own aspect (camera +0x34, 4/3 from
+ * the cameras' set-up), the others a 4/3 constant. The game culls by this
+ * projection: with Hor+ a 4:3 one dropped what only the screen's sides show,
+ * so objects popped in and out there. Under Hor+ every 4:3 projection is built
+ * at the screen's aspect instead; the back end draws those draws unsqueezed
+ * (d3d11_backend.c, draw_proj_k), so the picture is the same and the sides
+ * keep their objects. AM_WIDE_CULL=0 turns this off. */
+extern void sub_001075D0_gen(void);
+extern float am_d3d11_wide_aspect(void);
+void sub_001075D0(void)
+{
+    float a, wide = am_d3d11_wide_aspect();
+    uint32_t u = MEM32(g_esp + 0x14);
+    memcpy(&a, &u, 4);
+    if (wide > 0.0f && a > 1.333f && a < 1.334f) {
+        memcpy(&u, &wide, 4);
+        MEM32(g_esp + 0x14) = u;        /* the caller's argument: cdecl, it pops it */
+    }
+    sub_001075D0_gen();
 }

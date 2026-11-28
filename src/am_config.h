@@ -13,7 +13,7 @@
 /* ---- picture and menu settings ---------------------------------------- */
 
 enum {
-    OPT_SCALE, OPT_ASPECT, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS,
+    OPT_SCALE, OPT_ASPECT, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS, OPT_VSYNC,
     OPT_VIDEO_COUNT,
     OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
     OPT_COUNT

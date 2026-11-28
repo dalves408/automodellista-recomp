@@ -21,8 +21,8 @@ static const char *const ANISO_INI[] = { "0", "2", "4", "8", "16" };
 static const char *const ANISO_TXT[] = { "off", "2x", "4x", "8x", "16x" };
 static const char *const ON1_INI[] = { "1", "0" };
 static const char *const ONOFF_TXT[] = { "on", "off" };
-static const char *const FILTER_INI[] = { "linear", "nearest", "integer" };
-static const char *const FILTER_TXT[] = { "smooth", "sharp pixels", "whole multiples" };
+static const char *const FILTER_INI[] = { "linear", "nearest" };
+static const char *const FILTER_TXT[] = { "smooth", "sharp pixels" };
 static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 
@@ -39,10 +39,12 @@ const AmOption am_options[OPT_COUNT] = {
       "Anisotropic filtering: a sharper road and walls at a slant." },
     { "AM_TEX_PACK", "hi-res textures", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Uses the texture pack in the textures folder next to the game, if there is one." },
-    { "AM_PRESENT_FILTER", "picture scaling", 3, 0, FILTER_INI, FILTER_TXT, AM_LIVE,
-      "How the picture is fitted to the window. Whole multiples keeps every pixel square." },
-    { "AM_FULLSCREEN", "display", 2, 0, FS_INI, FS_TXT, AM_LIVE,
+    { "AM_PRESENT_FILTER", "picture scaling", 2, 0, FILTER_INI, FILTER_TXT, AM_LIVE,
+      "How the picture is fitted to the screen: smooth, or sharp square pixels." },
+    { "AM_FULLSCREEN", "display", 2, 1, FS_INI, FS_TXT, AM_LIVE,
       "Borderless fullscreen on the monitor the window is on. Alt+Enter or F11 also switch." },
+    { "AM_VSYNC", "vsync", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
+      "Shows each frame on the monitor's refresh: no tearing. Off shows frames as they are ready." },
     { "AM_KEYBOARD", "keyboard play", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Drive with the keys below. A controller works alongside it either way." },
 };

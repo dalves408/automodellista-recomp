@@ -745,8 +745,15 @@ static Target *target_find(uint32_t va)
  *    whole host width, so a frame copy copies the wide frame 1:1. Full-screen
  *    art (menus, CPU-fed movie frames) stays 4:3.
  *  - The flip presents the target at its own width's aspect.
- * Off-screen geometry the game culls itself (by its 4:3 frustum) can still
- * pop in at the far sides. */
+ *  - The game culls by its projection, so a 4:3 one dropped what only the
+ *    sides show (objects popped in and out there). Its 4:3 projections are
+ *    therefore built at the screen's aspect (am_overrides.c, sub_001075D0),
+ *    so it keeps them. A draw made with such a projection is already as
+ *    narrow as the squeeze makes a 4:3 one: it is drawn unsqueezed into a
+ *    wide target, and stretched back to 4:3 into any other (a shadow or
+ *    reflection map). draw_proj_k reads the aspect from the draw's own
+ *    position rows, so every other draw is drawn as before.
+ *    AM_WIDE_CULL=0 keeps the 4:3 projections (and the popping). */
 static float s_hp_k = 1.0f;       /* 1: Hor+ off */
 
 /* ---- Picture options (automodellista.ini [settings], or the environment) --
@@ -757,16 +764,25 @@ static float s_hp_k = 1.0f;       /* 1: Hor+ off */
  *                     full GPU-made mip chain; less shimmer in the distance.
  *   AM_ANISO          0, 2, 4, 8, 16: anisotropic filtering on those textures
  *                     (sharper road and walls at a slant).
- *   AM_PRESENT_FILTER linear (default), nearest, integer (whole multiples).
- *   AM_FULLSCREEN     1: borderless fullscreen at start. Alt+Enter toggles. */
+ *   AM_PRESENT_FILTER linear (default) or nearest ("integer", an older value: linear).
+ *   AM_FULLSCREEN     1 (default): borderless fullscreen at start. Alt+Enter toggles.
+ *   AM_VSYNC          1 (default): present on the monitor's refresh (no tearing);
+ *                     0: present at once, tearing allowed where the display can. */
 static unsigned s_scale = 1, s_aniso = 0;
-static int s_mips = 1, s_present_filter = 1, s_fullscreen = 0;
+static int s_mips = 1, s_present_filter = 1, s_fullscreen = 1;
+static volatile LONG s_vsync = 1;
 
-/* The menu's picture scaling (am_config.c's order: smooth, sharp, whole
- * multiples), from the next flip. */
+/* The menu's picture scaling (am_config.c's order: smooth, sharp), from the
+ * next flip. */
 void am_d3d11_set_present_filter(int index)
 {
-    s_present_filter = index == 1 ? 0 : index == 2 ? 2 : 1;
+    s_present_filter = index == 1 ? 0 : 1;
+}
+
+/* The menu's vsync, from the next flip. */
+void am_d3d11_set_vsync(int on)
+{
+    InterlockedExchange(&s_vsync, on ? 1 : 0);
 }
 
 static unsigned opt_uint(const char *name, unsigned def, unsigned lo, unsigned hi)
@@ -787,17 +803,16 @@ static void hp_config(void)
     s_scale = opt_uint("AM_RENDER_SCALE", 1, 1, 4);
     s_aniso = opt_uint("AM_ANISO", 0, 0, 16);
     s_mips = (int)opt_uint("AM_MIPMAPS", 1, 0, 1);
-    s_fullscreen = (int)opt_uint("AM_FULLSCREEN", 0, 0, 1);
+    s_fullscreen = (int)opt_uint("AM_FULLSCREEN", 1, 0, 1);
+    s_vsync = (LONG)opt_uint("AM_VSYNC", 1, 0, 1);
     {
         const char *f = getenv("AM_PRESENT_FILTER");
-        if (f && !_stricmp(f, "nearest")) s_present_filter = 0;
-        else if (f && !_stricmp(f, "integer")) s_present_filter = 2;
-        else s_present_filter = 1;
+        s_present_filter = (f && !_stricmp(f, "nearest")) ? 0 : 1;
     }
-    fprintf(stderr, "[D3D11] picture: render scale %ux, mipmaps %s, anisotropic %ux, present %s%s\n",
+    fprintf(stderr, "[D3D11] picture: render scale %ux, mipmaps %s, anisotropic %ux, present %s%s%s\n",
             s_scale, s_mips ? "on" : "off", s_aniso,
-            s_present_filter == 0 ? "nearest" : s_present_filter == 2 ? "integer" : "linear",
-            s_fullscreen ? ", fullscreen" : "");
+            s_present_filter == 0 ? "nearest" : "linear",
+            s_fullscreen ? ", fullscreen" : "", s_vsync ? ", vsync" : "");
     if (e && *e) {
         float n = 0, d = 0;
         if (sscanf(e, "%f:%f", &n, &d) == 2 && n > 0 && d > 0) a = n / d;
@@ -819,6 +834,46 @@ float am_hor_pad(void)
     if (e && e[0] == '0') return 0.0f;
     hp_config();
     return s_hp_k < 0.999f ? 320.0f * (1.0f / s_hp_k - 1.0f) : 0.0f;
+}
+
+/* The aspect the game's 4:3 projections are built at under Hor+ (the
+ * screen's), or 0 when Hor+ is off or AM_WIDE_CULL=0. Called by
+ * am_overrides.c's sub_001075D0 wrapper, maybe before the first draw. */
+float am_d3d11_wide_aspect(void)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("AM_WIDE_CULL"); off = e && e[0] == '0'; }
+    hp_config();
+    return (!off && s_hp_k < 0.999f) ? (4.0f / 3.0f) / s_hp_k : 0.0f;
+}
+
+/* A program draw's projection: s_hp_k when it was built at the wide aspect
+ * (am_d3d11_wide_aspect), else 1. The position's x and y rows, less their
+ * part along w (the viewport's centre folded in), have lengths in the ratio
+ * (viewport width / height) / aspect for any camera that only turns and
+ * scales evenly; so aspect = (surface width / height) * |y| / |x|. Rows not
+ * made by one dp4 each, or any other aspect: 1 (drawn as before). */
+static const Nv2aBatch *s_proj_b;   /* the batch s_proj_k belongs to */
+static float s_proj_k = 1.0f;
+
+static float draw_proj_k(const Nv2aSurface *s, const Nv2aProgramDraw *p)
+{
+    int idx[3], i;
+    float wide = am_d3d11_wide_aspect(), rx[3], ry[3], w[3], ww = 0, xw = 0, yw = 0, lx = 0, ly = 0, a;
+    if (wide <= 0.0f || !s->width || !s->height || !am_vsh_pos_consts(p->program, p->program_count, idx))
+        return 1.0f;
+    for (i = 0; i < 3; i++) {
+        rx[i] = p->constants[idx[0]][i]; ry[i] = p->constants[idx[1]][i]; w[i] = p->constants[idx[2]][i];
+        ww += w[i] * w[i]; xw += rx[i] * w[i]; yw += ry[i] * w[i];
+    }
+    if (ww < 1e-20f) return 1.0f;                       /* no perspective: 2D */
+    for (i = 0; i < 3; i++) {
+        float x = rx[i] - xw / ww * w[i], y = ry[i] - yw / ww * w[i];
+        lx += x * x; ly += y * y;
+    }
+    if (lx < 1e-20f || ly < 1e-20f) return 1.0f;
+    a = (float)s->width / (float)s->height * sqrtf(ly / lx);
+    return fabsf(a - wide) < wide * 0.01f ? s_hp_k : 1.0f;
 }
 
 /* A target Hor+ widens: frame-sized and about 4:3. */
@@ -1756,6 +1811,10 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
         }
         if (squeeze) { c.hp_k = s_hp_k; c.hp_cx = t->w * 0.5f; }
     }
+    if (s_proj_b == b) {                /* made with a wide projection (draw_proj_k) */
+        if (t->hw != t->w) { if (c.hp_k != 1.0f) c.hp_k = 1.0f; }
+        else { c.hp_k = 1.0f / s_proj_k; c.hp_cx = t->w * 0.5f; }
+    }
     bind_target(t);
     ID3D11DeviceContext_IASetInputLayout(s_ctx, s_layout);
     ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -2020,6 +2079,10 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     uint32_t nin = 0, rows, k;
     int cm, ccw;
 
+    /* Hor+: a draw made with a wide projection is not squeezed (draw_setup),
+     * on the GPU here or on the CPU if this returns 0. */
+    s_proj_k = s->width ? draw_proj_k(s, p) : 1.0f;
+    s_proj_b = s_proj_k != 1.0f ? b : NULL;
     if (!init() || !s->color_va || !s->width || !s->height || !vsh_init()) return 0;
     for (k = 0; k < 16; k++) nin += (p->input_mask >> k) & 1;
     rows = p->vertex_count * nin;
@@ -2286,11 +2349,6 @@ static void be_flip(void)
         float ar = (4.0f / 3.0f) * ((float)s_present->hw / (float)s_present->w) / ((float)s_present->hh / (float)s_present->h);
         float W = (float)cr.right, H = (float)cr.bottom, w = W, h = W / ar;
         if (h > H) { h = H; w = H * ar; }
-        if (s_present_filter == 2) {        /* integer: whole multiples of the guest frame */
-            float bh = (float)s_present->h, bw = bh * ar;
-            int n = (int)(W / bw) < (int)(H / bh) ? (int)(W / bw) : (int)(H / bh);
-            if (n >= 1) { w = bw * (float)n; h = bh * (float)n; }
-        }
         memset(&vp, 0, sizeof vp);
         vp.TopLeftX = (W - w) * 0.5f; vp.TopLeftY = (H - h) * 0.5f;
         vp.Width = w; vp.Height = h; vp.MaxDepth = 1.0f;
@@ -2317,7 +2375,10 @@ static void be_flip(void)
         } else
             shot_maybe(s_present);
     }
-    IDXGISwapChain_Present(s_swap, 0, s_tearing ? 0x200u /* DXGI_PRESENT_ALLOW_TEARING */ : 0u);
+    if (s_vsync)                              /* AM_VSYNC: on the monitor's refresh */
+        IDXGISwapChain_Present(s_swap, 1, 0);
+    else
+        IDXGISwapChain_Present(s_swap, 0, s_tearing ? 0x200u /* DXGI_PRESENT_ALLOW_TEARING */ : 0u);
     pace_log();
     am_texpack_frame();                       /* hi-res pack: a new frame's upload budget */
     {

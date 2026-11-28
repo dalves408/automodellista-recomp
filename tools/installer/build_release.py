@@ -171,9 +171,12 @@ def recomplauncher_manifest():
                 [('Off', '0'), ('2x', '2'), ('4x', '4'), ('8x', '8'), ('16x', '16')], '0'),
         setting('texpack', 'Hi-res textures', 'AM_TEX_PACK', [('On', '1'), ('Off', '0')], '1',
                 'The 4x texture pack, when it is installed (the texture add-on, or the Setup task).'),
-        setting('filter', 'Picture scaling', 'AM_PRESENT_FILTER',
-                [('Smooth', 'linear'), ('Sharp pixels', 'nearest'), ('Whole multiples', 'integer')], 'linear'),
-        setting('fullscreen', 'Display', 'AM_FULLSCREEN', [('Window', '0'), ('Fullscreen', '1')], '0'),
+        setting('filter', 'Picture scaling', 'AM_PRESENT_FILTER', [('Smooth', 'linear'), ('Sharp pixels', 'nearest')],
+                'linear'),
+        setting('fullscreen', 'Display', 'AM_FULLSCREEN', [('Fullscreen', '1'), ('Window', '0')], '1',
+                'Borderless fullscreen; Alt+Enter or F11 also switches.'),
+        setting('vsync', 'VSync', 'AM_VSYNC', [('On', '1'), ('Off', '0')], '1',
+                "Shows each frame on the monitor's refresh: no tearing."),
         setting('keyboard', 'Keyboard play', 'AM_KEYBOARD', [('On', '1'), ('Off', '0')], '1', group='Controls'),
     ]
     return {

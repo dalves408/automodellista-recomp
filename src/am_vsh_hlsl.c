@@ -221,3 +221,28 @@ size_t am_vsh_to_hlsl(const uint32_t (*prog)[4], uint32_t count, uint32_t mask, 
     put(&o, "%s", k_tail);
     return o.overflow ? 0 : o.len;
 }
+
+/* Which constants the program's position takes its x, y and w from, when each
+ * is one dp4 of v0 with a constant (the XDK's m4x4 oPos, v0, c[n]): idx[0..2]
+ * for x, y, w. 1 if all three were found. d3d11_backend.c reads the
+ * projection's aspect from those rows (Hor+ culling, see be_draw_program). */
+int am_vsh_pos_consts(const uint32_t (*prog)[4], uint32_t count, int idx[3])
+{
+    uint32_t i;
+    idx[0] = idx[1] = idx[2] = -1;
+    for (i = 0; i < count; i++) {
+        const uint32_t *ins = prog[i];
+        uint32_t mac = field(ins, 1, 21, 4), omask = field(ins, 3, 12, 4);
+        if (field(ins, 3, 11, 1) && field(ins, 3, 3, 8) == 0 && !field(ins, 3, 2, 1) && mac == 7 &&
+            !field(ins, 3, 1, 1)) {
+            uint32_t mux_a = field(ins, 2, 26, 2), mux_b = field(ins, 2, 11, 2), v = field(ins, 1, 9, 4);
+            uint32_t c = field(ins, 1, 13, 8);
+            int which = omask == 8 ? 0 : omask == 4 ? 1 : omask == 1 ? 2 : -1;
+            if (which >= 0 && c < 192 && v == 0 &&
+                ((mux_a == 2 && mux_b == 0) || (mux_a == 0 && mux_b == 2)))
+                idx[which] = (int)c;
+        }
+        if (field(ins, 3, 0, 1)) break;
+    }
+    return idx[0] >= 0 && idx[1] >= 0 && idx[2] >= 0;
+}

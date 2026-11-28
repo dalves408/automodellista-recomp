@@ -48,6 +48,7 @@ extern DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
 /* d3d11_backend.c */
 extern void am_d3d11_pump(void);
 extern void am_d3d11_set_present_filter(int index);
+extern void am_d3d11_set_vsync(int on);
 extern void am_log_drain(void);              /* main.c */
 
 #define WM_AM_FULLSCREEN (WM_APP + 41)       /* posted to the game's window: AM_FULLSCREEN changed */
@@ -129,6 +130,7 @@ static void host_apply(int opt, int index)
     switch (opt) {
     case OPT_AA: am_smaa_request_mode(index == 0 ? 0 : index == 1 ? 2 : 1); break;
     case OPT_FILTER: am_d3d11_set_present_filter(index); break;
+    case OPT_VSYNC: am_d3d11_set_vsync(index == 0); break;
     case OPT_TEXPACK: am_texpack_set_active(index == 0); break;
     case OPT_FS: if (s_game) PostMessageA(s_game, WM_AM_FULLSCREEN, (WPARAM)index, 0); break;
     case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
