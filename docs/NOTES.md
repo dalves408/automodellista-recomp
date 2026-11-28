@@ -228,7 +228,7 @@ the kernel and network docs:
 | 5 | `XLaunchNewImage` hand-off | Not ported. No downloader on this disc; matters only if Insignia asks for a title update (`update.xbe`) |
 | 6 | Content re-signing | Not needed: Insignia lists only leaderboards for this game |
 | 7 | Live matches at the console's frame rate | Not done. `nat_live_match_recent()` is available; measure the tick pattern in a match first |
-| 8 | Account recovery | Not ported (`examples/halo2/h2_account.c` is the closest template) |
+| 8 | Account recovery | Ported: `src/am_account.c` (CXo 0x7954B0, logon 0x27FA21, XRL post 0x293863, sectors 0x27B99D/0x27BA54; signed on the host with K1/K2). Offline path checked |
 | 9 | LAN key zero by default | Yes; `real_xbox=1` turns on the real one |
 | 10 | xemu system link | Yes (CS 0041) |
 | 11 | Voice: KDPC 28 bytes, absolute timers, FXTRACT | Fixed (toolkit patch; `fxtract` in `recomp_manual.c`, used at 0x0019A3C4) |

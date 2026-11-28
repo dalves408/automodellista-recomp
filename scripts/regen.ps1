@@ -63,7 +63,10 @@ try {
                     "--func-id-dir", "$Work\func_id",
                     "--abi-dir", "$Work\abi",
                     "--exclude-manual", $Overrides,
-                    "--game-name", "Auto Modellista")
+                    "--game-name", "Auto Modellista",
+                    # Literal APU register accesses call the APU model
+                    # directly instead of trapping (docs/PERFORMANCE.md)
+                    "--direct-mmio")
 }
 finally {
     Pop-Location

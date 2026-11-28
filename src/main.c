@@ -37,6 +37,8 @@
 #include <stdbool.h>
 #include <string.h>
 #include <math.h>
+#include <io.h>
+#include <fcntl.h>
 
 /* xboxrecomp runtime headers */
 #include <xbox/xboxrecomp.h>
@@ -477,6 +479,8 @@ static void apply_default_settings(void)
         { "RECOMP_AUDIO_BUF_COUNT",    "6" },
         { "RECOMP_GUEST_CPUS",         "0" },      /* all guest threads on one core (CRI needs it) */
         { "RECOMP_NET",                "1" },      /* Ethernet: Xbox Live (Insignia) and system link */
+        { "RECOMP_KEYBOARD",           "1" },      /* keyboard play: am_overlay.c presses the toolkit's
+                                                    * keys for the bound ones (AM_KEYBOARD turns it off) */
         { "RECOMP_DISPATCH_GATE",      "1" },      /* one-CPU gate: ISR, DPC and cli never overlap
                                                     * (else ~1 boot in 7 crashed in the USB done
                                                     * queue, sub_002B9F67; recomp_manual.c) */
@@ -487,22 +491,266 @@ static void apply_default_settings(void)
             _putenv_s(defaults[i][0], defaults[i][1]);
 }
 
-/* Started without redirected output (a double-click): write the log next to
- * the .exe, so a bug report can include it. */
-static void log_to_file_if_no_console(void)
+/* ---- The log a player sends with a problem report ---------------------------
+ *
+ * Every run writes SaveData\logs\automodellista-<date>-<time>.log (the save
+ * folder's logs, where Setup Insignia's recovery logs go too); the newest five
+ * are kept. Whatever the game prints also still reaches the original stderr
+ * when there is one (a console, a script's redirect, a launcher's pipe).
+ *
+ *   [BUILD]    first line: version, Windows, CPU, GPU, memory
+ *   [SETTINGS] the settings in effect (automodellista.ini [settings] and AM_*)
+ *   the Windows user name, profile folder and computer name are written as
+ *   %USERNAME%, %USERPROFILE% and %COMPUTERNAME%; past 20 MB a log keeps only
+ *   [CRASH] / [ACCT] / [EXIT] lines.
+ *
+ * The disk writes are on a thread of their own. stderr is a pipe; that thread
+ * copies it to the log. A flush (the toolkit flushes stderr in many places, on
+ * any thread) then only copies into the pipe. Writing the file itself, one
+ * took 70 ms now and then (a busy disk, a scanner), and the GPU model's
+ * thread, flushing its 10 s report, missed frames with it: a 100 ms hitch in
+ * a race (docs/PERFORMANCE.md). RECOMP_LOG_UNBUFFERED=1 or AM_LOG_ASYNC=0
+ * writes the file directly instead (no copy to the original stderr). */
+#define LOG_KEEP 5
+#define LOG_CAP  (20u << 20)
+
+static HANDLE s_log_rd = NULL, s_log_file = INVALID_HANDLE_VALUE, s_log_tee = NULL;
+static SRWLOCK s_log_lock = SRWLOCK_INIT;   /* one copier at a time */
+static char s_log_path[MAX_PATH];
+static unsigned long long s_log_bytes;
+static char s_profile[MAX_PATH], s_user[128], s_host[128];
+static size_t s_profile_len, s_user_len, s_host_len;
+static char s_line[8192];
+static size_t s_line_len;
+
+static int by_name(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+
+/* The newest LOG_KEEP - 1 logs stay; this run's is the last one. */
+static void prune_logs(const char *dir)
 {
-    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
-    if (h == NULL || h == INVALID_HANDLE_VALUE || GetFileType(h) == FILE_TYPE_UNKNOWN) {
-        char path[MAX_PATH], *slash;
-        DWORD n = GetModuleFileNameA(NULL, path, sizeof path);
-        if (!n || n >= sizeof path) return;
-        slash = strrchr(path, '\\');
-        if (!slash) return;
-        strcpy(slash + 1, "automodellista.log");
-        freopen(path, "w", stderr);
-        strcpy(slash + 1, "automodellista_out.log");
-        freopen(path, "w", stdout);
+    static char names[64][MAX_PATH];
+    char pat[MAX_PATH], path[MAX_PATH];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    int n = 0, i;
+    snprintf(pat, sizeof pat, "%s\\automodellista-*.log", dir);
+    if ((h = FindFirstFileA(pat, &fd)) == INVALID_HANDLE_VALUE)
+        return;
+    do {
+        if (n < 64) snprintf(names[n++], MAX_PATH, "%s", fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    qsort(names, n, MAX_PATH, by_name);
+    for (i = 0; i < n - (LOG_KEEP - 1); i++) {
+        snprintf(path, sizeof path, "%s\\%s", dir, names[i]);
+        DeleteFileA(path);
     }
+}
+
+static void log_write_raw(const char *s, size_t n)
+{
+    DWORD w;
+    if (s_log_file != INVALID_HANDLE_VALUE) { WriteFile(s_log_file, s, (DWORD)n, &w, NULL); s_log_bytes += n; }
+    if (s_log_tee) WriteFile(s_log_tee, s, (DWORD)n, &w, NULL);
+}
+
+/* One whole line: the personal names replaced, the size cap applied. */
+static void log_emit_line(char *s, size_t n)
+{
+    char out[sizeof s_line + 512];
+    size_t i = 0, o = 0;
+    if (s_log_bytes > LOG_CAP && !(n > 6 && (!strncmp(s, "[CRASH", 6) || !strncmp(s, "[ACCT]", 6) ||
+                                             !strncmp(s, "[EXIT]", 6)))) {
+        static int told;
+        if (!told) { told = 1; log_write_raw("[LOG] 20 MB reached: only crash lines from here\n", 49); }
+        return;
+    }
+    while (i < n && o + 32 < sizeof out) {
+        if (s_profile_len && n - i >= s_profile_len && !_strnicmp(s + i, s_profile, s_profile_len)) {
+            memcpy(out + o, "%USERPROFILE%", 13); o += 13; i += s_profile_len;
+        } else if (s_user_len && n - i >= s_user_len && !_strnicmp(s + i, s_user, s_user_len)) {
+            memcpy(out + o, "%USERNAME%", 10); o += 10; i += s_user_len;
+        } else if (s_host_len && n - i >= s_host_len && !_strnicmp(s + i, s_host, s_host_len)) {
+            memcpy(out + o, "%COMPUTERNAME%", 14); o += 14; i += s_host_len;
+        } else
+            out[o++] = s[i++];
+    }
+    log_write_raw(out, o);
+}
+
+static int log_copy_some(void)
+{
+    char buf[4096];
+    DWORD avail = 0, n = 0, i;
+    if (!PeekNamedPipe(s_log_rd, NULL, 0, NULL, &avail, NULL) || !avail) return 0;
+    if (!ReadFile(s_log_rd, buf, avail < sizeof buf ? avail : (DWORD)sizeof buf, &n, NULL) || !n) return 0;
+    for (i = 0; i < n; i++) {
+        s_line[s_line_len++] = buf[i];
+        if (buf[i] == '\n' || s_line_len == sizeof s_line) { log_emit_line(s_line, s_line_len); s_line_len = 0; }
+    }
+    return 1;
+}
+
+static DWORD WINAPI log_writer(LPVOID unused)
+{
+    (void)unused;
+    for (;;) {
+        DWORD avail = 0;
+        if (!PeekNamedPipe(s_log_rd, NULL, 0, NULL, &avail, NULL)) return 0;
+        if (!avail) { Sleep(20); continue; }
+        AcquireSRWLockExclusive(&s_log_lock);
+        while (log_copy_some()) {}
+        ReleaseSRWLockExclusive(&s_log_lock);
+    }
+}
+
+/* Everything logged so far, into the file, on this thread: before the
+ * process ends (crash handler, abort, window close, ExitProcess). */
+void am_log_drain(void)
+{
+    fflush(stdout);
+    fflush(stderr);
+    if (!s_log_rd) return;
+    if (TryAcquireSRWLockExclusive(&s_log_lock)) {
+        while (log_copy_some()) {}
+        if (s_line_len) { log_emit_line(s_line, s_line_len); s_line_len = 0; }
+        ReleaseSRWLockExclusive(&s_log_lock);
+    } else {
+        int i;                            /* the writer is at it */
+        DWORD avail = 1;
+        for (i = 0; i < 100 && avail; i++) {
+            Sleep(10);
+            if (!PeekNamedPipe(s_log_rd, NULL, 0, NULL, &avail, NULL)) break;
+        }
+    }
+    if (s_log_file != INVALID_HANDLE_VALUE) FlushFileBuffers(s_log_file);
+}
+
+static const char *resolve_save_dir(void);
+
+/* [BUILD]: what a problem report needs to know about the PC. */
+static void log_build_line(void)
+{
+    char ver[32] = "dev", cpu[96] = "?", gpu[128] = "?", os[96] = "?", disp[16] = "";
+    MEMORYSTATUSEX ms;
+    DISPLAY_DEVICEA dev;
+    SYSTEM_INFO si;
+    HRSRC r;
+    HKEY k;
+    DWORD i, sz;
+    if ((r = FindResourceA(NULL, MAKEINTRESOURCEA(1), RT_VERSION)) != NULL) {
+        const BYTE *v = (const BYTE *)LockResource(LoadResource(NULL, r));
+        DWORD n = SizeofResource(NULL, r), o;
+        for (o = 0; v && o + 52 <= n; o += 4)
+            if (*(const DWORD *)(v + o) == 0xFEEF04BDu) {
+                const VS_FIXEDFILEINFO *f = (const VS_FIXEDFILEINFO *)(v + o);
+                snprintf(ver, sizeof ver, "%u.%u.%u", HIWORD(f->dwFileVersionMS), LOWORD(f->dwFileVersionMS),
+                         HIWORD(f->dwFileVersionLS));
+                break;
+            }
+    }
+    if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &k)) {
+        sz = sizeof cpu; RegQueryValueExA(k, "ProcessorNameString", NULL, NULL, (BYTE *)cpu, &sz); RegCloseKey(k);
+        for (sz = (DWORD)strlen(cpu); sz && cpu[sz - 1] == ' '; ) cpu[--sz] = 0;
+    }
+    if (!RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", 0, KEY_READ, &k)) {
+        char build[16] = "?", pn[64] = "Windows";
+        DWORD ubr = 0;
+        sz = sizeof build; RegQueryValueExA(k, "CurrentBuild", NULL, NULL, (BYTE *)build, &sz);
+        sz = sizeof pn; RegQueryValueExA(k, "ProductName", NULL, NULL, (BYTE *)pn, &sz);
+        sz = sizeof disp; RegQueryValueExA(k, "DisplayVersion", NULL, NULL, (BYTE *)disp, &sz);
+        sz = sizeof ubr; RegQueryValueExA(k, "UBR", NULL, NULL, (BYTE *)&ubr, &sz);
+        if (atoi(build) >= 22000 && !strncmp(pn, "Windows 10", 10)) pn[9] = '1';
+        snprintf(os, sizeof os, "%s %s (%s.%lu)", pn, disp, build, (unsigned long)ubr);
+        RegCloseKey(k);
+    }
+    memset(&dev, 0, sizeof dev);
+    dev.cb = sizeof dev;
+    for (i = 0; EnumDisplayDevicesA(NULL, i, &dev, 0); i++)
+        if (dev.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { snprintf(gpu, sizeof gpu, "%s", dev.DeviceString); break; }
+    ms.dwLength = sizeof ms;
+    GlobalMemoryStatusEx(&ms);
+    GetSystemInfo(&si);
+    fprintf(stderr, "[BUILD] Auto Modellista Recomp %s | %s | %s, %lu logical CPUs | display %s | %llu GB%s\n",
+            ver, os, cpu, (unsigned long)si.dwNumberOfProcessors, gpu,
+            (unsigned long long)((ms.ullTotalPhys + (1ull << 29)) >> 30),
+            getenv("RECOMPLAUNCHER") ? " | RecompLauncher" : "");
+}
+
+/* The log file for this run, and the copy to the original stderr. */
+static void log_start(void)
+{
+    char dir[MAX_PATH];
+    SYSTEMTIME st;
+    HANDLE cur = NULL;
+    const char *ub = getenv("RECOMP_LOG_UNBUFFERED"), *as = getenv("AM_LOG_ASYNC");
+    int direct = (ub && ub[0] == '1') || (as && as[0] == '0'), fd;
+
+    if (!GetEnvironmentVariableA("USERPROFILE", s_profile, sizeof s_profile)) s_profile[0] = 0;
+    if (!GetEnvironmentVariableA("USERNAME", s_user, sizeof s_user)) s_user[0] = 0;
+    if (!GetEnvironmentVariableA("COMPUTERNAME", s_host, sizeof s_host)) s_host[0] = 0;
+    s_profile_len = strlen(s_profile) >= 4 ? strlen(s_profile) : 0;
+    s_user_len = strlen(s_user) >= 3 ? strlen(s_user) : 0;
+    s_host_len = strlen(s_host) >= 3 ? strlen(s_host) : 0;
+
+    snprintf(dir, sizeof dir, "%s\\logs", resolve_save_dir());
+    CreateDirectoryA(dir, NULL);
+    prune_logs(dir);
+    GetLocalTime(&st);
+    snprintf(s_log_path, sizeof s_log_path, "%s\\automodellista-%04d%02d%02d-%02d%02d%02d.log", dir,
+             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+
+    if (direct) {                           /* debugging: straight into the file, no copy */
+        if (!freopen(s_log_path, "w", stderr)) return;
+        freopen(s_log_path, "a", stdout);
+        setvbuf(stdout, NULL, _IONBF, 0);
+        setvbuf(stderr, NULL, _IONBF, 0);
+        return;
+    }
+    s_log_file = CreateFileA(s_log_path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS,
+                             FILE_ATTRIBUTE_NORMAL, NULL);
+    /* The original stderr (a console, a redirect, a launcher's pipe) keeps getting every line. */
+    cur = (HANDLE)_get_osfhandle(_fileno(stderr));
+    if (cur == NULL || cur == INVALID_HANDLE_VALUE || GetFileType(cur) == FILE_TYPE_UNKNOWN)
+        cur = GetStdHandle(STD_ERROR_HANDLE);
+    if (cur && cur != INVALID_HANDLE_VALUE && GetFileType(cur) != FILE_TYPE_UNKNOWN)
+        DuplicateHandle(GetCurrentProcess(), cur, GetCurrentProcess(), &s_log_tee, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    {
+        HANDLE wr;
+        if (!CreatePipe(&s_log_rd, &wr, NULL, 1u << 20)) { s_log_rd = NULL; return; }
+        if (_fileno(stdout) < 0) freopen("NUL", "w", stdout);
+        if (_fileno(stderr) < 0) freopen("NUL", "w", stderr);
+        fd = _open_osfhandle((intptr_t)wr, _O_WRONLY | _O_BINARY);
+        if (fd < 0) { CloseHandle(s_log_rd); CloseHandle(wr); s_log_rd = NULL; return; }
+        fflush(stdout);
+        fflush(stderr);
+        _dup2(fd, _fileno(stderr));
+        _dup2(fd, _fileno(stdout));
+        _close(fd);                       /* fds 1 and 2 hold their own copies of the pipe */
+        SetStdHandle(STD_ERROR_HANDLE, (HANDLE)_get_osfhandle(_fileno(stderr)));
+    }
+    setvbuf(stdout, NULL, _IOFBF, 1 << 16);
+    setvbuf(stderr, NULL, _IOFBF, 1 << 20);
+    {
+        extern void (*volatile xbox_exit_hook)(void);   /* kernel_hal.c */
+        xbox_exit_hook = am_log_drain;
+    }
+    CloseHandle(CreateThread(NULL, 0, log_writer, NULL, 0, NULL));
+}
+
+/* [SETTINGS]: what the player set (automodellista.ini [settings] and the
+ * environment), so a report says how the game was set up. */
+static void log_settings_line(void)
+{
+    static const char *const keys[] = { "AM_RENDER_SCALE", "AM_ASPECT", "AM_HUD", "AM_AA", "AM_ANISO",
+        "AM_TEX_PACK", "AM_FILTER", "AM_FULLSCREEN", "RECOMP_KEYBOARD", "RECOMP_NET", "AM_UNCAPPED" };
+    char line[1024];
+    int n = snprintf(line, sizeof line, "[SETTINGS]"), i;
+    for (i = 0; i < (int)(sizeof keys / sizeof keys[0]) && n < (int)sizeof line - 64; i++) {
+        const char *v = getenv(keys[i]);
+        if (v && *v) n += snprintf(line + n, sizeof line - n, " %s=%s", keys[i], v);
+    }
+    fprintf(stderr, "%s\n[CONFIG] log: %s\n", line, s_log_path);
 }
 
 static DWORD WINAPI log_flusher(LPVOID unused)
@@ -577,6 +825,7 @@ static LONG CALLBACK veh_handler(PEXCEPTION_POINTERS ep)
             }
         }
         fflush(stderr);
+        am_log_drain();
     }
 
     return EXCEPTION_CONTINUE_SEARCH;
@@ -595,27 +844,23 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     (void)lpCmdLine;
     (void)nCmdShow;
 
-    log_to_file_if_no_console();
-
-    /* Buffered log output, flushed every 250 ms by a small thread (and by the
-     * crash handler). Unbuffered, every log line was its own WriteFile, and
+    /* The run's log (SaveData\logs), buffered and written by a thread of its
+     * own; a small thread flushes the C buffers every 250 ms (and the crash
+     * handler drains it). Unbuffered, every log line was its own WriteFile, and
      * the profiler found the GPU thread spending ~23% of its time in
-     * NtWriteFile -- time the game's thread spent spinning in D3D waiting
-     * for it. RECOMP_LOG_UNBUFFERED=1 restores the old behaviour. */
-    {
-        const char *ub = getenv("RECOMP_LOG_UNBUFFERED");
-        if (ub && ub[0] == '1') {
-            setvbuf(stdout, NULL, _IONBF, 0);
-            setvbuf(stderr, NULL, _IONBF, 0);
-        } else {
-            setvbuf(stdout, NULL, _IOFBF, 1 << 16);
-            setvbuf(stderr, NULL, _IOFBF, 1 << 20);
-            CloseHandle(CreateThread(NULL, 0, log_flusher, NULL, 0, NULL));
-        }
-    }
+     * NtWriteFile. RECOMP_LOG_UNBUFFERED=1 writes straight to the file. */
+    log_start();
+    CloseHandle(CreateThread(NULL, 0, log_flusher, NULL, 0, NULL));
+    log_build_line();
 
     resolve_game_dir();          /* also applies automodellista.ini [settings] */
     apply_default_settings();
+    log_settings_line();
+    {   /* AM_ACCT=recover (Setup Insignia): read the gamertag and number off the
+         * pipe now, before anything else (am_account.c) */
+        extern int am_account_enabled(void);
+        am_account_enabled();
+    }
 
     printf("=== Auto Modellista - Static Recompilation ===\n");
     printf("Loading XBE...\n");

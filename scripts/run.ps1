@@ -13,7 +13,8 @@ param(
     [int]$GpuIdleUs = 0,        # >0: the GPU thread sleeps this long when idle instead of spinning
     [switch]$Profile,           # sample the busiest threads; [PROFILE] lines every 10 s
     [switch]$Clang,             # run the clang-cl build (build-clang) instead of the MSVC one
-    [string]$BuildDir = "",     # another build folder, e.g. build-xinput
+    [string]$BuildDir = "",
+    [string]$PbWalk = "",       # "dma": the DMA pushbuffer walk instead of the segment scan (experiment)     # another build folder, e.g. build-xinput
     [string]$Work  = (Join-Path (Split-Path -Parent $PSScriptRoot) "work")
 )
 
@@ -59,7 +60,7 @@ else { Remove-Item Env:RECOMP_GPU_IDLE_US -ErrorAction SilentlyContinue }
 Remove-Item Env:RECOMP_GUEST_LOCK -ErrorAction SilentlyContinue
 # RECOMP_PB_WALK=dma makes D3D take its "sleep until the GPU interrupt" path,
 # which the runtime doesn't deliver yet; keep the default segment scan.
-Remove-Item Env:RECOMP_PB_WALK -ErrorAction SilentlyContinue
+if ($PbWalk) { $env:RECOMP_PB_WALK = $PbWalk } else { Remove-Item Env:RECOMP_PB_WALK -ErrorAction SilentlyContinue }
 
 $p = Start-Process $exe -Wait -NoNewWindow -PassThru `
     -WorkingDirectory $Repo `

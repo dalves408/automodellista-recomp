@@ -1,0 +1,28 @@
+/* The version resource, shared by the game, Config.exe and Setup Insignia.
+ * AM_FILE_DESC and AM_FILE_NAME are set by the .rc that includes this. */
+#include <winver.h>
+#include "am_version.h"
+
+1 VERSIONINFO
+FILEVERSION    AM_VERSION_MAJOR, AM_VERSION_MINOR, AM_VERSION_PATCH, 0
+PRODUCTVERSION AM_VERSION_MAJOR, AM_VERSION_MINOR, AM_VERSION_PATCH, 0
+FILEOS         VOS_NT_WINDOWS32
+FILETYPE       VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "dalves408/automodellista-recomp"
+            VALUE "FileDescription",  AM_FILE_DESC
+            VALUE "FileVersion",      AM_VERSION_STR
+            VALUE "OriginalFilename", AM_FILE_NAME
+            VALUE "ProductName",      "Auto Modellista Recomp"
+            VALUE "ProductVersion",   AM_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

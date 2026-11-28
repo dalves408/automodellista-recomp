@@ -60,7 +60,7 @@ Reference: `docs/reference/automodellista-recomp-main/widescreen-*.md`, `hud.tom
 - [x] Sign-in to Insignia with a freshly recovered record: Kerberos, security gateway, Xbox Live menu
 - [x] Leaderboards (ranking → World) load from Insignia; sign-out works
 - [ ] Quick match / optimatch / club meeting: an online race (needs other players on Insignia)
-- [ ] Account recovery in this game (port h2_account.c); until then recover in Halo 2's Insignia Setup and import
+- [ ] Account recovery in this game: ported (`src/am_account.c`, `AM_ACCT=recover` from Setup Insignia); offline path checked, a recovery against Insignia not yet
 - [ ] System link match between two copies, then with xemu (`real_xbox=1`)
 - [ ] Live matches at the console's frame rate if the tick pattern needs it (insignia-support 07, section 7)
 - [ ] Keep the cache partition's header and XAPI's cache record (07, section 12): the game reformats Z: every boot

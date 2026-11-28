@@ -15,3 +15,10 @@ out/
 automodellista.ini
 SaveData/
 .venv/
+
+# Release builds: installers, the RecompLauncher ZIP, the wizard pictures and the manifest they are made with
+tools/installer/Output/
+tools/installer/wizard_*.png
+tools/installer/recomplauncher.json
+__pycache__/
+*.pyc

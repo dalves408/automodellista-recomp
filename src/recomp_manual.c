@@ -85,17 +85,18 @@ extern ptrdiff_t g_xbox_mem_offset;
  *       g_eax = result;
  *   }
  */
+#include "am_account.h"
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
-    /*
-     * TODO: Add your overrides here. Examples:
-     *
-     * if (xbox_va == 0x00012345) return traced_sub_00012345;
-     * if (xbox_va == 0x00067890) return stub_00067890;
-     * if (xbox_va == 0x000ABCDE) return fixed_sub_000ABCDE;
-     */
-
-    (void)xbox_va;
+    /* Insignia account recovery (AM_ACCT, am_account.c): its thread's routine
+     * and its step on KeQuerySystemTime, both synthetic kernel-range addresses.
+     * Nothing else is looked up here: every other address goes to the
+     * generated dispatch table. */
+    if (xbox_va >= 0xFE000000u) {
+        recomp_func_t f = (recomp_func_t)am_account_override(xbox_va);
+        if (f) return f;
+    }
     return (recomp_func_t)0;
 }
 
@@ -287,5 +288,9 @@ void recomp_unimpl(const char *text, uint32_t va)
                 text, va);
         fflush(stderr);
     }
-    if (stop) abort();
+    if (stop) {
+        extern void am_log_drain(void);   /* main.c */
+        am_log_drain();
+        abort();
+    }
 }

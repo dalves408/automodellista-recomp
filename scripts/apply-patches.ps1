@@ -5,6 +5,12 @@
 #   xboxrecomp-vdisk.patch           hard disk's raw partitions emulated in memory (no PartitionN.img)
 #   xboxrecomp-xboxlive.patch        Xbox Live (Insignia) and system link: NIC, router, console identity
 #                                    (CounterStrikeXB 0020-0041 + Halo2-Insig's router and identity)
+#   xboxrecomp-z-performance.patch   KickOff answered mid-segment, vertex programs to the back end,
+#                                    --direct-mmio, cached getenv, faster HRTF, D3D's software
+#                                    method 5 (CounterStrikeXB 0023), RECOMP_VBLANK_HZ,
+#                                    exit hook and timer thread id for frame pacing,
+#                                    vblank hold and idle hook for the F1 menu's pause
+#                                    (docs/PERFORMANCE.md); named to apply last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.
 #

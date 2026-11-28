@@ -41,6 +41,8 @@
 
 #include <shlobj.h>
 #include "setup_compat.h"
+#undef small                                /* rpcndr.h's, from shlobj.h: AmFonts has a field so named */
+#include "am_ui.h"
 
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "comctl32.lib")
@@ -69,7 +71,8 @@ static int s_acc_ok;
 static char s_gamertags[256];
 static int s_cli;
 
-static void say(HWND w, const char *t) { SetWindowTextA(w, t); }
+static void skin_text_changed(HWND w);
+static void say(HWND w, const char *t) { SetWindowTextA(w, t); skin_text_changed(w); }
 
 static void tell(const char *text, UINT icon)
 {
@@ -80,129 +83,203 @@ static void tell(const char *text, UINT icon)
 static void path_data(const char *rel, char *out, size_t n) { h2_data_path(s_root, rel, out, n); }
 static void path_in(const char *rel, char *out, size_t n) { snprintf(out, n, "%s\\%s", s_root, rel); }
 
-/* ---- look: the Auto Modellista manuals' style, as Config.exe and the F1 menu (halo_ui.c) ------------- */
-/* The standard controls stay (the key and recovery number are masked edit boxes); the window
- * paints the background, the title band and the panels behind them, and draws the buttons. */
-#define SK_PANEL RGB(6, 24, 54)
-#define SK_EDGE  RGB(38, 92, 156)
-#define SK_EDIT  RGB(4, 16, 38)
-typedef struct { RECT r; const char *title; } SkPanel;
-typedef struct { SkPanel p[8]; int n; const char *title; int band_h; } Skin;
+/* ---- look: Auto Modellista's own menus (am_ui.c), as Config.exe and the F1/Esc menus ----------- */
+/* The window paints everything but the edit boxes: the options screens' purple frame and white
+ * screen, the title tag, the strategy guide's headings, the text and status lines, the navy insets
+ * the edit boxes sit in, the game's info box, and the capsule buttons (owner-drawn). Text and status
+ * lines live in hidden STATIC controls, which the checks read and write (say()); the window draws
+ * their text, so it wraps and never sits on a grey box. */
+#define SK_MAX   40
+#define SK_EDIT  RGB(6, 12, 62)              /* the info box's navy, inside the insets */
+#define SK_INK   RGB(20, 24, 72)              /* body text on the white screen */
+enum { LB_TEXT, LB_STATUS, LB_INFO, LB_LABEL };   /* what a text line is */
+enum { DC_SECTION, DC_INSET, DC_TAG, DC_CAPTION };
+typedef struct { HWND h; RECT r; int kind; } SkLabel;
+typedef struct { RECT r; const char *text; int kind; HWND edit; } SkDeco;
+typedef struct {
+    SkLabel lb[SK_MAX]; int nlb;
+    SkDeco deco[SK_MAX]; int ndeco;
+    HDC cache; HBITMAP cache_bm; HGDIOBJ cache_old; int cw, ch;
+} Skin;
 static Skin s_skin_main, s_skin_rec;
-static UiFonts s_f;
-static HBRUSH s_br_panel, s_br_edit;
-static int s_show_key;                      /* the hard-drive key shown in clear */
-static int s_yoff;                          /* the main window's controls sit below its title band */
+static AmFonts s_f, s_fb;                    /* the menus' fonts; s_fb is smaller, for the buttons */
+static HFONT s_body, s_bold;
+static HBRUSH s_br_edit;
+static int s_show_key;                       /* the hard-drive key shown in clear */
 
 static void skin_init(void)
 {
-    if (s_br_panel) return;
-    ui_fonts_make(&s_f, 0.80f);
-    s_br_panel = CreateSolidBrush(SK_PANEL);
+    if (s_br_edit) return;
+    am_fonts_make(&s_f, 1.0f);
+    am_fonts_make(&s_fb, 0.8f);
+    s_body = CreateFontA(-15, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0,
+                         CLEARTYPE_QUALITY, 0, "Segoe UI");
+    s_bold = CreateFontA(-15, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0,
+                         CLEARTYPE_QUALITY, 0, "Segoe UI");
     s_br_edit = CreateSolidBrush(SK_EDIT);
 }
 
-static void skin_panel(Skin *s, int x, int y, int w, int h, const char *title)
+static void skin_reset(Skin *s) { s->nlb = 0; s->ndeco = 0; }
+
+static void skin_deco(Skin *s, int kind, int l, int t, int r, int b, const char *text, HWND edit)
 {
-    if (s->n >= 8) return;
-    SetRect(&s->p[s->n].r, x, y, x + w, y + h);
-    s->p[s->n].title = title;
-    s->n++;
+    if (s->ndeco >= SK_MAX) return;
+    SetRect(&s->deco[s->ndeco].r, l, t, r, b);
+    s->deco[s->ndeco].text = text;
+    s->deco[s->ndeco].kind = kind;
+    s->deco[s->ndeco].edit = edit;
+    s->ndeco++;
 }
 
-static void skin_paint(HWND h, HDC out, const Skin *s)
+/* A status line: green once its step passed, red when something is wrong, amber while needed. */
+static COLORREF skin_status_color(const char *t, int on_navy)
 {
-    RECT cr, band;
+    if (!strncmp(t, "OK", 2) || !strncmp(t, "Verified", 8) || !strncmp(t, "Saved", 5) ||
+        !strncmp(t, "Identity saved", 14) || !strncmp(t, "Recovered", 9) || !strncmp(t, "Account Recovery Successful", 27))
+        return on_navy ? RGB(120, 222, 150) : RGB(16, 128, 52);
+    if (!strncmp(t, "This is NOT", 11) || !strncmp(t, "Not a", 5) || !strncmp(t, "That ", 5) ||
+        !strncmp(t, "No ", 3) || !strncmp(t, "The account was not", 19) ||
+        strstr(t, "failed") || strstr(t, "Failed") || strstr(t, "wrong"))
+        return on_navy ? RGB(255, 120, 110) : AM_C_RED;
+    return on_navy ? AM_C_GOLD : RGB(178, 104, 0);
+}
+
+static void skin_compose(HWND h, Skin *s)
+{
+    RECT cr;
     HDC dc;
-    HBITMAP bm;
-    HGDIOBJ old;
     int i;
+    char t[512];
     GetClientRect(h, &cr);
-    dc = CreateCompatibleDC(out);
-    bm = CreateCompatibleBitmap(out, cr.right, cr.bottom);
-    old = SelectObject(dc, bm);
-    ui_background(dc, &cr);
-    if (s->title) {
-        SetRect(&band, 8, 8, cr.right - 8, 8 + s->band_h);
-        ui_header(dc, &s_f, &band, s->title, NULL, 0, 0, 0, 0, NULL);
+    if (!s->cache || s->cw != cr.right || s->ch != cr.bottom) {
+        HDC wdc = GetDC(h);
+        if (s->cache) { SelectObject(s->cache, s->cache_old); DeleteObject(s->cache_bm); DeleteDC(s->cache); }
+        s->cache = CreateCompatibleDC(wdc);
+        s->cache_bm = CreateCompatibleBitmap(wdc, cr.right, cr.bottom);
+        s->cache_old = SelectObject(s->cache, s->cache_bm);
+        s->cw = cr.right; s->ch = cr.bottom;
+        ReleaseDC(h, wdc);
     }
-    for (i = 0; i < s->n; i++) {
-        ui_chamfer(dc, &s->p[i].r, 12, SK_PANEL, SK_EDGE);
-        if (s->p[i].title) {
-            RECT t = s->p[i].r;
-            t.left += 14; t.top += 2; t.bottom = t.top + 20;
-            ui_text(dc, s_f.head, RGB(242, 246, 251), &t, s->p[i].title, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    dc = s->cache;
+    am_ui_backdrop_ex(dc, &s_f, &cr, NULL, 0);
+    for (i = 0; i < s->ndeco; i++) {
+        const SkDeco *d = &s->deco[i];
+        switch (d->kind) {
+        case DC_SECTION: am_ui_section(dc, &s_f, &d->r, d->text); break;
+        case DC_INSET:   am_ui_inset(dc, &s_f, &d->r, d->edit && GetFocus() == d->edit); break;
+        case DC_TAG:     am_ui_tag(dc, &s_f, d->r.left, d->r.top, d->text, d->r.bottom > d->r.top, 1, 0, NULL); break;
+        case DC_CAPTION: am_ui_text(dc, s_bold, AM_C_WHITE, &d->r, d->text, DT_RIGHT | DT_VCENTER | DT_SINGLELINE); break;
         }
     }
-    BitBlt(out, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old);
-    DeleteObject(bm);
-    DeleteDC(dc);
-}
-
-/* Status lines read green when a step passed, yellow while something is needed. */
-static COLORREF skin_text_color(HWND c)
-{
-    int id = GetDlgCtrlID(c);
-    char t[24];
-    if (id != ID_EE_STATUS && id != ID_BIOS_STATUS && id != ID_KEY_STATUS && id != ID_ACC_STATUS && id != ID_STATUS)
-        return RGB(210, 224, 240);
-    GetWindowTextA(c, t, sizeof t);
-    if (!strncmp(t, "OK", 2) || !strncmp(t, "Verified", 8) || !strncmp(t, "Saved", 5) ||
-        !strncmp(t, "Identity saved", 14) || !strncmp(t, "Recovered", 9))
-        return RGB(120, 222, 150);
-    if (!strncmp(t, "This is NOT", 11) || !strncmp(t, "Not a", 5) || strstr(t, "failed") || strstr(t, "Failed"))
-        return RGB(247, 148, 29);
-    return RGB(236, 214, 96);
-}
-
-static LRESULT skin_ctlcolor(HDC dc, HWND c)
-{
-    char cls[16];
-    GetClassNameA(c, cls, sizeof cls);
-    if (!_stricmp(cls, "Edit")) {
-        SetTextColor(dc, RGB(242, 246, 251));
-        SetBkColor(dc, SK_EDIT);
-        return (LRESULT)s_br_edit;
+    for (i = 0; i < s->nlb; i++) {
+        const SkLabel *l = &s->lb[i];
+        GetWindowTextA(l->h, t, sizeof t);
+        if (l->kind == LB_INFO) {
+            if (t[0]) am_ui_infobox(dc, &s_f, &l->r, t, skin_status_color(t, 1) != RGB(120, 222, 150));
+            else am_ui_infobox(dc, &s_f, &l->r, "", 0);
+        } else
+            am_ui_text(dc, l->kind == LB_TEXT ? s_body : s_bold,
+                       l->kind == LB_STATUS ? skin_status_color(t, 0) : l->kind == LB_LABEL ? AM_C_INDIGO : SK_INK,
+                       &l->r, t, DT_LEFT | DT_WORDBREAK);
     }
-    SetTextColor(dc, skin_text_color(c));
-    SetBkColor(dc, SK_PANEL);
-    return (LRESULT)s_br_panel;
+}
+
+static void skin_paint(HWND h, Skin *s)
+{
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(h, &ps);
+    skin_compose(h, s);
+    BitBlt(dc, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left, ps.rcPaint.bottom - ps.rcPaint.top,
+           s->cache, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+    EndPaint(h, &ps);
+}
+
+/* A text line changed (say()): repaint where it is drawn. */
+static void skin_text_changed(HWND w)
+{
+    Skin *sk[2] = { &s_skin_main, &s_skin_rec };
+    int k, i;
+    for (k = 0; k < 2; k++)
+        for (i = 0; i < sk[k]->nlb; i++)
+            if (sk[k]->lb[i].h == w) { InvalidateRect(GetParent(w), &sk[k]->lb[i].r, FALSE); return; }
 }
 
 static void skin_drawitem(const DRAWITEMSTRUCT *d)
 {
     char t[64];
-    RECT r = d->rcItem;
-    int dis = (d->itemState & ODS_DISABLED) != 0, down = (d->itemState & ODS_SELECTED) != 0;
-    int foc = (d->itemState & ODS_FOCUS) != 0;
+    RECT r = d->rcItem, pr;
+    HWND parent = GetParent(d->hwndItem);
+    Skin *s = parent == s_main ? &s_skin_main : &s_skin_rec;
+    int w = r.right - r.left, h = r.bottom - r.top;
+    HDC mem;
+    HBITMAP bm;
+    HGDIOBJ old;
     GetWindowTextA(d->hwndItem, t, sizeof t);
-    if (d->CtlID == ID_KEY_SHOW) strcpy_s(t, sizeof t, s_show_key ? "Hide" : "Show");
-    FillRect(d->hDC, &r, s_br_panel);
-    ui_chamfer(d->hDC, &r, 6, dis ? RGB(8, 22, 46) : down ? RGB(30, 96, 170) : RGB(16, 62, 122),
-               dis ? RGB(30, 52, 84) : foc ? RGB(130, 206, 255) : RGB(70, 140, 214));
-    ui_text(d->hDC, s_f.body, dis ? RGB(90, 110, 140) : RGB(242, 246, 251), &r, t,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (d->CtlID == ID_KEY_SHOW) strcpy_s(t, sizeof t, s_show_key ? "hide" : "show");
+    if (!s->cache) skin_compose(parent, s);
+    GetWindowRect(d->hwndItem, &pr);
+    MapWindowPoints(NULL, parent, (POINT *)&pr, 2);
+    mem = CreateCompatibleDC(d->hDC);
+    bm = CreateCompatibleBitmap(d->hDC, w, h);
+    old = SelectObject(mem, bm);
+    BitBlt(mem, 0, 0, w, h, s->cache, pr.left, pr.top, SRCCOPY);     /* the screen behind the capsule */
+    SetRect(&r, 0, 0, w, h);
+    if (d->itemState & ODS_DISABLED) am_ui_button_off(mem, &s_fb, &r, t);
+    else am_ui_button(mem, &s_fb, &r, t, (d->itemState & ODS_FOCUS) != 0, (d->itemState & ODS_SELECTED) != 0, 0, 0);
+    BitBlt(d->hDC, d->rcItem.left, d->rcItem.top, w, h, mem, 0, 0, SRCCOPY);
+    SelectObject(mem, old);
+    DeleteObject(bm);
+    DeleteDC(mem);
 }
 
-static HWND skin_mk(HWND parent, const char *cls, const char *text, DWORD style, int x, int y, int w, int h, int id)
+static HWND skin_child(HWND parent, const char *cls, const char *text, DWORD style, int x, int y, int w, int h, int id)
 {
-    HWND c;
-    if (cls[0] == 'E') style |= WS_BORDER;
-    if (cls[0] == 'B') style = (style & ~(DWORD)0xF) | BS_OWNERDRAW;
-    c = CreateWindowExA(0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, parent,
-                        (HMENU)(INT_PTR)id, NULL, NULL);
-    SendMessageA(c, WM_SETFONT, (WPARAM)s_f.body, TRUE);
+    HWND c = CreateWindowExA(0, cls, text, WS_CHILD | style, x, y, w, h, parent, (HMENU)(INT_PTR)id, NULL, NULL);
+    SendMessageA(c, WM_SETFONT, (WPARAM)(cls[0] == 'E' ? s_f.info : s_body), TRUE);
+    return c;
+}
+
+/* A line of text (LB_TEXT), a step's status (LB_STATUS) or the info box (LB_INFO). */
+static HWND sk_text(Skin *s, HWND parent, int kind, const char *text, int l, int t, int r, int b, int id)
+{
+    HWND c = skin_child(parent, "STATIC", text, 0, l, t, r - l, b - t, id);    /* hidden: the window draws it */
+    if (s->nlb < SK_MAX) { s->lb[s->nlb].h = c; SetRect(&s->lb[s->nlb].r, l, t, r, b); s->lb[s->nlb].kind = kind; s->nlb++; }
+    return c;
+}
+
+static HWND sk_button(HWND parent, const char *text, int l, int t, int r, int b, int id)
+{
+    return skin_child(parent, "BUTTON", text, WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, l, t, r - l, b - t, id);
+}
+
+/* An edit box in a navy inset l..r, t..b. */
+static HWND sk_edit(Skin *s, HWND parent, DWORD style, int l, int t, int r, int b, int id)
+{
+    int ih = (b - t) - 14;
+    HWND c = skin_child(parent, "EDIT", "", WS_VISIBLE | style, l + 16, t + 7, (r - l) - 32, ih, id);
+    skin_deco(s, DC_INSET, l, t, r, b, NULL, c);
     return c;
 }
 
 /* The messages the look needs, for both windows; returns 1 when handled. */
-static int skin_msg(HWND h, UINT m, WPARAM w, LPARAM l, const Skin *s, LRESULT *out)
+static int skin_msg(HWND h, UINT m, WPARAM w, LPARAM l, Skin *s, LRESULT *out)
 {
     switch (m) {
-    case WM_ERASEBKGND: skin_paint(h, (HDC)w, s); *out = 1; return 1;
-    case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT: *out = skin_ctlcolor((HDC)w, (HWND)l); return 1;
+    case WM_ERASEBKGND: *out = 1; return 1;
+    case WM_PAINT: skin_paint(h, s); *out = 0; return 1;
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT:      /* the edit boxes (read-only ones ask as statics) */
+        SetTextColor((HDC)w, AM_C_WHITE);
+        SetBkColor((HDC)w, SK_EDIT);
+        *out = (LRESULT)s_br_edit;
+        return 1;
     case WM_DRAWITEM: skin_drawitem((const DRAWITEMSTRUCT *)l); *out = TRUE; return 1;
+    case WM_COMMAND:                                     /* the inset round an edit box lights up with its focus */
+        if (HIWORD(w) == EN_SETFOCUS || HIWORD(w) == EN_KILLFOCUS) {
+            int i;
+            for (i = 0; i < s->ndeco; i++)
+                if (s->deco[i].edit == (HWND)l) InvalidateRect(h, &s->deco[i].r, FALSE);
+        }
+        return 0;
     }
     return 0;
 }
@@ -837,9 +914,9 @@ static void save(void)
         if (!write_accounts()) { tell("The accounts could not be written to DiskConfig.bin in the data folder.", MB_ICONERROR); return; }
     }
     say(s_status, s_acc_ok ? "Saved. Start Auto Modellista and sign in to Xbox Live."
-                           : "Saved. Now add your account: Recover from Insignia...");
+                           : "Saved. Now add your account: recover from insignia.");
     tell(s_acc_ok ? "Your console identity and Xbox Live account are set up.\n\nStart Auto Modellista and sign in to Xbox Live."
-                  : "Your console identity is set up.\n\nTo add your Xbox Live account, use Recover from Insignia... "
+                  : "Your console identity is set up.\n\nTo add your Xbox Live account, use \"recover from insignia\" "
                     "with your gamertag and the 16-digit number from your insignia.live Web Dashboard.",
          MB_ICONINFORMATION);
 }
@@ -870,31 +947,25 @@ static void rec_digits_only(HWND e)
 
 static LRESULT CALLBACK rec_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (m == WM_COMMAND) { LRESULT r; skin_msg(h, m, w, l, &s_skin_rec, &r); }
     if (m == WM_COMMAND && LOWORD(w) == ID_REC_NUM && HIWORD(w) == EN_CHANGE) { rec_digits_only((HWND)l); return 0; }
     if (m == WM_COMMAND && (LOWORD(w) == ID_REC_OK || LOWORD(w) == ID_REC_CANCEL)) { s_rec_done = LOWORD(w) == ID_REC_OK ? 1 : -1; return 0; }
     if (m == WM_CLOSE) { s_rec_done = -1; return 0; }
     {
         LRESULT r;
-        if (skin_msg(h, m, w, l, &s_skin_rec, &r)) return r;
+        if (m != WM_COMMAND && skin_msg(h, m, w, l, &s_skin_rec, &r)) return r;
     }
     return DefWindowProcA(h, m, w, l);
-}
-
-static HWND rec_mk(const char *cls, const char *text, DWORD style, int x, int y, int w, int h, int id)
-{
-    return skin_mk(s_rec, cls, text, style, x, y + 64, w, h, id);
 }
 
 static int ask_recover(char *tag, unsigned tagn, char *num, unsigned numn)
 {
     WNDCLASSA wc;
     MSG msg;
-    RECT r = { 0, 0, 460, 262 + 64 };
+    RECT r = { 0, 0, 640, 440 };
+    Skin *s = &s_skin_rec;
     skin_init();
-    s_skin_rec.n = 0;
-    s_skin_rec.title = "RECOVER ACCOUNT";
-    s_skin_rec.band_h = 48;
-    skin_panel(&s_skin_rec, 6, 64, 448, 256, NULL);
+    skin_reset(s);
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = rec_proc;
     wc.hInstance = GetModuleHandleA(NULL);
@@ -906,19 +977,20 @@ static int ask_recover(char *tag, unsigned tagn, char *num, unsigned numn)
     s_rec = CreateWindowExA(WS_EX_DLGMODALFRAME, wc.lpszClassName, "Recover your account from Insignia",
                             WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                             r.right - r.left, r.bottom - r.top, s_main, NULL, wc.hInstance, NULL);
-    rec_mk("STATIC", "Sign in to your Web Dashboard at insignia.live and press Reveal to see your account's "
-           "16-digit number. Don't share it: it lets anyone recover your account.", SS_LEFT, 14, 10, 432, 44, 0);
-    rec_mk("STATIC", "Gamertag:", SS_LEFT, 14, 66, 120, 20, 0);
-    s_rec_tag = rec_mk("EDIT", "", ES_AUTOHSCROLL | WS_TABSTOP, 140, 62, 306, 23, ID_REC_TAG);
-    rec_mk("STATIC", "16-digit number:", SS_LEFT, 14, 102, 120, 20, 0);
-    s_rec_num = rec_mk("EDIT", "", ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 140, 98, 306, 23, ID_REC_NUM);
-    rec_mk("STATIC", "Paste it as shown (0000-0000-0000-0000): the dashes are dropped.", SS_LEFT, 140, 126, 306, 32, 0);
-    rec_mk("STATIC", "Recover starts Auto Modellista in its window. About a minute later it signs this console in to "
-           "Insignia, fetches your account and closes by itself.", SS_LEFT, 14, 164, 432, 44, 0);
+    skin_deco(s, DC_TAG, 66, 6, 66, 6, "recover account", NULL);               /* a smaller tag */
+    sk_text(s, s_rec, LB_TEXT, "Sign in to your Web Dashboard at insignia.live and press Reveal to see your account's "
+            "16-digit number. Don't share it: it lets anyone recover your account.", 84, 58, 560, 116, 0);
+    sk_text(s, s_rec, LB_LABEL, "gamertag", 84, 131, 226, 156, 0);
+    s_rec_tag = sk_edit(s, s_rec, ES_AUTOHSCROLL | WS_TABSTOP, 230, 124, 560, 156, ID_REC_TAG);
+    sk_text(s, s_rec, LB_LABEL, "16-digit number", 84, 173, 226, 198, 0);
+    s_rec_num = sk_edit(s, s_rec, ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 230, 166, 560, 198, ID_REC_NUM);
+    sk_text(s, s_rec, LB_TEXT, "Paste it as shown (0000-0000-0000-0000): the dashes are dropped.", 232, 204, 560, 244, 0);
+    sk_text(s, s_rec, LB_TEXT, "Recover starts Auto Modellista in its window. About a minute later it signs this console in to "
+            "Insignia, fetches your account and closes by itself.", 84, 248, 560, 312, 0);
     SendMessageA(s_rec_tag, EM_LIMITTEXT, 15, 0);
     SendMessageA(s_rec_num, EM_LIMITTEXT, 32, 0);
-    rec_mk("BUTTON", "Recover", BS_DEFPUSHBUTTON | WS_TABSTOP, 252, 222, 94, 28, ID_REC_OK);
-    rec_mk("BUTTON", "Cancel", BS_PUSHBUTTON | WS_TABSTOP, 352, 222, 94, 28, ID_REC_CANCEL);
+    sk_button(s_rec, "recover", 330, 318, 440, 352, ID_REC_OK);
+    sk_button(s_rec, "cancel", 452, 318, 560, 352, ID_REC_CANCEL);
     EnableWindow(s_main, FALSE);
     ShowWindow(s_rec, SW_SHOW);
     SetFocus(s_rec_tag);
@@ -935,6 +1007,7 @@ static int ask_recover(char *tag, unsigned tagn, char *num, unsigned numn)
     SetWindowTextA(s_rec_num, "");
     EnableWindow(s_main, TRUE);
     DestroyWindow(s_rec);
+    skin_reset(s);
     SetForegroundWindow(s_main);
     return s_rec_done == 1;
 }
@@ -976,12 +1049,6 @@ static void recover(void)
         "RECOMP_KEYBOARD", "RECOMP_GPU" };
 
     if (!verified()) { tell("Recover is locked until your identity is verified (steps 1-3).", MB_ICONWARNING); return; }
-    if (!getenv("AM_ACCT_RECOVER_READY")) {   /* the game side (Auto Modellista's h2_account.c) is not ported yet */
-        tell("Recover from Insignia isn't available for Auto Modellista yet.\n\n"
-             "Add your account in step 4 from a dump of your console's drive, a raw drive image or an "
-             "xemu drive (.qcow2), then Save.", MB_ICONINFORMATION);
-        return;
-    }
     if (!save_identity()) return;
     h2_bin_path(s_root, "automodellista_recomp.exe", exe, sizeof exe);
     if (GetFileAttributesA(exe) == INVALID_FILE_ATTRIBUTES) { tell("automodellista_recomp.exe was not found beside Insignia Setup.", MB_ICONERROR); return; }
@@ -1174,60 +1241,62 @@ static void find_root(void)
 }
 
 /* ---- window ----------------------------------------------------------------------------------- */
-static HWND mk(const char *cls, const char *text, DWORD style, int x, int y, int w, int h, int id)
+#define MAIN_W 960
+#define MAIN_H 800
+
+/* One step: the guide's heading at y; returns the y its controls start at. */
+static int step(const char *title, int y)
 {
-    if ((style & 0xF) == BS_GROUPBOX && cls[0] == 'B') {    /* a panel the window paints */
-        skin_panel(&s_skin_main, x, y + s_yoff, w, h, text);
-        return NULL;
-    }
-    return skin_mk(s_main, cls, text, style, x, y + s_yoff, w, h, id);
+    skin_deco(&s_skin_main, DC_SECTION, 110, y, 850, y + 26, title, NULL);
+    return y + 34;
 }
 
 static void make_ui(void)
 {
-    int y = 12;
+    Skin *s = &s_skin_main;
+    HWND m = s_main;
+    int y;
     skin_init();
-    s_yoff = 76;
-    s_skin_main.n = 0;
-    s_skin_main.title = "INSIGNIA SETUP";
-    s_skin_main.band_h = 60;
-    skin_panel(&s_skin_main, 10, s_yoff + 4, 572, 56, NULL);
-    mk("STATIC", "Play Auto Modellista on Xbox Live through Insignia with your own Xbox console's identity and account. "
-       "Your console must already be registered with Insignia. Nothing is sent anywhere until your EEPROM and "
-       "hard-drive key are verified against your console's own BIOS.", SS_LEFT, 22, y - 2, 552, 44, 0);
-    y += 54;
-    mk("BUTTON", "1. Your console's EEPROM (eeprom.bin)", BS_GROUPBOX, 10, y, 572, 86, 0);
-    s_ee = mk("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, 24, y + 24, 440, 23, ID_EE_EDIT);
-    mk("BUTTON", "Browse...", BS_PUSHBUTTON | WS_TABSTOP, 474, y + 23, 96, 25, ID_EE_BROWSE);
-    s_ee_st = mk("STATIC", "Needed: the EEPROM backed up from your console.", SS_LEFT, 24, y + 56, 546, 20, ID_EE_STATUS);
-    y += 96;
-    mk("BUTTON", "2. Your console's BIOS and MCPX boot ROM (proof it is real hardware)", BS_GROUPBOX, 10, y, 572, 86, 0);
-    mk("BUTTON", "Choose BIOS + MCPX ROM...", BS_PUSHBUTTON | WS_TABSTOP, 24, y + 22, 180, 25, ID_BIOS);
-    mk("STATIC", "Read only to check the EEPROM and make the game's keys; the BIOS itself is not kept.",
-       SS_LEFT, 214, y + 20, 356, 30, 0);
-    s_bios_st = mk("STATIC", "Needed: your console's BIOS and MCPX boot ROM, to prove the EEPROM is a real console's.",
-                   SS_LEFT, 24, y + 54, 546, 28, ID_BIOS_STATUS);
-    y += 96;
-    mk("BUTTON", "3. Your console's hard-drive key", BS_GROUPBOX, 10, y, 572, 86, 0);
-    s_key = mk("EDIT", "", ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 24, y + 24, 260, 23, ID_KEY_EDIT);
-    mk("BUTTON", "Show", BS_AUTOCHECKBOX | WS_TABSTOP, 292, y + 25, 60, 22, ID_KEY_SHOW);
-    mk("BUTTON", "From hddinfo.txt...", BS_PUSHBUTTON | WS_TABSTOP, 430, y + 23, 140, 25, ID_KEY_FILE);
-    s_key_st = mk("STATIC", "", SS_LEFT, 24, y + 56, 546, 20, ID_KEY_STATUS);
-    y += 96;
-    mk("BUTTON", "4. Your Xbox Live account", BS_GROUPBOX, 10, y, 572, 116, 0);
-    mk("STATIC", "Recover it from Insignia (gamertag + the 16-digit number on your insignia.live Web Dashboard), "
-       "or load it from your console's drive dump, a raw drive image or an xemu drive (.qcow2):",
-       SS_LEFT, 24, y + 20, 546, 30, 0);
-    s_acc = mk("EDIT", "", ES_AUTOHSCROLL | ES_READONLY, 24, y + 54, 440, 23, ID_ACC_EDIT);
-    mk("BUTTON", "Browse...", BS_PUSHBUTTON | WS_TABSTOP, 474, y + 53, 96, 25, ID_ACC_BROWSE);
-    s_acc_st = mk("STATIC", "Optional: an account from a drive, or recover one from Insignia.", SS_LEFT, 24, y + 86, 360, 20, ID_ACC_STATUS);
-    s_btn_recover = mk("BUTTON", "Recover from Insignia...", BS_PUSHBUTTON | WS_TABSTOP, 394, y + 82, 176, 25, ID_RECOVER);
-    y += 128;
-    skin_panel(&s_skin_main, 10, y + s_yoff - 6, 572, 40, NULL);
-    s_status = mk("STATIC", "", SS_LEFT, 22, y + 1, 226, 26, ID_STATUS);
-    mk("BUTTON", "Import from another install...", BS_PUSHBUTTON | WS_TABSTOP, 254, y, 126, 28, ID_IMPORT);
-    s_btn_save = mk("BUTTON", "Save", BS_DEFPUSHBUTTON | WS_TABSTOP, 386, y, 92, 28, ID_SAVE);
-    mk("BUTTON", "Close", BS_PUSHBUTTON | WS_TABSTOP, 488, y, 92, 28, ID_CLOSE);
+    skin_reset(s);
+    skin_deco(s, DC_TAG, 96, 14, 96, 15, "insignia setup", NULL);              /* the page's big tag */
+    skin_deco(s, DC_CAPTION, 520, 10, 880, 40, "AUTO MODELLISTA  \xB7  XBOX LIVE (INSIGNIA)", NULL);
+    sk_text(s, m, LB_TEXT, "Play on Xbox Live through Insignia with your own Insignia-registered console and account. "
+            "Nothing is sent anywhere until steps 1-3 are verified against your console's own BIOS.", 110, 86, 850, 138, 0);
+
+    y = step("1.  YOUR CONSOLE'S EEPROM  (EEPROM.BIN)", 140);
+    s_ee = sk_edit(s, m, ES_AUTOHSCROLL | ES_READONLY, 110, y, 700, y + 32, ID_EE_EDIT);
+    sk_button(m, "browse", 712, y, 850, y + 32, ID_EE_BROWSE);
+    s_ee_st = sk_text(s, m, LB_STATUS, "Needed: the EEPROM backed up from your console.", 110, y + 38, 850, y + 74, ID_EE_STATUS);
+
+    y = step("2.  YOUR CONSOLE'S BIOS AND MCPX BOOT ROM  (PROOF IT IS REAL HARDWARE)", y + 76);
+    sk_button(m, "choose bios + mcpx rom", 110, y, 370, y + 32, ID_BIOS);
+    sk_text(s, m, LB_TEXT, "Read only to check the EEPROM and make the game's keys; the BIOS itself is not kept.",
+            386, y - 1, 850, y + 38, 0);
+    s_bios_st = sk_text(s, m, LB_STATUS, "Needed: your console's BIOS and MCPX boot ROM, to prove the EEPROM is a real console's.",
+                        110, y + 38, 850, y + 74, ID_BIOS_STATUS);
+
+    y = step("3.  YOUR CONSOLE'S HARD-DRIVE KEY", y + 76);
+    s_key = sk_edit(s, m, ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP, 110, y, 480, y + 32, ID_KEY_EDIT);
+    sk_button(m, "show", 492, y, 580, y + 32, ID_KEY_SHOW);
+    sk_button(m, "from hddinfo.txt", 592, y, 780, y + 32, ID_KEY_FILE);
+    s_key_st = sk_text(s, m, LB_STATUS, "", 110, y + 38, 850, y + 74, ID_KEY_STATUS);
+
+    y = step("4.  YOUR XBOX LIVE ACCOUNT", y + 76);
+    sk_text(s, m, LB_TEXT, "Recover it from Insignia (your gamertag and the 16-digit number on your insignia.live Web "
+            "Dashboard), or load it from a drive dump, a raw drive image or an xemu drive (.qcow2).",
+            110, y - 2, 850, y + 38, 0);
+    y += 42;
+    s_acc = sk_edit(s, m, ES_AUTOHSCROLL | ES_READONLY, 110, y, 700, y + 32, ID_ACC_EDIT);
+    sk_button(m, "browse", 712, y, 850, y + 32, ID_ACC_BROWSE);
+    s_acc_st = sk_text(s, m, LB_STATUS, "Optional: an account from a drive, or recover one from Insignia.",
+                       110, y + 40, 600, y + 76, ID_ACC_STATUS);
+    s_btn_recover = sk_button(m, "recover from insignia", 612, y + 40, 850, y + 72, ID_RECOVER);
+
+    y += 84;                                                                   /* the info box and the buttons */
+    s_status = sk_text(s, m, LB_INFO, "", 110, y, 470, y + 66, ID_STATUS);
+    sk_button(m, "import install", 482, y + 16, 652, y + 50, ID_IMPORT);
+    s_btn_save = sk_button(m, "save", 664, y + 16, 752, y + 50, ID_SAVE);
+    sk_button(m, "close", 764, y + 16, 850, y + 50, ID_CLOSE);
 }
 
 static int browse(const char *filter, char *path, DWORD n)
@@ -1247,6 +1316,7 @@ static int browse(const char *filter, char *path, DWORD n)
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     char path[MAX_PATH];
+    if (m == WM_COMMAND) { LRESULT r; skin_msg(h, m, w, l, &s_skin_main, &r); }   /* edit focus: the inset's edge */
     switch (m) {
     case WM_CREATE:
         s_main = h;
@@ -1300,7 +1370,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     {
         LRESULT r;
-        if (skin_msg(h, m, w, l, &s_skin_main, &r)) return r;
+        if (m != WM_COMMAND && skin_msg(h, m, w, l, &s_skin_main, &r)) return r;
     }
     return DefWindowProcA(h, m, w, l);
 }
@@ -1379,9 +1449,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     WNDCLASSA wc;
     MSG msg;
-    RECT r = { 0, 0, 592, 530 + 76 };
+    RECT r = { 0, 0, MAIN_W, MAIN_H };
     (void)prev; (void)cmd;
     find_root();
+    SetProcessDPIAware();                      /* as Config.exe: drawn at its own pixel size */
     InitCommonControls();
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wndproc;

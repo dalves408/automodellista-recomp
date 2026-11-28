@@ -1,0 +1,455 @@
+/*
+ * am_overlay.c -- the game's Esc and F1 menus, and keyboard play.
+ *
+ * Esc: "quit game?" (no / yes). F1: the settings, VIDEO and CONTROLS
+ * (am_menu.c, the same pages as Config.exe), drawn in the game's own menu
+ * style (am_ui.c). A controller opens the settings with BACK + START.
+ * While either is open the game is paused (AM_MENU_PAUSE, default on): the
+ * toolkit holds the vblank the game steps on (xbox_VblankHold), the sound is
+ * muted, and the GPU model's thread pumps the window's messages meanwhile
+ * (xbox_executor_idle_hook), since no frame comes to do it.
+ *
+ * The menus are a layered window of their own thread over the game's client
+ * area. It lets the mouse through: keys and clicks arrive at the game's
+ * window (d3d11_backend.c's wndproc, which hands them here first) in the
+ * same coordinates. The window's thread is the GPU model's, so the menu's
+ * state is shared under one lock with the overlay thread that paints it.
+ *
+ * Keyboard play (AM_KEYBOARD, the CONTROLS page): each Xbox control has up
+ * to two keys ([keyboard] in automodellista.ini). A held key presses the
+ * key the toolkit's keyboard map gives that control (keyboard.c: Z is A,
+ * W/A/S/D the left stick...), which the toolkit merges into pad 1 (needs
+ * RECOMP_KEYBOARD=1, set by main.c). The game never sees the raw keys.
+ */
+#include <windows.h>
+#include <xinput.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "am_menu.h"
+#include "am_ui.h"
+#include "am_smaa.h"
+#include "am_texpack.h"
+
+/* toolkit */
+extern void xbox_InputKeySet(int vk, int down);
+extern void xbox_InputKeysClear(void);
+extern void xbox_VblankHold(int on);
+extern void (*volatile xbox_executor_idle_hook)(void);
+extern volatile int g_audio_muted;
+extern int nat_live_recent(unsigned ms);      /* nvnet_nat.c */
+extern int nvlink_peer_recent(unsigned ms);   /* nvnet_link.c */
+#ifdef AM_INPUT_SDL3
+extern DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
+#define PAD_GET sdl3pad_get_state
+#else
+#define PAD_GET XInputGetState
+#endif
+/* d3d11_backend.c */
+extern void am_d3d11_pump(void);
+extern void am_d3d11_set_present_filter(int index);
+extern void am_log_drain(void);              /* main.c */
+
+#define WM_AM_FULLSCREEN (WM_APP + 41)       /* posted to the game's window: AM_FULLSCREEN changed */
+
+enum { MODE_NONE, MODE_QUIT, MODE_SET };
+
+static CRITICAL_SECTION s_lock;
+static HWND s_game, s_hwnd;
+static volatile LONG s_mode, s_dirty, s_paused;
+static int s_quit_yes;
+static RECT s_quit_r[2];
+static int s_inited;
+
+/* ---- keyboard play --------------------------------------------------------- */
+
+static AmKeyMap s_keys;                       /* under s_lock */
+static unsigned char s_phys[256];             /* keys held, by the game's window */
+static unsigned char s_sent[64];              /* what each action last sent */
+static volatile LONG s_kb_on = 1;
+
+static void keys_recompute(void)
+{
+    int a;
+    for (a = 0; a < am_action_count; a++) {
+        int k, on = 0;
+        if (s_kb_on && s_mode == MODE_NONE)
+            for (k = 0; k < AM_KEY_SLOTS; k++)
+                if (s_keys.vk[a][k] && s_phys[s_keys.vk[a][k]]) on = 1;
+        if (on != s_sent[a]) {
+            s_sent[a] = (unsigned char)on;
+            /* two actions never share a toolkit key, so this is the key's state */
+            xbox_InputKeySet(am_actions[a].target_vk, on);
+        }
+    }
+}
+
+static void keys_release_all(void)
+{
+    memset(s_phys, 0, sizeof s_phys);
+    keys_recompute();
+}
+
+static int side_vk(WPARAM vk, LPARAM l)
+{
+    int ext = (int)((l >> 24) & 1);
+    if (vk == VK_SHIFT)
+        return MapVirtualKeyA((UINT)((l >> 16) & 0xFF), MAPVK_VSC_TO_VK_EX) == VK_RSHIFT ? VK_RSHIFT : VK_LSHIFT;
+    if (vk == VK_CONTROL) return ext ? VK_RCONTROL : VK_LCONTROL;
+    if (vk == VK_MENU) return ext ? VK_RMENU : VK_LMENU;
+    return (int)vk;
+}
+
+/* ---- the menu's host side ------------------------------------------------------ */
+
+static void pause_set(int on)
+{
+    if (on == (int)s_paused) return;
+    if (on) {                                 /* AM_MENU_PAUSE=0 ([settings] or the environment): no pause */
+        const char *e = getenv("AM_MENU_PAUSE");
+        if (e && e[0] == '0') return;
+        /* Never while playing with others: a paused console stops answering
+         * and drops out. Xbox Live: traffic with its gateway in the last 10 s
+         * (signed in, in a lobby or a race). System link: a frame from
+         * another console in the last 5 s. */
+        if (nat_live_recent(10000) || nvlink_peer_recent(5000)) {
+            fprintf(stderr, "[MENU] %s: the game keeps running under the menu\n",
+                    nat_live_recent(10000) ? "on Xbox Live" : "in a system link game");
+            return;
+        }
+    }
+    InterlockedExchange(&s_paused, on);
+    xbox_VblankHold(on);
+    g_audio_muted = on;
+    fprintf(stderr, "[MENU] game %s\n", on ? "paused" : "resumed");
+}
+
+static void host_apply(int opt, int index)
+{
+    switch (opt) {
+    case OPT_AA: am_smaa_request_mode(index == 0 ? 0 : index == 1 ? 2 : 1); break;
+    case OPT_FILTER: am_d3d11_set_present_filter(index); break;
+    case OPT_TEXPACK: am_texpack_set_active(index == 0); break;
+    case OPT_FS: if (s_game) PostMessageA(s_game, WM_AM_FULLSCREEN, (WPARAM)index, 0); break;
+    case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
+    }
+}
+
+static void host_keys(const AmKeyMap *m) { s_keys = *m; }
+
+static void close_menu(void)
+{
+    if (s_mode == MODE_NONE) return;
+    InterlockedExchange(&s_mode, MODE_NONE);   /* the overlay's timer hides the window */
+    pause_set(0);
+    fprintf(stderr, "[MENU] closed\n");
+}
+
+static void quit_now(void)
+{
+    fprintf(stderr, "[EXIT] quit from the menu\n");
+    am_log_drain();
+    TerminateProcess(GetCurrentProcess(), 0);
+}
+
+static void open_mode(int mode)
+{
+    if (mode == MODE_SET && s_mode != MODE_SET) am_menu_reload();
+    if (mode == MODE_QUIT) s_quit_yes = 0;
+    InterlockedExchange(&s_mode, mode);
+    keys_release_all();                       /* nothing stays held under the menu */
+    pause_set(1);
+    InterlockedExchange(&s_dirty, 1);
+    fprintf(stderr, "[MENU] %s\n", mode == MODE_SET ? "settings" : "quit prompt");
+}
+
+static void host_quit(void) { open_mode(MODE_QUIT); }
+
+/* While paused no frame comes to pump the window; the GPU model's thread
+ * does it here (the toolkit calls this on each pass). */
+static void idle_pump(void)
+{
+    if (s_paused) am_d3d11_pump();
+}
+
+/* ---- drawing ---------------------------------------------------------------------- */
+
+static void draw_quit(HDC dc, int w, int h, RECT *box)
+{
+    AmFonts f;
+    RECT scr, msg, b;
+    float sc = (float)w / 960.0f;
+    int bw, bh, i;
+    static const char *const BTN[2] = { "no", "yes" };
+    if ((float)h / 640.0f < sc) sc = (float)h / 640.0f;
+    am_fonts_make(&f, sc);
+    bw = am_px(&f, 520); bh = am_px(&f, 260);
+    SetRect(box, (w - bw) / 2, (h - bh) / 2, (w + bw) / 2, (h + bh) / 2);
+    am_ui_backdrop(dc, &f, box, &scr);
+    am_ui_tag(dc, &f, scr.left + am_px(&f, 20), scr.top - am_px(&f, 26), "quit", 1, 1, 0, NULL);
+    SetRect(&msg, scr.left, scr.top + am_px(&f, 30), scr.right, scr.top + am_px(&f, 80));
+    am_ui_text(dc, f.tag, AM_C_NAVY, &msg, "Quit Auto Modellista?", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    for (i = 0; i < 2; i++) {
+        int cx = (scr.left + scr.right) / 2 + (i ? am_px(&f, 14) : -am_px(&f, 14) - am_px(&f, 140));
+        SetRect(&b, cx, scr.bottom - am_px(&f, 78), cx + am_px(&f, 140), scr.bottom - am_px(&f, 44));
+        s_quit_r[i] = b;
+        am_ui_button(dc, &f, &b, BTN[i], i == s_quit_yes, 0, 0, 0);
+    }
+    am_fonts_free(&f);
+}
+
+static void paint(void)
+{
+    RECT cr, wr;
+    HDC hdc, mem;
+    HBITMAP bm, old;
+    BLENDFUNCTION blend;
+    SIZE size;
+    POINT src = { 0, 0 }, dst;
+    BITMAPINFO bi;
+    unsigned int *px = NULL;
+    int w, h, mode = (int)s_mode;
+
+    if (!s_hwnd || mode == MODE_NONE) return;
+    GetClientRect(s_hwnd, &cr);
+    w = cr.right; h = cr.bottom;
+    if (w <= 0 || h <= 0) return;
+    hdc = GetDC(s_hwnd);
+    mem = CreateCompatibleDC(hdc);
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+    bm = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+    if (!bm || !px) {
+        if (bm) DeleteObject(bm);
+        DeleteDC(mem); ReleaseDC(s_hwnd, hdc);
+        return;
+    }
+    old = SelectObject(mem, bm);
+    memset(px, 0, (size_t)w * h * 4);
+    EnterCriticalSection(&s_lock);
+    if (mode == MODE_SET) {
+        int i;
+        am_menu_draw(mem, w, h);
+        GdiFlush();
+        for (i = 0; i < w * h; i++) px[i] |= 0xFF000000u;        /* opaque */
+    } else {
+        RECT box;
+        int x, y;
+        draw_quit(mem, w, h, &box);
+        GdiFlush();
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                unsigned int *p = &px[(size_t)y * w + x];
+                if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) *p |= 0xFF000000u;
+                else *p = 0xA0000000u;                           /* the game, dimmed */
+            }
+    }
+    LeaveCriticalSection(&s_lock);
+    size.cx = w; size.cy = h;
+    GetWindowRect(s_hwnd, &wr);
+    dst.x = wr.left; dst.y = wr.top;
+    memset(&blend, 0, sizeof blend);
+    blend.BlendOp = AC_SRC_OVER;
+    blend.SourceConstantAlpha = 255;
+    blend.AlphaFormat = AC_SRC_ALPHA;
+    UpdateLayeredWindow(s_hwnd, hdc, &dst, &size, mem, &src, 0, &blend, ULW_ALPHA);
+    SelectObject(mem, old);
+    DeleteObject(bm);
+    DeleteDC(mem);
+    ReleaseDC(s_hwnd, hdc);
+}
+
+static void layout(void)
+{
+    RECT r;
+    if (!s_hwnd || !s_game || !GetClientRect(s_game, &r)) return;
+    MapWindowPoints(s_game, NULL, (POINT *)&r, 2);
+    SetWindowPos(s_hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_NOACTIVATE | (s_mode != MODE_NONE ? SWP_SHOWWINDOW : 0));
+}
+
+/* ---- input from the game's window ------------------------------------------------- */
+
+static void quit_key(int vk)
+{
+    if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_TAB) s_quit_yes = !s_quit_yes;
+    else if (vk == 'Y') quit_now();
+    else if (vk == 'N') close_menu();
+    else if (vk == VK_RETURN || vk == VK_SPACE) { if (s_quit_yes) quit_now(); close_menu(); }
+}
+
+int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
+{
+    int down = (m == WM_KEYDOWN || m == WM_SYSKEYDOWN);
+    int up = (m == WM_KEYUP || m == WM_SYSKEYUP);
+    int mode, handled = 0;
+    (void)h;
+    if (!s_inited) return 0;
+    *result = 0;
+    if (m == WM_KILLFOCUS || m == WM_ACTIVATEAPP) {
+        if (m == WM_KILLFOCUS || !w) keys_release_all();
+        return 0;
+    }
+    EnterCriticalSection(&s_lock);
+    mode = (int)s_mode;
+    if (down && !(l & (1L << 30))) {
+        int vk = side_vk(w, l);
+        if (mode == MODE_SET && am_menu_listening()) {
+            am_menu_key(vk);
+            handled = 1;
+        } else if (w == VK_ESCAPE) {
+            if (mode == MODE_NONE) open_mode(MODE_QUIT); else close_menu();
+            handled = 1;
+        } else if (w == VK_F1) {
+            if (mode == MODE_SET) close_menu(); else open_mode(MODE_SET);
+            handled = 1;
+        } else if (mode == MODE_QUIT) {
+            quit_key(vk);
+            handled = 1;
+        } else if (mode == MODE_SET) {
+            if (!(m == WM_SYSKEYDOWN && w == VK_F4)) { am_menu_key(vk); handled = 1; }
+        }
+        InterlockedExchange(&s_dirty, 1);
+    }
+    if ((down || up) && !handled) {
+        int vk = side_vk(w, l);
+        if (mode == MODE_NONE && vk > 0 && vk < 256) {
+            s_phys[vk] = (unsigned char)down;
+            keys_recompute();
+        } else if (mode != MODE_NONE && !(m == WM_SYSKEYDOWN && w == VK_F4))
+            handled = 1;                      /* the menu has the keys */
+    }
+    if (mode != MODE_NONE && (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MOUSEWHEEL
+                              || m == WM_LBUTTONUP || m == WM_RBUTTONUP || m == WM_LBUTTONDBLCLK)) {
+        POINT p;
+        p.x = (short)LOWORD(l); p.y = (short)HIWORD(l);
+        if (m == WM_MOUSEWHEEL) ScreenToClient(s_game, &p);
+        if (mode == MODE_QUIT) {
+            int i;
+            for (i = 0; i < 2; i++)
+                if (PtInRect(&s_quit_r[i], p)) {
+                    s_quit_yes = i;
+                    if (m == WM_LBUTTONDOWN) { if (i) quit_now(); close_menu(); }
+                    InterlockedExchange(&s_dirty, 1);
+                }
+        } else if (am_menu_mouse(m == WM_LBUTTONDBLCLK ? WM_LBUTTONDOWN : m, p.x, p.y,
+                                 m == WM_MOUSEWHEEL ? (GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1) : 0))
+            InterlockedExchange(&s_dirty, 1);
+        handled = 1;
+    }
+    if (mode != MODE_NONE && m == WM_SETCURSOR && LOWORD(l) == HTCLIENT) {
+        SetCursor(LoadCursorA(NULL, IDC_ARROW));
+        *result = TRUE;
+        handled = 1;
+    }
+    LeaveCriticalSection(&s_lock);
+    /* No calls into the overlay's window from here: it belongs to the
+     * overlay thread, which may be waiting for s_lock in paint(). */
+    return handled;
+}
+
+/* ---- the overlay's own thread ------------------------------------------------------ */
+
+static void poll_pad(void)
+{
+    static WORD prev;
+    static int unblock = 1;
+    XINPUT_STATE st;
+    WORD b = 0, press;
+    memset(&st, 0, sizeof st);
+    if (PAD_GET(0, &st) == ERROR_SUCCESS) {
+        b = st.Gamepad.wButtons;
+        if (st.Gamepad.sThumbLY > 20000) b |= 0x0001;
+        if (st.Gamepad.sThumbLY < -20000) b |= 0x0002;
+        if (st.Gamepad.sThumbLX < -20000) b |= 0x0004;
+        if (st.Gamepad.sThumbLX > 20000) b |= 0x0008;
+    }
+    press = (WORD)(b & ~prev);
+    prev = b;
+    if (unblock) { if (!b) unblock = 0; return; }     /* buttons still held from before */
+    EnterCriticalSection(&s_lock);
+    if ((b & XINPUT_GAMEPAD_BACK) && (press & XINPUT_GAMEPAD_START) && !(s_mode == MODE_SET && am_menu_listening())) {
+        if (s_mode == MODE_SET) close_menu(); else open_mode(MODE_SET);
+        unblock = 1;
+    } else if (s_mode == MODE_QUIT) {
+        if (press & 0x000C) s_quit_yes = !s_quit_yes;
+        if (press & XINPUT_GAMEPAD_A) { if (s_quit_yes) quit_now(); close_menu(); unblock = 1; }
+        if (press & XINPUT_GAMEPAD_B) { close_menu(); unblock = 1; }
+    } else if (s_mode == MODE_SET) {
+        am_menu_pad(press, b);
+        if (s_mode == MODE_NONE) unblock = 1;          /* B closed it */
+    }
+    if (press) InterlockedExchange(&s_dirty, 1);
+    LeaveCriticalSection(&s_lock);
+}
+
+static LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_TIMER) {
+        static DWORD last_paint;
+        static int shown;
+        poll_pad();
+        if (s_mode != MODE_NONE) {
+            layout();
+            if (!shown) { ShowWindow(s_hwnd, SW_SHOWNOACTIVATE); shown = 1; InterlockedExchange(&s_dirty, 1); }
+            if (InterlockedExchange(&s_dirty, 0) || GetTickCount() - last_paint > 250) {
+                paint();
+                last_paint = GetTickCount();
+            }
+        } else if (shown) {
+            ShowWindow(s_hwnd, SW_HIDE);
+            shown = 0;
+        }
+        return 0;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+
+static DWORD WINAPI overlay_thread(LPVOID unused)
+{
+    WNDCLASSA wc;
+    MSG msg;
+    (void)unused;
+    memset(&wc, 0, sizeof wc);
+    wc.lpfnWndProc = overlay_proc;
+    wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "AMMenuOverlay";
+    RegisterClassA(&wc);
+    s_hwnd = CreateWindowExA(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
+                             "AMMenuOverlay", "Auto Modellista menu", WS_POPUP, 0, 0, 64, 64,
+                             s_game, NULL, wc.hInstance, NULL);
+    if (!s_hwnd) {
+        fprintf(stderr, "[MENU] cannot create the menu window (%lu)\n", (unsigned long)GetLastError());
+        return 0;
+    }
+    SetTimer(s_hwnd, 1, 16, NULL);
+    fprintf(stderr, "[MENU] ready: Esc quit, F1 (or BACK + START) settings\n");
+    while (GetMessageA(&msg, NULL, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageA(&msg);
+    }
+    return 0;
+}
+
+/* d3d11_backend.c, once its window exists (on the GPU model's thread). */
+void am_overlay_start(HWND game)
+{
+    AmMenuHost host;
+    if (s_inited) return;
+    InitializeCriticalSection(&s_lock);
+    s_game = game;
+    memset(&host, 0, sizeof host);
+    host.in_game = 1;
+    host.apply = host_apply;
+    host.keys_changed = host_keys;
+    host.close = close_menu;
+    host.quit = host_quit;
+    am_menu_init(&host);
+    am_keys_load(&s_keys);
+    s_kb_on = am_opt_get(OPT_KEYBOARD, 1) == 0;
+    xbox_executor_idle_hook = idle_pump;
+    s_inited = 1;
+    CloseHandle(CreateThread(NULL, 0, overlay_thread, NULL, 0, NULL));
+}

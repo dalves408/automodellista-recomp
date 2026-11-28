@@ -1,0 +1,1353 @@
+diff --git a/src/apu/apu_mmio_hook.c b/src/apu/apu_mmio_hook.c
+index aecce6a..3808302 100644
+--- a/src/apu/apu_mmio_hook.c
++++ b/src/apu/apu_mmio_hook.c
+@@ -103,7 +103,10 @@ bool apu_hook_handle_mmio(PCONTEXT ctx, uintptr_t fault_addr,
+      * a title that waits on one waits forever, and the only way to work out
+      * what it is waiting for is to see the register traffic that precedes the
+      * wait. */
+-    if (apu_env_on("RECOMP_APU_TRACE")) {
++    static int trace = -1;   /* read once: this runs on every trapped access */
++    if (trace < 0)
++        trace = apu_env_on("RECOMP_APU_TRACE");
++    if (trace) {
+         static unsigned n;
+         if (n++ < 400) {
+             /* The value as well as the offset: finding which register carries
+diff --git a/src/apu/apu_state.h b/src/apu/apu_state.h
+index 545fb9b..ee9aa87 100644
+--- a/src/apu/apu_state.h
++++ b/src/apu/apu_state.h
+@@ -204,7 +204,10 @@ static inline float run_svf(sv_filter *sv, float in) {
+ typedef struct {
+     int buf_pos;
+     struct {
+-        float buf[HRTF_BUFLEN];
++        /* The delay line twice over: sample i is at [i] and [i + HRTF_BUFLEN],
++         * so a tap reads buf[pos + HRTF_BUFLEN - delay - k] with no wrap
++         * (hrtf_filter_process). */
++        float buf[2 * HRTF_BUFLEN];
+         float hrir_coeff_cur[HRTF_NUM_TAPS];
+         float hrir_coeff_tar[HRTF_NUM_TAPS];
+     } ch[2];
+@@ -256,6 +259,12 @@ static inline void hrtf_filter_step_parameters(HrtfFilter *f) {
+     f->itd_cur = hrtf_filter_smooth_param(f->itd_cur, f->itd_tar);
+ }
+ 
++/* Results are identical to xemu's form, which wrapped every tap's index with
++ * a modulo: that division was most of the audio thread's time (56% of it in
++ * an Auto Modellista race). With the line stored twice the indices are
++ * plain: the delay is at most HRTF_MAX_DELAY_SAMPLES and the tap at most
++ * HRTF_NUM_TAPS - 1, so pos + HRTF_BUFLEN - delay - k is at least pos + 1,
++ * and the interpolation's neighbour one below it, at least pos. */
+ static inline void hrtf_filter_process(HrtfFilter *f,
+                                        float in[][2],
+                                        float out[][2]) {
+@@ -263,25 +272,24 @@ static inline void hrtf_filter_process(HrtfFilter *f,
+         hrtf_filter_step_parameters(f);
+         for (int ch = 0; ch < 2; ch++) {
+             float *buf = f->ch[ch].buf;
+-            float *coeff = f->ch[ch].hrir_coeff_cur;
+-            buf[f->buf_pos] = in[n][ch];
++            const float *coeff = f->ch[ch].hrir_coeff_cur;
++            buf[f->buf_pos] = buf[f->buf_pos + HRTF_BUFLEN] = in[n][ch];
+             float d = f->itd_cur * (ch == 0 ? +1.0f : -1.0f);
+             if (d < 0.0f) d = 0.0f;
+             int di = (int)d;
+             float dfrac = d - di;
+             float acc = 0.0f;
+-            for (int k = 0; k < HRTF_NUM_TAPS; k++) {
+-                int idx1 = (f->buf_pos - di - k + HRTF_BUFLEN) % HRTF_BUFLEN;
+-                float s = buf[idx1];
+-                if (dfrac > 0.0f) {
+-                    int idx2 = (idx1 - 1 + HRTF_BUFLEN) % HRTF_BUFLEN;
+-                    s = s * (1 - dfrac) + buf[idx2] * dfrac;
+-                }
+-                acc += coeff[k] * s;
++            const float *s1 = buf + f->buf_pos + HRTF_BUFLEN - di;
++            if (dfrac > 0.0f) {
++                for (int k = 0; k < HRTF_NUM_TAPS; k++)
++                    acc += coeff[k] * (s1[-k] * (1 - dfrac) + s1[-k - 1] * dfrac);
++            } else {
++                for (int k = 0; k < HRTF_NUM_TAPS; k++)
++                    acc += coeff[k] * s1[-k];
+             }
+             out[n][ch] = acc;
+         }
+-        f->buf_pos = (f->buf_pos + 1) % HRTF_BUFLEN;
++        f->buf_pos = f->buf_pos + 1 == HRTF_BUFLEN ? 0 : f->buf_pos + 1;
+     }
+ }
+ 
+diff --git a/src/input/keyboard.c b/src/input/keyboard.c
+index 99ffa12..add86b7 100644
+--- a/src/input/keyboard.c
++++ b/src/input/keyboard.c
+@@ -185,8 +185,12 @@ void xbox_InputKeyboardState(XBOX_INPUT_STATE *out)
+ 
+ int xbox_InputKeyboardPoll(XBOX_INPUT_STATE *out)
+ {
+-    const char *v = getenv("RECOMP_KEYBOARD");
+-    if (!v || !*v || *v == '0')
++    static int on = -1;   /* read once: every pad poll asks */
++    if (on < 0) {
++        const char *v = getenv("RECOMP_KEYBOARD");
++        on = v && *v && *v != '0';
++    }
++    if (!on)
+         return 0;
+     xbox_InputKeyboardState(out);
+     return 1;
+diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
+index ccea282..0764384 100644
+--- a/src/kernel/kernel.h
++++ b/src/kernel/kernel.h
+@@ -928,6 +928,7 @@ enum {
+     XBOX_IRQ_APU,
+     XBOX_IRQ_OHCI,
+     XBOX_IRQ_NIC,       /* the Ethernet controller (nvnet.c) */
++    XBOX_IRQ_PGRAPH,    /* a software method trapped to D3D's handler (nv2a_pb_exec.c) */
+     XBOX_IRQ_LINES
+ };
+ /* What xbox_IrqPost tells the device model to do. */
+diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
+index 1914ae1..4ff6436 100644
+--- a/src/kernel/kernel_bridge.c
++++ b/src/kernel/kernel_bridge.c
+@@ -2124,6 +2124,84 @@ static void bridge_KeWaitForSingleObject(void)
+          * writing 0 there -- so bring the host event in line first. */
+         int type;
+         HANDLE ge = ke_guest_event_prepare(object, &type);
++        if (ge && !timeout_ptr) {
++            /* An infinite wait wakes every 250 ms and trusts the guest word. Code
++             * that sets SignalState without KeSetEvent (an interrupt routine
++             * writing it, say) never signals the host event, and the waiter
++             * slept for ever -- a match freezing, mostly when the host is slow.
++             * Each such catch is logged (the first 20), with the guest caller. */
++            DWORD r;
++            ULONGLONG t0 = GetTickCount64(), last_rescue = 0;
++            int stuck_logged = 0;
++            for (;;) {
++                r = WaitForSingleObjectEx(ge, 100, (BOOL)alertable);
++                if (r != WAIT_TIMEOUT)
++                    break;
++                {   /* XDK D3D's BlockOnTime sleeps on a title event that its
++                     * handler for software method 5 sets when the GPU reaches a
++                     * point in the pushbuffer. If the executor had already passed
++                     * that point when D3D chose it, nothing would ever raise the
++                     * method: with the GPU idle (everything submitted executed)
++                     * the point has been reached, so raise it now, as the GPU
++                     * would have -- D3D's own handler sets the event. At most
++                     * once a second per wait; RECOMP_PB_SW_RESCUE=0 turns it off. */
++                    extern volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset);
++                    extern int nv2a_pb_exec_flip_poll(void);
++                    extern int xbox_Nv2aRaiseSoftwareMethod(uint32_t param);
++                    static int rescue_on = -1;
++                    volatile uint32_t *put = xbox_Nv2aRegPtr(0x800040u), *get = xbox_Nv2aRegPtr(0x800044u);
++                    ULONGLONG now = GetTickCount64();
++                    if (rescue_on < 0) {
++                        const char *e = getenv("RECOMP_PB_SW_RESCUE");
++                        rescue_on = !(e && *e == '0');
++                    }
++                    extern volatile LONG g_xbox_vblank_hold;
++                    if (rescue_on && !g_xbox_vblank_hold && put && get && *put == *get
++                            && now - t0 >= 100 && now - last_rescue >= 1000
++                            && BRIDGE_MEM32(object + 4) == 0 && !nv2a_pb_exec_flip_poll()) {
++                        static volatile LONG rescues;
++                        last_rescue = now;
++                        if (InterlockedIncrement(&rescues) <= 20)
++                            fprintf(stderr, "  [KEWAIT] guest event %08X: GPU idle (PUT=GET %08X) after %llu ms;"
++                                    " raising software method 5 (caller %08X)\n",
++                                    object, *get, now - t0, BRIDGE_MEM32(g_esp - 4));
++                        xbox_Nv2aRaiseSoftwareMethod(5u);
++                        continue;
++                    }
++                }
++                if (BRIDGE_MEM32(object + 4) != 0) {
++                    static volatile LONG caught;
++                    if (InterlockedIncrement(&caught) <= 20)
++                        fprintf(stderr, "  [KEWAIT] guest event %08X set without KeSetEvent; waiter woken after %llu ms"
++                                " (caller %08X)\n", object, GetTickCount64() - t0, BRIDGE_MEM32(g_esp - 4));
++                    r = WAIT_OBJECT_0;
++                    break;
++                }
++                if (!stuck_logged && GetTickCount64() - t0 > 5000) {
++                    extern volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset);
++                    extern int nv2a_pb_exec_flip_poll(void);
++                    volatile uint32_t *put = xbox_Nv2aRegPtr(0x800040u), *get = xbox_Nv2aRegPtr(0x800044u);
++                    stuck_logged = 1;
++                    fprintf(stderr, "  [KEWAIT] guest event %08X (type %d) still not set after 5 s (caller %08X);"
++                            " DMA PUT %08X GET %08X, flip held %d\n", object, type, BRIDGE_MEM32(g_esp - 4),
++                            put ? *put : 0, get ? *get : 0, nv2a_pb_exec_flip_poll());
++                    if (get) {   /* where D3D patched WAIT_FOR_IDLE + NO_OPERATION(5), if it did */
++                        uint32_t g = 0x80000000u | (*get & 0x0FFFFFFFu), a, lo = g - 0x100000u, hi = g + 0x100000u;
++                        int shown = 0;
++                        for (a = lo; a < hi && shown < 4; a += 4)
++                            if (BRIDGE_MEM32(a + 8) == 0x00040100u && BRIDGE_MEM32(a + 12) == 5u) {
++                                fprintf(stderr, "  [KEWAIT]   NO_OPERATION(5) patched at %08X (GET %+d bytes)\n",
++                                        a + 12, (int)(a + 12 - g));
++                                shown++;
++                            }
++                    }
++                }
++            }
++            g_eax = r == WAIT_OBJECT_0 ? 0u : (r == WAIT_IO_COMPLETION ? 0xC0u : 0xC0000001u);
++            if (g_eax == 0 && type == 1)               /* synchronization: consumed */
++                BRIDGE_MEM32(object + 4) = 0;
++            return;
++        }
+         if (ge) {
+             g_eax = (uint32_t)xbox_KeWaitForSingleObject(
+                 ge, wait_reason, wait_mode,
+@@ -2892,11 +2970,18 @@ static int kernel_call_isr(uint32_t vector)
+ static long long kernel_clock_ms(void)
+ {
+     static LARGE_INTEGER freq;
++    static long long ticks_per_ms;   /* when the counter runs at whole kHz (10 MHz on Windows) */
+     LARGE_INTEGER now;
+ 
+-    if (!freq.QuadPart && !QueryPerformanceFrequency(&freq))
+-        return (long long)GetTickCount64();
++    if (!freq.QuadPart) {
++        if (!QueryPerformanceFrequency(&freq))
++            return (long long)GetTickCount64();
++        if (freq.QuadPart % 1000 == 0)
++            ticks_per_ms = freq.QuadPart / 1000;
++    }
+     QueryPerformanceCounter(&now);
++    if (ticks_per_ms)
++        return now.QuadPart / ticks_per_ms;
+     return (long long)(now.QuadPart / freq.QuadPart) * 1000
+            + (long long)(now.QuadPart % freq.QuadPart) * 1000 / freq.QuadPart;
+ }
+@@ -3199,6 +3284,54 @@ static void kernel_vblank_deliver(void)
+     }
+ }
+ 
++/* A PGRAPH interrupt for a trapped software method (nv2a_pb_exec.c
++ * sw_method_interrupt), raised on the timer thread as soon as the executor
++ * asks rather than with the next vblank: D3D's handler for software method 9
++ * keeps its GPU-progress time, and method 5 ends a BlockOnTime. The PGRAPH and
++ * PMC_INTR_0 bits are the executor's; this only runs the ISR (which queues the
++ * DPC that services them) under the gate, as the vblank does. With the line
++ * masked (the ISR's DPC is pending), that DPC services PGRAPH when it runs. */
++static volatile LONG g_pgraph_pending;
++
++static void kernel_pgraph_deliver(void)
++{
++    (void)kernel_call_isr(NV2A_VECTOR);
++}
++
++void xbox_Nv2aPgraphInterrupt(void)
++{
++    InterlockedExchange(&g_pgraph_pending, 1);
++    xbox_HostTimerWake();
++}
++
++static void kernel_pgraph_raise(void)
++{
++    if (!InterlockedExchange(&g_pgraph_pending, 0))
++        return;
++    if (!xbox_GetConnectedInterrupt(NV2A_VECTOR))
++        return;
++    xbox_IrqSetHandler(XBOX_IRQ_PGRAPH, kernel_pgraph_deliver);
++    if (!InterlockedCompareExchange((volatile LONG *)&BRIDGE_MEM32(XBOX_NV2A_REG_BASE + NV2A_PMC_INTR_EN_0), 0, 0))
++        return;
++    switch (xbox_IrqSafePointsOn() ? xbox_IrqPost(XBOX_IRQ_PGRAPH) : XBOX_IRQ_UNGATED) {
++    case XBOX_IRQ_GATED:
++        kernel_pgraph_deliver();
++        xbox_DispatchGateLeave();
++        break;
++    case XBOX_IRQ_UNGATED: {
++        int gated = xbox_DispatchGateTryEnter();
++        if (!gated)
++            xbox_IrqNoteUngated(XBOX_IRQ_PGRAPH);
++        kernel_pgraph_deliver();
++        if (gated)
++            xbox_DispatchGateLeave();
++        break;
++    }
++    default:
++        break;                          /* the holder runs it */
++    }
++}
++
+ /* The holder's run of a posted vblank: kernel_hal.c has put it on a worker
+  * stack at the device IRQL. */
+ static void kernel_vblank_on_holder(void)
+@@ -3302,26 +3435,74 @@ static void kernel_vblank_raise(void)
+  * edge, 0 when vblanks are off. */
+ #define VBLANK_RESTART_NS 100000000ull
+ 
+-static uint64_t vblank_due(uint64_t t0_ns, uint64_t n)
++/* RECOMP_VBLANK_HZ (default 60, 30-1000) changes the rate, for measuring
++ * how fast a title could run with the display's pace out of the way, from
++ * RECOMP_VBLANK_HZ_AFTER seconds after boot (default 0). It is a test
++ * setting: a title that steps its simulation once per vblank runs faster
++ * than real time with it, and anything else paced by vblanks (streaming,
++ * timers) changes with it. Auto Modellista's CRI logo movie never ends at a
++ * raised rate, hence the delay. */
++static unsigned vblank_hz(uint64_t now_ns)
++{
++    static volatile LONG hz, after_s = -1;
++
++    if (after_s < 0) {
++        const char *e = getenv("RECOMP_VBLANK_HZ");
++        const char *a = getenv("RECOMP_VBLANK_HZ_AFTER");
++        long n = e ? strtol(e, NULL, 10) : 60;
++        long d = a ? strtol(a, NULL, 10) : 0;
++        InterlockedExchange(&hz, (n >= 30 && n <= 1000) ? (LONG)n : 60);
++        InterlockedExchange(&after_s, d > 0 ? (LONG)d : 0);
++    }
++    if (hz == 60 || !after_s)
++        return (unsigned)hz;
++    {
++        static uint64_t boot_ns;
++        if (!boot_ns)
++            boot_ns = now_ns;
++        return now_ns - boot_ns >= (uint64_t)after_s * 1000000000ull
++               ? (unsigned)hz : 60u;
++    }
++}
++
++static uint64_t vblank_due(uint64_t t0_ns, uint64_t n, unsigned hz)
++{
++    return t0_ns + n * 1000000000ull / hz;
++}
++
++/* xbox_VblankHold(1): no vblanks until xbox_VblankHold(0). A title that
++ * steps once per vblank stands still: a host menu over the game pauses it
++ * this way (Auto Modellista's F1 and Esc menus). The schedule restarts on
++ * release, so no burst of missed vblanks follows. */
++volatile LONG g_xbox_vblank_hold;
++
++void xbox_VblankHold(int on)
+ {
+-    return t0_ns + n * 1000000000ull / 60u;
++    InterlockedExchange(&g_xbox_vblank_hold, on ? 1 : 0);
++    xbox_HostTimerWake();
+ }
+ 
+ static int kernel_vblank_tick_ns(uint64_t now_ns, uint64_t *next_due_ns)
+ {
+     static uint64_t t0_ns, count;
+-    static int started;
++    static unsigned last_hz;
+     uint64_t due;
++    unsigned hz;
+ 
+     *next_due_ns = 0;
+     if (kernel_vblank_mode() != XBOX_VBLANK_PACED)
+         return 0;
+-    if (!started) {
+-        started = 1;
++    if (g_xbox_vblank_hold) {
++        last_hz = 0;                    /* restart the schedule on release */
++        return 0;
++    }
++    hz = vblank_hz(now_ns);
++    if (hz != last_hz) {                /* first call, or the rate changed */
++        last_hz = hz;
+         t0_ns = now_ns;
+         count = 0;
+     }
+-    due = vblank_due(t0_ns, count);
++    due = vblank_due(t0_ns, count, hz);
+     if (now_ns < due) {
+         *next_due_ns = due;
+         return 0;
+@@ -3331,7 +3512,7 @@ static int kernel_vblank_tick_ns(uint64_t now_ns, uint64_t *next_due_ns)
+         count = 0;
+     }
+     count++;
+-    *next_due_ns = vblank_due(t0_ns, count);
++    *next_due_ns = vblank_due(t0_ns, count, hz);
+     kernel_vblank_count(kernel_clock_ms());
+     kernel_vblank_raise();
+     return 1;
+@@ -3791,6 +3972,7 @@ static void kernel_timer_loop_ns(void)
+          * drains at a raise runs now rather than at the next edge. */
+         xbox_HostTimerSleepNs(wait);
+         kernel_vblank_tick_ns(xbox_HostNowNs(), &vbl_next);
++        kernel_pgraph_raise();
+         busy = kernel_drain_dpcs(&ran);   /* deferred work, before due timers */
+         now_ms = kernel_timer_clock_ms();
+         kernel_fire_timers(now_ms, &timer_due);
+@@ -3818,11 +4000,15 @@ static void kernel_timer_loop_ns(void)
+     }
+ }
+ 
++/* The timer thread's id, for a host profiler to find the frame clock. */
++volatile DWORD g_kernel_timer_tid;
++
+ static DWORD WINAPI kernel_timer_thread(LPVOID unused)
+ {
+     int slot = xbox_worker_stack_alloc();
+ 
+     (void)unused;
++    g_kernel_timer_tid = GetCurrentThreadId();
+     if (slot < 0) {
+         fprintf(stderr, "  [KERNEL] timer thread has no worker stack; "
+                         "timer DPCs will not run\n");
+diff --git a/src/kernel/kernel_hal.c b/src/kernel/kernel_hal.c
+index 9a823c9..5b838e1 100644
+--- a/src/kernel/kernel_hal.c
++++ b/src/kernel/kernel_hal.c
+@@ -350,7 +350,7 @@ static int s_dpc_on;            /* RECOMP_DPC_ON_RAISE, under the gate */
+ static XBOX_THREAD_LOCAL int t_guest_thread;
+ static XBOX_THREAD_LOCAL int t_in_dpc;
+ static uint64_t s_irq_wait_ns;
+-static const char *const s_irq_names[XBOX_IRQ_LINES] = { "vblank", "apu", "ohci", "nic" };
++static const char *const s_irq_names[XBOX_IRQ_LINES] = { "vblank", "apu", "ohci", "nic", "pgraph" };
+ 
+ static struct {
+     volatile LONG posted[XBOX_IRQ_LINES], on_holder[XBOX_IRQ_LINES],
+@@ -1186,6 +1186,19 @@ NTSTATUS __stdcall xbox_KeRestoreFloatingPointState(PVOID FloatingPointState)
+  * recompilation, we log the error and terminate the process.
+  * ============================================================================ */
+ 
++/* Run before the process ends itself (bug check, return to firmware, the
++ * watchdog): a host that copies stderr on a thread of its own (Auto
++ * Modellista's log writer) gets to finish, since ExitProcess and _exit stop
++ * every other thread first. */
++void (*volatile xbox_exit_hook)(void);
++
++void xbox_RunExitHook(void)
++{
++    fflush(stderr);
++    if (xbox_exit_hook)
++        xbox_exit_hook();
++}
++
+ VOID __stdcall xbox_KeBugCheck(ULONG BugCheckCode)
+ {
+     xbox_log(XBOX_LOG_ERROR, XBOX_LOG_HAL,
+@@ -1199,6 +1212,7 @@ VOID __stdcall xbox_KeBugCheck(ULONG BugCheckCode)
+     /* ExitProcess skips atexit. Guest code calls this, never from inside
+      * the report's lock, so the summary's list write may take it. */
+     xbox_missing_summary("bugcheck");
++    xbox_RunExitHook();
+     ExitProcess(BugCheckCode);
+ }
+ 
+@@ -1221,6 +1235,7 @@ VOID __stdcall xbox_KeBugCheckEx(
+     /* ExitProcess skips atexit. Guest code calls this, never from inside
+      * the report's lock, so the summary's list write may take it. */
+     xbox_missing_summary("bugcheck");
++    xbox_RunExitHook();
+     ExitProcess(BugCheckCode);
+ }
+ 
+@@ -1269,6 +1284,7 @@ VOID __stdcall xbox_HalReturnToFirmware(ULONG Routine)
+     /* stderr too: the kernel log file is rewritten on every run, so a title
+      * that ends itself otherwise leaves no trace in the run's own log. */
+     fprintf(stderr, "[EXIT] HalReturnToFirmware routine=%u\n", (unsigned)Routine);
++    xbox_RunExitHook();
+     ExitProcess(0);
+ }
+ 
+@@ -1276,6 +1292,7 @@ VOID __stdcall xbox_HalInitiateShutdown(void)
+ {
+     xbox_log(XBOX_LOG_INFO, XBOX_LOG_HAL, "HalInitiateShutdown (exiting)");
+     fprintf(stderr, "[EXIT] HalInitiateShutdown\n");
++    xbox_RunExitHook();
+     ExitProcess(0);
+ }
+ 
+diff --git a/src/kernel/nv2a_backend.h b/src/kernel/nv2a_backend.h
+index c8ed8dd..d4de81b 100644
+--- a/src/kernel/nv2a_backend.h
++++ b/src/kernel/nv2a_backend.h
+@@ -124,6 +124,44 @@ typedef struct {
+     void (*flip)(void);
+ } Nv2aBackend;
+ 
++/* Vertex-program batches, untransformed (optional; after CounterStrikeXB's
++ * patch 0016). The back end runs the program itself -- on the GPU -- instead
++ * of the executor running it on the CPU per vertex.
++ *
++ * inputs holds vertex_count vertices, each popcount(input_mask) float4 rows:
++ * the attributes the program reads, in v0..v15 order, fetched as the CPU path
++ * fetches them. indices is a triangle list into those vertices, strips already
++ * assembled as the CPU path assembles them. The program's oPos is screen space
++ * in logical pixels with w the clip-space w, as nv2a_vsh_run produces it: a +0
++ * w reads as 1, then x, y scale by aa. The CPU path clips at w = 1e-3 and, when
++ * near_z is set, at z = z_near * w (z_near: c[59].z); a back end has to clip
++ * the same way. Texture coordinate 0 is t0.xy * tex_scale, in the units the
++ * CPU path's Nv2aVertex u, v carry. Fog: fog_factor() of oFog.x. */
++typedef struct {
++    const uint32_t (*program)[4];   /* start slot .. the FINAL instruction */
++    uint32_t     program_count;
++    const float (*constants)[4];    /* c[0..191] */
++    uint32_t     input_mask;
++    const float (*inputs)[4];
++    uint32_t     vertex_count;
++    const uint32_t *indices;
++    uint32_t     index_count;
++    uint32_t     fog_enable, fog_mode;
++    float        fog_param[2];
++    float        aa[2];
++    float        tex_scale[2];
++    uint32_t     near_z;
++    float        z_near;
++} Nv2aProgramDraw;
++
++/* Draw a program batch; b carries state and combiners as for draw()
++ * (vertices NULL, count 0). Return 1 if drawn, 0 to have the executor
++ * transform it on the CPU and call draw() as usual. Only offered for programs
++ * that do not write constants (CXT_WRITE). */
++typedef int (*Nv2aProgramDrawFn)(const Nv2aSurface *s, const Nv2aBatch *b,
++                                 const Nv2aProgramDraw *p);
++void nv2a_backend_register_program(Nv2aProgramDrawFn fn);
++
+ /* Register (or, with NULL, remove) the back end. Call before the title starts
+  * submitting work; the executor must also be enabled (RECOMP_PB_EXEC). */
+ void nv2a_backend_register(const Nv2aBackend *backend);
+diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
+index 91d33bd..7268f86 100644
+--- a/src/kernel/nv2a_pb_exec.c
++++ b/src/kernel/nv2a_pb_exec.c
+@@ -797,6 +797,13 @@ static int backend_draws(void)
+     return s_backend && s_backend->draw;
+ }
+ 
++static Nv2aProgramDrawFn s_program_draw;
++
++void nv2a_backend_register_program(Nv2aProgramDrawFn fn)
++{
++    s_program_draw = fn;
++}
++
+ static void current_surface(Nv2aSurface *out)
+ {
+     out->color_va        = dma_resolve(s_gpu.color_offset);
+@@ -2201,6 +2208,13 @@ static void backend_from_xf(const Nv2aVshOutput *v, Nv2aVertex *o)
+ 
+ /* `textured`: the batch carried texture coordinates, so the bound texture is
+  * part of it. */
++/* The state half of a batch (everything but its vertices), as draw() and the
++ * program hand-off see it. The combiner block is static: valid until the
++ * next call. */
++static void backend_batch_state(Nv2aSurface *surf, Nv2aRenderState *rs,
++                                Nv2aTexture *tex_out, Nv2aBatch *batch_out,
++                                int textured);
++
+ static void backend_flush(int textured)
+ {
+     Nv2aSurface surf;
+@@ -2210,12 +2224,28 @@ static void backend_flush(int textured)
+ 
+     if (!s_bcount)
+         return;
+-    current_surface(&surf);
+-    current_render_state(&rs);
++    backend_batch_state(&surf, &rs, &tex, &batch, textured);
+     batch.vertices = s_bverts;
+     batch.count = s_bcount;
++    s_backend->draw(&surf, &batch);
++    s_gpu.tris_drawn += s_bcount / 3;
++    s_bcount = 0;
++    note_drawn();
++}
++
++static void backend_batch_state(Nv2aSurface *surf, Nv2aRenderState *rs,
++                                Nv2aTexture *tex_out, Nv2aBatch *batch_out,
++                                int textured)
++{
++    Nv2aBatch batch;
++    Nv2aTexture tex;
++
++    current_surface(surf);
++    current_render_state(rs);
++    batch.vertices = NULL;
++    batch.count = 0;
+     batch.texture = NULL;
+-    batch.state = &rs;
++    batch.state = rs;
+     batch.combiner = NULL;
+     {
+         /* FOG_COLOR is R in bits 0-7, the reverse of a D3DCOLOR. */
+@@ -2253,12 +2283,10 @@ static void backend_flush(int textured)
+         tex.levels = s_gpu.texs[0].pitch ? 1 : s_gpu.texs[0].levels;
+         tex.filter = s_gpu.texs[0].filter;
+         tex.palette = s_gpu.texs[0].palette;
+-        batch.texture = &tex;
++        *tex_out = tex;
++        batch.texture = tex_out;
+     }
+-    s_backend->draw(&surf, &batch);
+-    s_gpu.tris_drawn += s_bcount / 3;
+-    s_bcount = 0;
+-    note_drawn();
++    *batch_out = batch;
+ }
+ 
+ /* One triangle by vertex index: gather position and, if the batch has one,
+@@ -3454,10 +3482,145 @@ static int xf_time_on(void)
+     return on;
+ }
+ 
++/* Hand a program batch to the back end untransformed (nv2a_backend_register_
++ * program; CounterStrikeXB patch 0016): each distinct vertex index's inputs
++ * fetched once, plus a triangle list over them assembled as the CPU path
++ * below assembles it. Returns 1 if the back end drew it. RECOMP_GPU_VSH=0
++ * keeps every batch on the CPU. */
++static int program_batch_to_backend(void)
++{
++    enum { HB = 131072 };
++    static float (*inputs)[4];
++    static uint32_t *tris, *cidx, *slot_of, *key, *tag, gen;
++    static int on = -1, near_z = -1;
++    const uint32_t n = s_gpu.idx_count;
++    const uint32_t (*words)[4];
++    uint32_t mask, count, nin, nverts = 0, ntri = 0, i, a;
++    uint8_t order[NV2A_VSH_INPUTS];
++    Nv2aProgramDraw pd;
++    Nv2aSurface surf;
++    Nv2aRenderState rs;
++    Nv2aTexture tex;
++    Nv2aBatch batch;
++
++    if (on < 0) {
++        const char *e = getenv("RECOMP_GPU_VSH");
++        on = !(e && e[0] == '0');
++        e = getenv("RECOMP_CLIP_NEAR_Z");
++        near_z = !(e && e[0] == '0');
++    }
++    if (!on || !s_program_draw || !backend_draws() || nv2a_vsh_cxt_write() || n < 3 || s_bcount)
++        return 0;
++    if (s_gpu.prim < NV_PRIM_TRIANGLES || s_gpu.prim > NV_PRIM_POLYGON)
++        return 0;
++    if (surface_bpp() != 4 && surface_bpp() != 2)
++        return 0;
++    if (!(count = nv2a_vsh_program(&words, &mask)))
++        return 0;
++    if (!inputs) {
++        inputs  = (float (*)[4])malloc((size_t)NV_MAX_INDICES * NV2A_VSH_INPUTS * sizeof *inputs);
++        tris    = (uint32_t *)malloc((size_t)NV_MAX_INDICES * 6 * sizeof *tris);
++        cidx    = (uint32_t *)malloc((size_t)NV_MAX_INDICES * sizeof *cidx);
++        slot_of = (uint32_t *)malloc(HB * sizeof *slot_of);
++        key     = (uint32_t *)malloc(HB * sizeof *key);
++        tag     = (uint32_t *)calloc(HB, sizeof *tag);
++        if (!inputs || !tris || !cidx || !slot_of || !key || !tag) {
++            free(inputs); inputs = NULL;
++            return 0;
++        }
++    }
++    for (a = 0, nin = 0; a < NV2A_VSH_INPUTS; a++)
++        if (mask >> a & 1)
++            order[nin++] = (uint8_t)a;
++    if (++gen == 0) { memset(tag, 0, HB * sizeof *tag); gen = 1; }
++
++    /* Distinct indices -> compact vertex slots (open addressing). */
++    for (i = 0; i < n; i++) {
++        uint32_t ix = s_gpu.idx[i], h = (ix * 2654435761u) >> 15, k;
++        while (tag[h] == gen && key[h] != ix)
++            h = (h + 1) & (HB - 1);
++        if (tag[h] != gen) {
++            float (*row)[4] = &inputs[(size_t)nverts * nin];
++            tag[h] = gen; key[h] = ix; slot_of[h] = nverts++;
++            for (k = 0; k < nin; k++) {
++                a = order[k];
++                if (!s_gpu.attr[a].size && a < NV_VERTEX_ATTRS)
++                    memcpy(row[k], s_gpu.imm_attr[a], sizeof row[k]);
++                else
++                    fetch_attr(&s_gpu.attr[a], ix, row[k]);
++            }
++        }
++        cidx[i] = slot_of[h];
++    }
++
++    /* Triangles, as raster_batch_program assembles them. */
++#define TRI(p, q, r) (tris[ntri++] = cidx[p], tris[ntri++] = cidx[q], tris[ntri++] = cidx[r])
++    switch (s_gpu.prim) {
++    case NV_PRIM_TRIANGLES:
++        for (i = 0; i + 2 < n; i += 3) TRI(i, i + 1, i + 2);
++        break;
++    case NV_PRIM_TRIANGLE_STRIP:
++        for (i = 0; i + 2 < n; i++) {
++            if ((i & 1) && strip_alt_winding()) TRI(i + 1, i, i + 2);
++            else TRI(i, i + 1, i + 2);
++        }
++        break;
++    case NV_PRIM_TRIANGLE_FAN:
++    case NV_PRIM_POLYGON:
++        for (i = 1; i + 1 < n; i++) TRI(0, i, i + 1);
++        break;
++    case NV_PRIM_QUADS:
++        for (i = 0; i + 3 < n; i += 4) { TRI(i, i + 1, i + 2); TRI(i, i + 2, i + 3); }
++        break;
++    case NV_PRIM_QUAD_STRIP:
++        for (i = 0; i + 3 < n; i += 2) { TRI(i, i + 1, i + 3); TRI(i, i + 3, i + 2); }
++        break;
++    }
++#undef TRI
++    if (!ntri)
++        return 0;
++
++    xf_set_viewport();
++    backend_batch_state(&surf, &rs, &tex, &batch, 1);
++    pd.program = words;
++    pd.program_count = count;
++    pd.constants = (const float (*)[4])nv2a_vsh_constant(0);
++    pd.input_mask = mask;
++    pd.inputs = (const float (*)[4])inputs;
++    pd.vertex_count = nverts;
++    pd.indices = tris;
++    pd.index_count = ntri;
++    pd.fog_enable = s_gpu.fog_enable;
++    pd.fog_mode = s_gpu.fog_mode;
++    pd.fog_param[0] = s_gpu.fog_param[0];
++    pd.fog_param[1] = s_gpu.fog_param[1];
++    pd.aa[0] = s_gpu.aa_sx;
++    pd.aa[1] = s_gpu.aa_sy;
++    pd.tex_scale[0] = pd.tex_scale[1] = 1.0f;
++    if (tex_size_from_format(s_gpu.texs[0].color)) {
++        pd.tex_scale[0] = (float)s_gpu.texs[0].width;
++        pd.tex_scale[1] = (float)s_gpu.texs[0].height;
++    }
++    pd.near_z = (uint32_t)near_z;
++    pd.z_near = s_xf_o[2];
++    if (!s_program_draw(&surf, &batch, &pd))
++        return 0;                           /* the CPU path transforms it */
++    if (s_gpu.texs[0].valid)
++        note_texture_use();
++    s_gpu.batches_program++;
++    s_gpu.verts_program += n;
++    s_gpu.tris_drawn += ntri / 3;
++    note_drawn();
++    return 1;
++}
++
+ static void raster_batch_program(void)
+ {
+     uint32_t i, n = s_gpu.idx_count;
+ 
++    if (batch_uses_program() && program_batch_to_backend())
++        return;                             /* the back end runs the program */
++
+     if (!s_xf && !(s_xf = (Nv2aVshOutput *)calloc(NV_MAX_INDICES, sizeof *s_xf)))
+         return;
+     /* Post-transform cache. Within one batch the attribute arrays, the
+@@ -3880,7 +4043,10 @@ static void draw_primitive(void)
+         }
+     }
+ 
+-    if (getenv("RECOMP_PB_EXEC_VERBOSE")) {
++    static int pb_verbose = -1;   /* read once: this runs per draw (~20,000 a second in a race) */
++    if (pb_verbose < 0)
++        pb_verbose = getenv("RECOMP_PB_EXEC_VERBOSE") != NULL;
++    if (pb_verbose) {
+         static int shown;
+         if (shown++ < 6) {
+             fprintf(stderr, "  [GPU] prim %u, %u indices, pos attr:"
+@@ -4366,6 +4532,97 @@ int nv2a_pb_exec_constant_word(uint32_t method, uint32_t param)
+     return 1;
+ }
+ 
++/* A D3D software method other than the swap: NO_OPERATION with a value, which
++ * the console's GPU traps to D3D's interrupt handler as a PGRAPH error
++ * interrupt with the method and value latched in TRAPPED_ADDR / TRAPPED_DATA,
++ * PGRAPH stalled until the handler has run (xemu does the same).
++ *
++ * XDK D3D uses one when it finds the GPU far behind: it clears an event,
++ * queues WAIT_FOR_IDLE and NO_OPERATION(5), kicks off, and waits on the event
++ * with no timeout -- the handler for software method 5 sets it. Treated as a
++ * no-op that wait never ended: Counter-Strike froze in a match whenever the
++ * host fell behind (a slow GPU, WARP, a throttled process).
++ *
++ * Raised for the vblank's ISR and DPC to find: D3D's DPC services PGRAPH
++ * whenever PGRAPH_INTR is non-zero, and its handler (CMiniport::
++ * ServiceGrInterrupt) writes PGRAPH_FIFO 0 on entry and 1 on exit. So
++ * PGRAPH_FIFO is preset to 2 and the walk waits here -- the stall -- until it
++ * reads 1, then drops the interrupt (the register is plain memory here, not
++ * write-1-to-clear). 250 ms without the handler: the interrupt is dropped
++ * anyway and the walk goes on, logged once. RECOMP_PB_SW_INTR=0: the old
++ * no-op. Returns 1 when it raised the interrupt. */
++int xbox_Nv2aRaiseSoftwareMethod(uint32_t param)
++{
++    static SRWLOCK lock = SRWLOCK_INIT;
++    extern volatile LONG g_nv2a_sw_intr_inflight;
++    static unsigned raised, timeouts;
++    volatile uint32_t *intr, *nsource, *taddr, *tdata, *fifo, *pmc;
++    LARGE_INTEGER f, t0, now;
++
++    intr = xbox_Nv2aRegPtr(0x400100);   nsource = xbox_Nv2aRegPtr(0x400108);
++    taddr = xbox_Nv2aRegPtr(0x400704);  tdata = xbox_Nv2aRegPtr(0x400708);
++    fifo = xbox_Nv2aRegPtr(0x400720);   pmc = xbox_Nv2aRegPtr(0x000100);
++    if (!intr || !nsource || !taddr || !tdata || !fifo || !pmc)
++        return 0;
++    AcquireSRWLockExclusive(&lock);      /* one trapped method at a time */
++    InterlockedIncrement(&g_nv2a_sw_intr_inflight);
++    *taddr = NV097_NO_OPERATION;        /* the method; subchannel and channel 0 */
++    *tdata = param;
++    *nsource = 1u;                      /* NSOURCE_NOTIFICATION */
++    *fifo = 2u;
++    InterlockedOr((volatile LONG *)intr, 0x00100000);   /* PGRAPH_INTR_ERROR */
++    InterlockedOr((volatile LONG *)pmc, 0x00001000);    /* PMC_INTR_0: PGRAPH */
++    raised++;
++    {   /* now, not at the next vblank (kernel_bridge.c) */
++        extern void xbox_Nv2aPgraphInterrupt(void);
++        xbox_Nv2aPgraphInterrupt();
++    }
++    QueryPerformanceFrequency(&f);
++    QueryPerformanceCounter(&t0);
++    for (;;) {
++        if (*fifo == 1u)
++            break;
++        QueryPerformanceCounter(&now);
++        if ((now.QuadPart - t0.QuadPart) * 1000 / f.QuadPart >= 250) {
++            if (timeouts++ < 5)
++                fprintf(stderr, "  [NV2A] software method %u (0x%08X): no handler after 250 ms, dropped\n",
++                        param & 0x1Fu, param);
++            break;
++        }
++        Sleep(1);
++    }
++    InterlockedAnd((volatile LONG *)intr, ~0x00100000);
++    *nsource = 0;
++    InterlockedAnd((volatile LONG *)pmc, ~0x00001000);
++    InterlockedDecrement(&g_nv2a_sw_intr_inflight);
++    ReleaseSRWLockExclusive(&lock);
++    if (raised <= 3 || (raised & (raised - 1)) == 0)
++        fprintf(stderr, "  [NV2A] software method %u (0x%08X) raised (%u so far, %u unanswered)\n",
++                param & 0x1Fu, param, raised, timeouts);
++    return 1;
++}
++
++/* The executor's part: the methods RECOMP_PB_SW_INTR selects, when the walk
++ * reaches them. */
++static int sw_method_interrupt(uint32_t param)
++{
++    static int on = -1;
++    static uint32_t ids;                /* bit n: software method n is delivered */
++    if (on < 0) {
++        /* RECOMP_PB_SW_INTR: 0 none; "all"; or a hex mask of method numbers.
++         * Default: 5 only -- the one D3D sleeps on (BlockOnTime). Delivering
++         * every method (8, 9 and 13 come several times a frame) took a match
++         * from 9.6 ms frames to 80 ms; as no-ops they cost nothing visible. */
++        const char *e = getenv("RECOMP_PB_SW_INTR");
++        on = !(e && *e == '0');
++        ids = (e && !strcmp(e, "all")) ? 0xFFFFFFFFu
++            : (e && *e && *e != '0') ? (uint32_t)strtoul(e, NULL, 16) : (1u << 5);
++    }
++    if (!on || !(ids & (1u << (param & 0x1Fu))))
++        return 0;
++    return xbox_Nv2aRaiseSoftwareMethod(param);
++}
++
+ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+ {
+     /* BACK_END_WRITE_SEMAPHORE_RELEASE. The title's pointer already names the
+@@ -4459,7 +4716,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+      * enter it. So for a mirrored fence the latch carries the mirror's fence
+      * bits and the marker's address, which is what a GPU that had consumed
+      * everything would report. */
+-    if (method == 0x0310 && subch == 5 && nv2a_pb_dma_walk()) {
++    if (method == 0x0310 && subch == 5) {   /* the segment scan reaches this wait too */
+         volatile uint32_t *r = xbox_Nv2aRegPtr(0x400B10);
+ 
+         if (!r)
+@@ -4647,8 +4904,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
+         break;
+     case NV097_NO_OPERATION:
+         /* Non-zero, it is one of D3D's software methods, which the GPU traps
+-         * to D3D's interrupt handler on the console. Only the swap's interval
+-         * matters here (nv2a_flip_hold.h); the rest stays a no-op. */
++         * to D3D's interrupt handler on the console. The swap (method 1) is
++         * paced here (nv2a_flip_hold.h); the others go to the handler. */
++        if (param && (param & 0x1Fu) != 1u && sw_method_interrupt(param))
++            return;
+         if (!nv2a_pb_exec_flip_pacing()) {
+             if (!imm_vertex_method(method, param))
+                 note_unhandled(method, param);   /* as before the hold */
+diff --git a/src/kernel/nv2a_pb_scan.c b/src/kernel/nv2a_pb_scan.c
+index 5fab4c3..f3296bd 100644
+--- a/src/kernel/nv2a_pb_scan.c
++++ b/src/kernel/nv2a_pb_scan.c
+@@ -164,6 +164,10 @@ static const char *nv097_name(uint32_t m)
+     return "";
+ }
+ 
++/* Mid-segment kickoff answers (pb_walk_segment). */
++static int s_seg_ack_on = -1;
++static uint32_t s_ack_given, s_ack_no_kicks, s_ack_no_ahead, s_ack_no_flip;
++
+ void nv2a_pb_scan_report(void)
+ {
+     int i;
+@@ -171,6 +175,12 @@ void nv2a_pb_scan_report(void)
+     if (s_exec_enabled > 0) {
+         nv2a_pb_exec_report();
+         fprintf(stderr, "[PB] %u pushbuffer calls followed\n", s_tot_calls);
++        if (s_seg_ack_on > 0) {
++            fprintf(stderr, "[PB] mid-segment kickoffs: %u answered; declined %u at the"
++                    " per-walk cap, %u too far ahead, %u flip held\n", s_ack_given,
++                    s_ack_no_kicks, s_ack_no_ahead, s_ack_no_flip);
++            s_ack_given = s_ack_no_kicks = s_ack_no_ahead = s_ack_no_flip = 0;
++        }
+     }
+     if (!s_seen_count || !getenv("RECOMP_PB_SCAN"))
+         return;
+@@ -476,6 +486,24 @@ int nv2a_pb_dma_walk(void)
+ /* Whether the walk is inside a pushbuffer CALL, for the executor: a flip
+  * hold is only armed at the top level (nv2a_pb_exec.c). */
+ static int s_in_call;
++static uint32_t s_seg_ack;
++static uint32_t s_walk_put;      /* end (PUT) of the segment being walked; 0 when idle */
++/* Bounds for answering kickoffs mid-segment (CounterStrikeXB patch 0016):
++ * the title may run at most PB_ACK_AHEAD bytes past the segment being walked,
++ * and kick at most PB_ACK_KICKS times per walk. XDK D3D treats its ring as
++ * full below 8 KB free and tracks its last 64 kicks against a fence that
++ * moves only between walks; past either it takes the "GPU far behind" path,
++ * whose software-method interrupt is not delivered, and freezes.
++ * RECOMP_PB_SEG_ACK=0 turns it off. */
++#define PB_ACK_AHEAD 0x30000u
++#define PB_ACK_KICKS 8u
++#define PB_ACK_EVERY 32u
++static uint32_t s_walk_acks;
++/* The bounds, overridable for experiments: RECOMP_PB_SEG_ACK_KICKS,
++ * RECOMP_PB_SEG_ACK_AHEAD_KB, RECOMP_PB_SEG_ACK_EVERY (words, rounded up to
++ * a power of two). */
++static uint32_t s_ack_kicks = PB_ACK_KICKS, s_ack_ahead = PB_ACK_AHEAD,
++                s_ack_every_mask = PB_ACK_EVERY - 1u;
+ int nv2a_pb_scan_in_call(void) { return s_in_call; }
+ 
+ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+@@ -489,6 +517,33 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+         va += 4;
+         words++;
+ 
++        /* Keep answering kickoffs while executing, as the DMA walk does (see
++         * xbox_Nv2aAckBusyBits). Without it the title's next KickOff, which
++         * spins on the PFB flush bit, waits for the whole segment, so the
++         * title's CPU and the executor never overlap (Auto Modellista: 28% of
++         * the game thread in a race). Bounded as above; not while a flip is
++         * held either, since withholding the flush is how the hold paces the
++         * title. */
++        if (s_walk_put && (++s_seg_ack & s_ack_every_mask) == 0) {
++            extern int nv2a_pb_exec_flip_poll(void);
++            volatile uint32_t *wbc = xbox_Nv2aRegPtr(0x100410u);
++            if (wbc && (*wbc & 0x10000u)) {
++                volatile uint32_t *pr = xbox_Nv2aRegPtr(0x800040u);
++                uint32_t cur = pr ? (0x80000000u | (*pr & 0x0FFFFFFFu)) : 0;
++                if (s_walk_acks >= s_ack_kicks)
++                    s_ack_no_kicks++;
++                else if (s_ack_ahead && (cur < s_walk_put || cur - s_walk_put >= s_ack_ahead))
++                    s_ack_no_ahead++;
++                else if (nv2a_pb_exec_flip_poll())
++                    s_ack_no_flip++;
++                else {
++                    xbox_Nv2aAckBusyBits();
++                    s_walk_acks++;
++                    s_ack_given++;
++                }
++            }
++        }
++
+         if ((w & 3u) == 1u || (w & 0xE0000003u) == 0x20000000u) {
+             uint32_t target = (w & 3u) == 1u ? (w & 0xFFFFFFFCu)
+                                              : (w & 0x1FFFFFFCu);
+@@ -520,9 +575,13 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+             uint32_t method =  w & 0x1FFCu;
+             int noninc = (w & 0xE0000000u) == 0x40000000u;
+ 
++            static int inventory = -1;   /* the method survey: only RECOMP_PB_SCAN reports it */
++            if (inventory < 0)
++                inventory = getenv("RECOMP_PB_SCAN") != NULL || !s_exec_enabled;
+             for (uint32_t i = 0; i < count && va < end_va; i++) {
+                 uint32_t m = noninc ? method : method + i * 4;
+-                note(subch, m);
++                if (inventory)
++                    note(subch, m);
+                 if (s_exec_enabled)
+                     exec_word(subch, m, *(const uint32_t *)(mem + va));
+                 va += 4;
+@@ -548,7 +607,28 @@ void nv2a_pb_scan_segment(uint32_t start_va, uint32_t end_va)
+         extern void nv2a_pb_exec_walk_begin(void);
+         nv2a_pb_exec_walk_begin();      /* the flip hold's vblank */
+     }
++    if (s_seg_ack_on < 0) {
++        const char *e = getenv("RECOMP_PB_SEG_ACK");
++        const char *k = getenv("RECOMP_PB_SEG_ACK_KICKS");
++        const char *a = getenv("RECOMP_PB_SEG_ACK_AHEAD_KB");
++        const char *v = getenv("RECOMP_PB_SEG_ACK_EVERY");
++        if (k && atoi(k) > 0) s_ack_kicks = (uint32_t)atoi(k);
++        if (a && atoi(a) >= 0) s_ack_ahead = (uint32_t)atoi(a) * 1024u;   /* 0: no bound, wrap included */
++        if (v && atoi(v) > 0) {
++            uint32_t n = 1;
++            while (n < (uint32_t)atoi(v) && n < 0x10000u) n <<= 1;
++            s_ack_every_mask = n - 1u;
++        }
++        s_seg_ack_on = !(e && e[0] == '0');
++        if (k || a || v)
++            fprintf(stderr, "[PB] mid-segment kickoff acks: %u per walk, %u KB ahead,"
++                    " every %u words\n", s_ack_kicks, s_ack_ahead / 1024u,
++                    s_ack_every_mask + 1u);
++    }
++    s_walk_put = (s_exec_enabled && s_seg_ack_on) ? end_va : 0;
++    s_walk_acks = 0;
+     words = pb_walk_segment(start_va, end_va, 0, &jumps, &unknown);
++    s_walk_put = 0;
+ 
+     s_tot_words += words;
+     s_tot_unknown += unknown;
+diff --git a/src/kernel/nv2a_vsh_interp.c b/src/kernel/nv2a_vsh_interp.c
+index 787c904..7e7bbb7 100644
+--- a/src/kernel/nv2a_vsh_interp.c
++++ b/src/kernel/nv2a_vsh_interp.c
+@@ -507,6 +507,25 @@ static void dec_program(void)
+     s_dec_valid = 1;
+ }
+ 
++uint32_t nv2a_vsh_program(const uint32_t (**words)[4], uint32_t *mask)
++{
++    uint32_t i, m = 0;
++
++    if (!s_dec_valid || s_dec_rev != s_program_revision)
++        dec_program();
++    if (!s_dec_count || !s_dec[s_dec_count - 1].final)
++        return 0;
++    for (i = 0; i < s_dec_count; i++) {
++        int k;
++        for (k = 0; k < 3; k++)
++            if ((s_dec[i].reads >> k & 1) && s_dec[i].src[k].mux == DEC_INPUT)
++                m |= 1u << s_dec[i].src[k].idx;
++    }
++    *words = (const uint32_t (*)[4])&s_program[s_start_slot];
++    *mask = m;
++    return s_dec_count;
++}
++
+ static vec4 dec_read(const DecSrc *d, const float in[NV2A_VSH_INPUTS][4],
+                      const vec4 *regs, int a0)
+ {
+diff --git a/src/kernel/nv2a_vsh_interp.h b/src/kernel/nv2a_vsh_interp.h
+index 3601e75..ca72722 100644
+--- a/src/kernel/nv2a_vsh_interp.h
++++ b/src/kernel/nv2a_vsh_interp.h
+@@ -51,6 +51,12 @@ uint32_t nv2a_vsh_cxt_write(void);   /* program may write c[]: runs not repeatab
+  * transform this batch" rather than drawing garbage. */
+ int  nv2a_vsh_run(const float in[NV2A_VSH_INPUTS][4], Nv2aVshOutput *out);
+ 
++/* The program as it would run: its instructions from the start slot through
++ * the FINAL one (returns the count, 0 if there is no FINAL), and in *mask the
++ * inputs v0..v15 it reads (bit k = vk). For a back end that runs programs
++ * itself. */
++uint32_t nv2a_vsh_program(const uint32_t (**words)[4], uint32_t *mask);
++
+ /* Direct access, for the self-test. */
+ void nv2a_vsh_set_constant(uint32_t index, const float v[4]);
+ const float *nv2a_vsh_constant(uint32_t index);   /* for traces */
+diff --git a/src/kernel/nvnet_link.c b/src/kernel/nvnet_link.c
+index c4af931..0acd5c6 100644
+--- a/src/kernel/nvnet_link.c
++++ b/src/kernel/nvnet_link.c
+@@ -453,6 +453,9 @@ void nvlink_send_xemu(const uint8_t *frame, int len)
+         sendto(s_sock, (const char *)frame, len, 0, (const struct sockaddr *)&s_xemu, sizeof s_xemu);
+ }
+ 
++/* When a frame last came from another console (or xemu): system link in use. */
++static volatile DWORD s_last_peer;
++
+ int nvlink_recv(uint8_t *frame, int max, int timeout_ms)
+ {
+     char buf[4 + NVLINK_MAX_FRAME];
+@@ -483,9 +486,16 @@ int nvlink_recv(uint8_t *frame, int max, int timeout_ms)
+         return 0;
+     if (n > max) n = max;
+     memcpy(frame, buf + off, (size_t)n);
++    InterlockedExchange((volatile LONG *)&s_last_peer, (LONG)GetTickCount());
+     return n;
+ }
+ 
++int nvlink_peer_recent(unsigned ms)
++{
++    DWORD t = (DWORD)InterlockedCompareExchange((volatile LONG *)&s_last_peer, 0, 0);
++    return t && GetTickCount() - t < ms;
++}
++
+ #else   /* POSIX: not yet */
+ #include <stdint.h>
+ #include "nvnet_link.h"
+@@ -494,4 +504,5 @@ void nvlink_send(const uint8_t *frame, int len) { (void)frame; (void)len; }
+ int  nvlink_recv(uint8_t *frame, int max, int timeout_ms) { (void)frame; (void)max; (void)timeout_ms; return 0; }
+ int  nvlink_last_from_xemu(void) { return 0; }
+ void nvlink_send_xemu(const uint8_t *frame, int len) { (void)frame; (void)len; }
++int  nvlink_peer_recent(unsigned ms) { (void)ms; return 0; }
+ #endif
+diff --git a/src/kernel/nvnet_link.h b/src/kernel/nvnet_link.h
+index 5cdbefc..c49d3ef 100644
+--- a/src/kernel/nvnet_link.h
++++ b/src/kernel/nvnet_link.h
+@@ -17,5 +17,8 @@ int  nvlink_recv(uint8_t *frame, int max, int timeout_ms);
+  * from it, and send one frame to it alone (untagged). */
+ int  nvlink_last_from_xemu(void);
+ void nvlink_send_xemu(const uint8_t *frame, int len);
++/* Nonzero when a frame came from another console within the last `ms`
++ * milliseconds: system link in use (a host menu then does not pause). */
++int  nvlink_peer_recent(unsigned ms);
+ 
+ #endif
+diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
+index dbddf56..04a354b 100644
+--- a/src/kernel/xbox_memory_layout.c
++++ b/src/kernel/xbox_memory_layout.c
+@@ -825,6 +825,21 @@ extern bool apu_hook_handle_mmio(PCONTEXT ctx, uintptr_t fault_addr,
+  * EXCEPTION_CONTINUE_EXECUTION. APU, then OHCI. The AC'97 page needs no call
+  * here: its trap is a VEH of its own, installed first, because it single-steps
+  * the write and so has to see the EXCEPTION_SINGLE_STEP that follows. */
++/* Host code addresses of trapped APU accesses and their counts (RECOMP_PROFILE
++ * names them; src/am_profiler.c in Auto Modellista). */
++static volatile uint64_t g_fault_rip[256];
++static volatile LONG g_fault_rip_n[256];
++int xbox_MmioFaultRips(uint64_t *rip, long *n, int max)
++{
++    int i, k = 0;
++    for (i = 0; i < 256 && k < max; i++)
++        if (g_fault_rip[i] && g_fault_rip_n[i]) {
++            rip[k] = g_fault_rip[i];
++            n[k++] = (long)InterlockedExchange(&g_fault_rip_n[i], 0);
++        }
++    return k;
++}
++
+ int xbox_VehMmioFault(void *exception_pointers)
+ {
+     PEXCEPTION_POINTERS ep = (PEXCEPTION_POINTERS)exception_pointers;
+@@ -847,6 +862,16 @@ int xbox_VehMmioFault(void *exception_pointers)
+          * the few hot registers worth serving without a fault. */
+         static volatile LONG hist[0x80000 / 4][2];
+         if (va >= MMIO_APU_BASE && va < MMIO_APU_END) {
++            /* Which host code faults (RIP), for the profiler's report:
++             * xbox_MmioFaultRips. */
++            {
++                uint64_t rip = ep->ContextRecord->Rip;
++                unsigned h = (unsigned)((rip >> 2) * 2654435761u) & 255u, j;
++                for (j = 0; j < 16; j++, h = (h + 1) & 255u) {
++                    if (g_fault_rip[h] == rip) { InterlockedIncrement(&g_fault_rip_n[h]); break; }
++                    if (!g_fault_rip[h]) { g_fault_rip[h] = rip; InterlockedIncrement(&g_fault_rip_n[h]); break; }
++                }
++            }
+             InterlockedIncrement(&apu_n);
+             InterlockedIncrement(&hist[(va - MMIO_APU_BASE) >> 2]
+                                   [ep->ExceptionRecord->ExceptionInformation[0] ? 1 : 0]);
+@@ -1056,6 +1081,28 @@ static void *g_mcpx_regs = NULL;
+  * faults, and the emulated APU owns those registers anyway. */
+ static int g_apu_mmio_trapped = 0;
+ 
++/* A 32-bit register access the recompiler resolved at translation time
++ * (--direct-mmio: `mov [0xFE82xxxx], reg` with an absolute address). Trapped
++ * APU registers go straight to the model -- the same mcpx_apu_mmio_* the fault
++ * handler would reach, without a host exception per access. Anything else is
++ * the plain memory access the instruction was. 0x30000: the trapped part of
++ * the window (the GP/EP DSP memory above it stays RAM; see below). */
++uint32_t xbox_MmioRead32(uint32_t va)
++{
++    if (g_apu_mmio_trapped && g_apu_state && va - XBOX_MCPX_BASE < 0x00030000u)
++        return (uint32_t)mcpx_apu_mmio_read(g_apu_state, va - XBOX_MCPX_BASE, 4);
++    return *(volatile uint32_t *)((uintptr_t)va + g_memory_offset);
++}
++
++void xbox_MmioWrite32(uint32_t va, uint32_t v)
++{
++    if (g_apu_mmio_trapped && g_apu_state && va - XBOX_MCPX_BASE < 0x00030000u) {
++        mcpx_apu_mmio_write(g_apu_state, va - XBOX_MCPX_BASE, v, 4);
++        return;
++    }
++    *(volatile uint32_t *)((uintptr_t)va + g_memory_offset) = v;
++}
++
+ /*
+  * GPU completion fences the title waits on in guest memory rather than in the
+  * aperture. See xbox_Nv2aMirrorFence in the header for why this is the same
+@@ -1444,12 +1491,21 @@ static void framebuffer_probe_tick(void)
+  * and a level load, thousands of kickoffs long, looked frozen. Clearing them
+  * from inside the walk answers the kickoff within a few hundred commands,
+  * without a thread of its own spinning on a host core. */
++/* A software-method interrupt being delivered (nv2a_pb_exec.c
++ * xbox_Nv2aRaiseSoftwareMethod): its PGRAPH_INTR and PMC_INTR_0 bits belong to
++ * the raiser until D3D's handler has run, as the vblank's do. */
++volatile LONG g_nv2a_sw_intr_inflight;
++
+ static void nv2a_ack_busy_bits(int flip_held)
+ {
+     volatile uint32_t *regs = (volatile uint32_t *)g_nv2a_memory;
++    int vbl_held;
+ 
+     if (!regs)
+         return;
++    /* Once per call, not once per register: it reads the clock, and with
++     * six registers this pass spent a fifth of its thread asking the time. */
++    vbl_held = xbox_VblankAckHeld();
+     for (size_t i = 0; i < sizeof(NV2A_ACK) / sizeof(NV2A_ACK[0]); i++) {
+         volatile uint32_t *r =
+             (volatile uint32_t *)((char *)regs + NV2A_ACK[i].offset);
+@@ -1462,12 +1518,18 @@ static void nv2a_ack_busy_bits(int flip_held)
+          * vblank and the DPC's read of PMC_INTR_0 took the vblank away
+          * from the DPC: no ack, no count, and the title's present at
+          * vblank slipped a frame. */
+-        if (xbox_VblankAckHeld()) {
++        if (vbl_held) {
+             if (NV2A_ACK[i].offset == NV2A_ACK_PMC_INTR_0)
+                 mask &= ~NV2A_ACK_PMC_INTR_PCRTC;
+             else if (NV2A_ACK[i].offset == NV2A_ACK_PCRTC_INTR_0)
+                 mask &= ~NV2A_ACK_PCRTC_INTR_VBLANK;
+         }
++        if (g_nv2a_sw_intr_inflight) {
++            if (NV2A_ACK[i].offset == NV2A_ACK_PMC_INTR_0)
++                mask &= ~0x00001000u;               /* PMC: PGRAPH */
++            else if (NV2A_ACK[i].offset == 0x400100u)
++                mask &= ~0x00100000u;               /* PGRAPH_INTR_ERROR */
++        }
+         /* Interlocked: the vblank-ack thread and the guest change other
+          * bits of the same word meanwhile. */
+         if (*r & mask)
+@@ -1490,10 +1552,18 @@ volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset)
+     return (volatile uint32_t *)((char *)g_nv2a_memory + offset);
+ }
+ 
++/* Called on each pass of the GPU model's thread, the thread a back end's
++ * window lives on (its flip pumps the window's messages). A host that can
++ * stop the title's frames (xbox_VblankHold) pumps them here meanwhile, or the
++ * window stops answering and Windows marks it hung. */
++void (*volatile xbox_executor_idle_hook)(void);
++
+ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+ {
+     volatile uint32_t *regs = (volatile uint32_t *)param;
+     while (!InterlockedCompareExchange(&g_nv2a_ack_stop, 0, 0)) {
++        if (xbox_executor_idle_hook)
++            xbox_executor_idle_hook();
+         /* A flip held for its vblank (nv2a_flip_hold.h): this pass walks
+          * nothing, leaves DMA_GET where it is and acknowledges no PFB flush,
+          * which is how the title feels the console's FLIP_STALL. Nothing is
+@@ -2541,6 +2611,10 @@ static DWORD WINAPI xbox_watchdog_thread(LPVOID unused)
+      * its last second is past the header. Bounded, in case the frame
+      * thread is wedged inside a write. */
+     apu_wav_close_nowait(500);
++    {
++        extern void xbox_RunExitHook(void);   /* kernel_hal.c */
++        xbox_RunExitHook();
++    }
+     _exit(3);
+     return 0;
+ }
+diff --git a/templates/runtime/recomp_types.h b/templates/runtime/recomp_types.h
+index 2a8437c..0ed5c22 100644
+--- a/templates/runtime/recomp_types.h
++++ b/templates/runtime/recomp_types.h
+@@ -611,6 +611,11 @@ uint64_t xbox_ReadTimeStampCounter(void);
+  * the ports titles are known to read (the field pin at 0x80C0) and logs the
+  * first access to any other. */
+ uint32_t xbox_PortIn(uint32_t port, int width);
++/* Hardware registers named by absolute address, resolved at translation time
++ * (--direct-mmio): a trapped APU register reaches the model without a host
++ * exception; anything else is a plain access. kernel/xbox_memory_layout.c. */
++uint32_t xbox_MmioRead32(uint32_t va);
++void     xbox_MmioWrite32(uint32_t va, uint32_t value);
+ void     xbox_PortOut(uint32_t port, uint32_t value, int width);
+ 
+ void recomp_trace_enter(const char *name, uint32_t va);
+diff --git a/tools/recomp/__main__.py b/tools/recomp/__main__.py
+index 62df65c..2774b64 100644
+--- a/tools/recomp/__main__.py
++++ b/tools/recomp/__main__.py
+@@ -285,6 +285,11 @@ def main():
+                              "a loop that makes no kernel call; it costs a "
+                              "load and a branch per edge when the lock is "
+                              "off. Off by default: edges stay bare")
++    parser.add_argument("--direct-mmio", action="store_true",
++                        help="Route 32-bit loads/stores to absolute APU register "
++                             "addresses (0xFE800000-0xFE87FFFF) through "
++                             "xbox_MmioRead32/Write32 instead of the trapped "
++                             "page: no host exception per access. Off by default")
+     parser.add_argument("--seh-prolog", metavar="ADDR",
+                         help="Address of __SEH_prolog (hex). Auto-detected if omitted")
+     parser.add_argument("--seh-epilog", metavar="ADDR",
+@@ -294,6 +299,7 @@ def main():
+ 
+     # Reset on every CLI invocation, including one with no manual file.
+     from . import translator as translator_module
++    translator_module.DIRECT_MMIO = args.direct_mmio
+     from .manual_scan import entry_hooks
+     translator_module.ENTRY_HOOKS = (entry_hooks(args.exclude_manual)
+                                     if args.exclude_manual else set())
+diff --git a/tools/recomp/translator.py b/tools/recomp/translator.py
+index 87cb3b8..34a4416 100644
+--- a/tools/recomp/translator.py
++++ b/tools/recomp/translator.py
+@@ -214,6 +214,64 @@ def write_if_changed(path, text):
+ ENTRY_HOOKS = set()
+ 
+ 
++DIRECT_MMIO = False       # set by __main__ from --direct-mmio
++
++# --direct-mmio (CounterStrikeXB patch 0018): a 32-bit load or store whose
++# address is an absolute constant in the MCPX APU register window
++# (0xFE800000-0xFE87FFFF) calls the runtime instead of touching the trapped
++# page, so it reaches the APU model without a host exception
++# (xbox_MmioRead32/Write32 fall back to a plain access for anything not
++# trapped). Only the plain `MEM32(0xFE8xxxxxu) = v;` and `MEM32(0xFE8xxxxxu)`
++# read forms are rewritten, plus the same with a register index in front
++# (`MEM32(edx * 8 + 0xFE820600u)`, a voice's register pair); accesses through
++# a register holding the base still trap.
++#
++# The lifter prints some of these constants as signed decimals, from a
++# displacement operand: `MEM32(-25033992)` is 0xFE8200F8. Those are
++# rewritten too (in Auto Modellista, 193 of them, among them the voice
++# registers DirectSound writes every frame); _mmio_hex keeps a decimal only
++# when it lands in the window.
++_MMIO_ADDR = r"((?:[a-z]+(?: \* [1248])? \+ )?)(0xFE8[0-7][0-9A-Fa-f]{4}u?|-2[45][0-9]{6})"
++_MMIO_STORE = re.compile(r"MEM32\(" + _MMIO_ADDR + r"\) = ([^;]+);")
++# Not an lvalue: a compound assignment (`|=`, `+=`, ...) is left to trap.
++_MMIO_LOAD = re.compile(r"MEM32\(" + _MMIO_ADDR + r"\)(?!\s*(?:[-+*/%&|^]|<<|>>)?=(?!=))")
++
++
++def _mmio_hex(text):
++    """The window address a matched constant names, as 0xFE8xxxxxu, or None
++    for a decimal outside the window."""
++    if text.startswith("-"):
++        v = int(text) + (1 << 32)
++        if not 0xFE800000 <= v < 0xFE880000:
++            return None
++        return f"0x{v:08X}u"
++    return text.rstrip("u") + "u"
++
++
++def _direct_mmio(lines):
++    out = []
++    for line in lines:
++        if "MEM32(" not in line or ("0xFE8" not in line and "0xfe8" not in line
++                                    and "-2" not in line):
++            out.append(line)
++            continue
++        i = line.find("/*")
++        code, comment = (line, "") if i < 0 else (line[:i], line[i:])
++
++        def store(m):
++            a = _mmio_hex(m.group(2))
++            return m.group(0) if a is None else f"xbox_MmioWrite32({m.group(1)}{a}, {m.group(3)});"
++
++        def load(m):
++            a = _mmio_hex(m.group(2))
++            return m.group(0) if a is None else f"xbox_MmioRead32({m.group(1)}{a})"
++
++        code = _MMIO_STORE.sub(store, code)
++        code = _MMIO_LOAD.sub(load, code)
++        out.append(code + comment)
++    return out
++
++
+ def _is_safe_icall(line):
+     return any(name + "(" in line for name in (
+         "RECOMP_ICALL_SAFE", "RECOMP_ICALL_SAFE_AT",
+@@ -3481,6 +3539,8 @@ class FunctionTranslator:
+         # PUSH32(esp, <retva>); RECOMP_ICALL_SAFE(...).
+         # We insert "uint32_t _icall_esp = g_esp;" before the first arg push.
+         lines = _fixup_icall_esp_save(lines)
++        if DIRECT_MMIO:
++            lines = _direct_mmio(lines)
+ 
+         # Validate: comment out goto targets that reference missing labels
+         # (dead code after unconditional jumps may reference non-existent labels)

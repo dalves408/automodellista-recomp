@@ -1,0 +1,81 @@
+/*
+ * am_config.h -- the settings the F1 menu and Config.exe change, and the
+ * keyboard bindings, both kept in automodellista.ini next to the exe:
+ *   [settings]   AM_RENDER_SCALE=3 ...  (read at start like any setting)
+ *   [keyboard]   accelerator=W, Z ...   (one line per Xbox control)
+ * No toolkit code: Config.exe links this alone.
+ */
+#ifndef AM_CONFIG_H
+#define AM_CONFIG_H
+
+#include <windows.h>
+
+/* ---- picture and menu settings ---------------------------------------- */
+
+enum {
+    OPT_SCALE, OPT_ASPECT, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS,
+    OPT_VIDEO_COUNT,
+    OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
+    OPT_COUNT
+};
+
+/* When a change takes effect. */
+enum { AM_LIVE, AM_NEXT_START };
+
+typedef struct {
+    const char *key;                  /* the [settings] name, also the environment variable */
+    const char *label;
+    int n, def;                       /* values, default index */
+    const char *const *ini;           /* each value as written */
+    const char *const *text;          /* each value as shown */
+    int when;                         /* AM_LIVE / AM_NEXT_START */
+    const char *help;                 /* the info box line */
+} AmOption;
+
+extern const AmOption am_options[OPT_COUNT];
+
+/* The ini next to this exe (automodellista.ini). */
+const char *am_ini_path(void);
+
+/* The value index for an option: the ini's [settings] line, else (in the
+ * game, use_env) the environment, else the default. */
+int  am_opt_get(int opt, int use_env);
+/* Write it to the ini. Returns 0 when the ini could not be written. */
+int  am_opt_set(int opt, int index);
+
+/* ---- keyboard bindings -------------------------------------------------- */
+
+#define AM_KEY_SLOTS 2
+
+enum { AM_SEC_DRIVING, AM_SEC_CAR, AM_SEC_MENUS };
+
+/* One row of the CONTROLS page: an Xbox control and what the game does with
+ * it (the game's own button config, type A). */
+typedef struct {
+    const char *ini;                  /* the [keyboard] name */
+    const char *label;                /* what it does in the game */
+    const char *button;               /* the Xbox control, for the glyph */
+    int section;
+    int target_vk;                    /* the toolkit's key for that control (keyboard.c's map) */
+    const char *def[AM_KEY_SLOTS];    /* default keys, by name */
+} AmAction;
+
+extern const AmAction am_actions[];
+extern const int am_action_count;
+
+typedef struct { unsigned char vk[64][AM_KEY_SLOTS]; } AmKeyMap;   /* 0: empty */
+
+void am_keys_defaults(AmKeyMap *m);
+void am_keys_load(AmKeyMap *m);           /* defaults, then the ini's [keyboard] */
+int  am_keys_save(const AmKeyMap *m);
+/* Put vk in (action, slot). A key is in one place only: if it was bound
+ * elsewhere it moves; returns the action it came from, or -1. */
+int  am_keys_bind(AmKeyMap *m, int action, int slot, int vk);
+void am_keys_clear(AmKeyMap *m, int action, int slot);
+
+/* Key names: "W", "Space", "Left Shift", "Num 4"... NULL for a key that
+ * cannot be bound (Esc, F1, F11, Delete, Windows keys). */
+const char *am_key_name(int vk);
+int  am_key_from_name(const char *name);
+
+#endif
