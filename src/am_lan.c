@@ -123,7 +123,7 @@ static int task_ours(uint32_t h)
 /* "New name" in the game's language (am_config.h's order): a gamertag's room
  * and letters, so plain ASCII; Japanese keeps the English. */
 static const char *const k_new_name[AM_LANG_COUNT] = {
-    "New name", "Nombre nuevo", "Nouveau nom", "Neuer Name", "Nuovo nome", "New name" };
+    "New name", "Nombre nuevo", "Nouveau nom", "Neuer Name", "Nuovo nome", "New name", "Nome novo" };
 #define NEW_NAME     (k_new_name[am_language()])
 #define VA_KBD_OPEN  0x000272B0u    /* (0, 0, buffer, max length, 3): the Xbox Live team name's call */
 #define VA_KBD_RUN   0x00028610u    /* a frame of the keyboard: nonzero once it closes */

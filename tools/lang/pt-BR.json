@@ -1,0 +1,11794 @@
+{
+"about": "Auto Modellista Recomp: the game in Portuguese (Brazil). Our translation; no game text.",
+"es_tables": 4130416,
+"table_records": {
+"0": 28,
+"1": 7,
+"2": 12,
+"3": 95,
+"4": 32,
+"5": 24,
+"6": 3,
+"7": 11
+},
+"strings": [
+{
+"addr": "0x2f52e0",
+"crc": "8caaf01f",
+"refs": [
+"0x3510f8"
+],
+"pt": "auto modellista"
+},
+{
+"addr": "0x2f5590",
+"crc": "78757fea",
+"refs": [
+"0x3574e8"
+],
+"pt": "%dG/%dSéries"
+},
+{
+"addr": "0x2f55a0",
+"crc": "0e1ebebd",
+"refs": [
+"0x3574e4"
+],
+"pt": "%dG/%dCorridas"
+},
+{
+"addr": "0x2f55b0",
+"crc": "1b05c45c",
+"refs": [
+"0x3574e0"
+],
+"pt": "Condição p/ superar : "
+},
+{
+"addr": "0x2f55c8",
+"crc": "20f6aa67",
+"refs": [
+"0x3574d8"
+],
+"pt": "Nv."
+},
+{
+"addr": "0x2f55cc",
+"crc": "e4a64a1f",
+"refs": [
+"0x3574d4"
+],
+"pt": "Alta velocidade : "
+},
+{
+"addr": "0x2f55e0",
+"crc": "a9fb7587",
+"refs": [
+"0x3574d0"
+],
+"pt": "Técnica : "
+},
+{
+"addr": "0x2f55ec",
+"crc": "5bc45b6b",
+"refs": [
+"0x3574cc"
+],
+"pt": "Completo"
+},
+{
+"addr": "0x2f55f8",
+"crc": "bb5c5a0d",
+"refs": [
+"0x3574c4"
+],
+"pt": "Adesivo secreto"
+},
+{
+"addr": "0x2f560c",
+"crc": "f32ea2bb",
+"refs": [
+"0x3574c0"
+],
+"pt": "Carro secreto"
+},
+{
+"addr": "0x2f561c",
+"crc": "04e0fd8e",
+"refs": [
+"0x3574bc"
+],
+"pt": "Itens de garagem"
+},
+{
+"addr": "0x2f5630",
+"crc": "540348ab",
+"refs": [
+"0x3574b8"
+],
+"pt": "Peças de visual"
+},
+{
+"addr": "0x2f5648",
+"crc": "6b6f09ce",
+"refs": [
+"0x3574b4"
+],
+"pt": "Peças de preparação"
+},
+{
+"addr": "0x2f5660",
+"crc": "5d221ff3",
+"refs": [
+"0x3574b0"
+],
+"pt": "1º prêmio! : "
+},
+{
+"addr": "0x2f5674",
+"crc": "0ff83eef",
+"refs": [
+"0x35727c"
+],
+"pt": "não podem ser registrados."
+},
+{
+"addr": "0x2f568c",
+"crc": "8978d1b5",
+"refs": [
+"0x357278"
+],
+"pt": "Os carros alugados"
+},
+{
+"addr": "0x2f56a4",
+"crc": "34d2a7d2",
+"refs": [
+"0x357270"
+],
+"pt": "do modo Editar Decalque?"
+},
+{
+"addr": "0x2f56c4",
+"crc": "fe683174",
+"refs": [
+"0x35726c"
+],
+"pt": "salvos, serão perdidos. Sair"
+},
+{
+"addr": "0x2f56e8",
+"crc": "ede524cb",
+"refs": [
+"0x357268"
+],
+"pt": "Se os dados do decalque não forem"
+},
+{
+"addr": "0x2f5708",
+"crc": "2f4733bf",
+"refs": [
+"0x357260"
+],
+"pt": "Trocar o motor por este?"
+},
+{
+"addr": "0x2f5728",
+"crc": "086fec41",
+"refs": [
+"0x357258"
+],
+"pt": "Sair do modo Garage Life?"
+},
+{
+"addr": "0x2f5748",
+"crc": "73013d33",
+"refs": [
+"0x357250"
+],
+"pt": "Não pode ser selecionado."
+},
+{
+"addr": "0x2f5760",
+"crc": "14f3b7c1",
+"refs": [
+"0x357248"
+],
+"pt": "Digite o número da placa. "
+},
+{
+"addr": "0x2f5788",
+"crc": "e1396809",
+"refs": [
+"0x357240"
+],
+"pt": "Salvar dados num cartão de memória? "
+},
+{
+"addr": "0x2f57b4",
+"crc": "3f2cde62",
+"refs": [
+"0x35723c"
+],
+"pt": "Apagado. "
+},
+{
+"addr": "0x2f57c8",
+"crc": "344955e2",
+"refs": [
+"0x357234"
+],
+"pt": "O motor foi trocado. "
+},
+{
+"addr": "0x2f57e4",
+"crc": "c5e12ca4",
+"refs": [
+"0x357218"
+],
+"pt": "Salvamento cancelado. "
+},
+{
+"addr": "0x2f5804",
+"crc": "625d4e2e",
+"refs": [
+"0x357210",
+"0x35721c"
+],
+"pt": "Sair do modo carreira (Career)? "
+},
+{
+"addr": "0x2f582c",
+"crc": "ce443c58",
+"refs": [
+"0x35720c"
+],
+"pt": "Salvo. "
+},
+{
+"addr": "0x2f5840",
+"crc": "15f7c6fa",
+"refs": [
+"0x3571f4"
+],
+"pt": "um memory card (PS2)? "
+},
+{
+"addr": "0x2f5858",
+"crc": "5484432c",
+"refs": [
+"0x3571f0"
+],
+"pt": "Salvar os dados em "
+},
+{
+"addr": "0x2f5870",
+"crc": "f55960e2",
+"refs": [
+"0x3571e8"
+],
+"pt": "no depósito. "
+},
+{
+"addr": "0x2f5884",
+"crc": "6eae3991",
+"refs": [
+"0x3571e4"
+],
+"pt": "O carro foi estacionado  "
+},
+{
+"addr": "0x2f58a0",
+"crc": "acabd84a",
+"refs": [
+"0x3571dc",
+"0x357204",
+"0x35722c"
+],
+"pt": "em outros modos."
+},
+{
+"addr": "0x2f58b0",
+"crc": "e267bc1f",
+"refs": [
+"0x3571d8",
+"0x357200",
+"0x357228"
+],
+"pt": "Carros estacionados podem ser usados"
+},
+{
+"addr": "0x2f58d8",
+"crc": "17ff9597",
+"refs": [
+"0x3571d4",
+"0x3571fc",
+"0x357224"
+],
+"pt": "Estacionar o carro nesta garagem?"
+},
+{
+"addr": "0x2f58fc",
+"crc": "10648e29",
+"refs": [
+"0x3571cc"
+],
+"pt": "Nenhum carro."
+},
+{
+"addr": "0x2f590c",
+"crc": "f711bf6d",
+"refs": [
+"0x3571c4"
+],
+"pt": "aos carros alugados. "
+},
+{
+"addr": "0x2f5928",
+"crc": "596414eb",
+"refs": [
+"0x3571c0"
+],
+"pt": "Não é possível adicionar acessórios "
+},
+{
+"addr": "0x2f594c",
+"crc": "62000551",
+"refs": [
+"0x3571b8"
+],
+"pt": "Carros alugados não podem ser ajustados. "
+},
+{
+"addr": "0x2f597c",
+"crc": "fd080355",
+"refs": [
+"0x3571b0"
+],
+"pt": "que tiveram o motor trocado. "
+},
+{
+"addr": "0x2f59a4",
+"crc": "0b0936ef",
+"refs": [
+"0x3571ac"
+],
+"pt": "Não é possível ajustar carros "
+},
+{
+"addr": "0x2f59c4",
+"crc": "78e3d0da",
+"refs": [
+"0x3571a4"
+],
+"pt": "Este carro não pode ser alterado. "
+},
+{
+"addr": "0x2f59e4",
+"crc": "bb82b948",
+"refs": [
+"0x35719c"
+],
+"pt": "Este carro não pode ser ajustado. "
+},
+{
+"addr": "0x2f5a04",
+"crc": "5448c5a3",
+"refs": [
+"0x357194"
+],
+"pt": "da garagem? "
+},
+{
+"addr": "0x2f5a14",
+"crc": "af76af0e",
+"refs": [
+"0x357190"
+],
+"pt": "Apagar todos os itens "
+},
+{
+"addr": "0x2f5a34",
+"crc": "a3191da3",
+"refs": [
+"0x357188"
+],
+"pt": "neste modelo de carro. "
+},
+{
+"addr": "0x2f5a50",
+"crc": "f1c89d74",
+"refs": [
+"0x357184"
+],
+"pt": "Este item não pode ser usado  "
+},
+{
+"addr": "0x2f5a70",
+"crc": "3727dbd8",
+"refs": [
+"0x35717c"
+],
+"pt": "Carros alugados não podem ser copiados. "
+},
+{
+"addr": "0x2f5a9c",
+"crc": "aec5df04",
+"refs": [
+"0x357174"
+],
+"pt": "trocado não estão disponíveis. "
+},
+{
+"addr": "0x2f5ac0",
+"crc": "243c3804",
+"refs": [
+"0x357170"
+],
+"pt": "Carros cujo motor foi "
+},
+{
+"addr": "0x2f5ae0",
+"crc": "6325146c",
+"refs": [
+"0x357168"
+],
+"pt": "não pode ser copiado de novo. "
+},
+{
+"addr": "0x2f5b00",
+"crc": "645882e1",
+"refs": [
+"0x357164"
+],
+"pt": "Este carro já foi copiado e "
+},
+{
+"addr": "0x2f5b20",
+"crc": "4728a2b7",
+"refs": [
+"0x35715c"
+],
+"pt": "Aceitar configuração? "
+},
+{
+"addr": "0x2f5b3c",
+"crc": "2849ad9c",
+"refs": [
+"0x357154"
+],
+"pt": "Estacionar o carro? "
+},
+{
+"addr": "0x2f5b54",
+"crc": "6e692870",
+"refs": [
+"0x35714c"
+],
+"pt": "Apagar o carro? "
+},
+{
+"addr": "0x2f5b68",
+"crc": "b7565755",
+"refs": [
+"0x357144"
+],
+"pt": "Salvar o carro? "
+},
+{
+"addr": "0x2f5b80",
+"crc": "68c35523",
+"refs": [
+"0x35713c"
+],
+"pt": "Copiar o carro? "
+},
+{
+"addr": "0x2f5b94",
+"crc": "e226af27",
+"refs": [
+"0x357134"
+],
+"pt": "Sobrescrever? "
+},
+{
+"addr": "0x2f5bac",
+"crc": "e961db04",
+"refs": [
+"0x35712c"
+],
+"pt": "Salvar a configuração? "
+},
+{
+"addr": "0x2f5bcc",
+"crc": "bc960a06",
+"refs": [
+"0x357124"
+],
+"pt": "não pode ser trocado. "
+},
+{
+"addr": "0x2f5be4",
+"crc": "05a64332",
+"refs": [
+"0x357120"
+],
+"pt": "Este motor "
+},
+{
+"addr": "0x2f5bf0",
+"crc": "f6238810",
+"refs": [
+"0x357118"
+],
+"pt": "a configuração inicial. "
+},
+{
+"addr": "0x2f5c0c",
+"crc": "7219a45b",
+"refs": [
+"0x357114"
+],
+"pt": "os ajustes e volta-se à "
+},
+{
+"addr": "0x2f5c28",
+"crc": "bb47ac81",
+"refs": [
+"0x357110"
+],
+"pt": "Ao trocar o motor, perdem-se "
+},
+{
+"addr": "0x2f5c48",
+"crc": "c37a5c14",
+"refs": [
+"0x357108"
+],
+"pt": "Aceitar número? "
+},
+{
+"addr": "0x2f5c5c",
+"crc": "97cc4dd5",
+"refs": [
+"0x357100"
+],
+"pt": "Aceitar nome? "
+},
+{
+"addr": "0x2f5c70",
+"crc": "283f1afd",
+"refs": [
+"0x3570f8"
+],
+"pt": "com esse nome. Continuar? "
+},
+{
+"addr": "0x2f5c94",
+"crc": "facc1978",
+"refs": [
+"0x3570f4"
+],
+"pt": "Será criada uma garagem "
+},
+{
+"addr": "0x2f5cac",
+"crc": "e02f0f49",
+"refs": [
+"0x3570f0"
+],
+"pt": "Nome da garagem:                            "
+},
+{
+"addr": "0x2f5cdc",
+"crc": "97b8f212",
+"refs": [
+"0x3570e8"
+],
+"pt": "Escolha um nome para o carro. "
+},
+{
+"addr": "0x2f5cfc",
+"crc": "ecdf8135",
+"refs": [
+"0x3570e0"
+],
+"pt": "Apagar este item? "
+},
+{
+"addr": "0x2f5d18",
+"crc": "3b883888",
+"refs": [
+"0x3570d8"
+],
+"pt": "Mudar o nome? "
+},
+{
+"addr": "0x2f5d30",
+"crc": "8c892b51",
+"refs": [
+"0x3570d4"
+],
+"pt": "Nome da garagem:                          "
+},
+{
+"addr": "0x2f5d5c",
+"crc": "0adaaca5",
+"refs": [
+"0x3570cc"
+],
+"pt": "Digite um nome para a garagem. "
+},
+{
+"addr": "0x2f5d80",
+"crc": "a8f3c180",
+"refs": [
+"0x3570c8"
+],
+"pt": "Crie uma nova garagem. "
+},
+{
+"addr": "0x2f5d98",
+"crc": "72e122d0",
+"refs": [
+"0x3570c4"
+],
+"pt": "a todos os automóveis. "
+},
+{
+"addr": "0x2f5db4",
+"crc": "2088442a",
+"refs": [
+"0x3570bc"
+],
+"pt": "Nenhum e-mail "
+},
+{
+"addr": "0x2f5dc4",
+"crc": "e5eb23e0",
+"refs": [
+"0x3570b4"
+],
+"pt": "mail <- Confirmar "
+},
+{
+"addr": "0x2f5dd8",
+"crc": "e0296531",
+"refs": [
+"0x3570ac"
+],
+"pt": "garage design <- Confirmar "
+},
+{
+"addr": "0x2f5df4",
+"crc": "1c52532d",
+"refs": [
+"0x3570a4"
+],
+"pt": "tune car <- Confirmar "
+},
+{
+"addr": "0x2f5e0c",
+"crc": "d71668c2",
+"refs": [
+"0x35709c"
+],
+"pt": "change cars <- Confirmar "
+},
+{
+"addr": "0x2f5e28",
+"crc": "762fccc5",
+"refs": [
+"0x357094"
+],
+"pt": "Amostra de adesivo %d "
+},
+{
+"addr": "0x2f5e40",
+"crc": "da8a4246",
+"refs": [
+"0x35708c"
+],
+"pt": "Peças aerodinâmicas adicionadas "
+},
+{
+"addr": "0x2f5e64",
+"crc": "6280723b",
+"refs": [
+"0x357084"
+],
+"pt": "adicionado ao seu inventário. "
+},
+{
+"addr": "0x2f5e80",
+"crc": "f867af44",
+"refs": [
+"0x35707c"
+],
+"pt": "Você tem um e-mail. "
+},
+{
+"addr": "0x2f5ea0",
+"crc": "41e77808",
+"refs": [
+"0x357074"
+],
+"pt": "Novo adesivo obtido! "
+},
+{
+"addr": "0x2f5ebc",
+"crc": "015dbdfd",
+"refs": [
+"0x35706c"
+],
+"pt": "Novo item! "
+},
+{
+"addr": "0x2f5ed0",
+"crc": "fe333352",
+"refs": [
+"0x357064"
+],
+"pt": "Novas peças obtidas! "
+},
+{
+"addr": "0x2f5ef0",
+"crc": "e9dac2e3",
+"refs": [
+"0x35705c"
+],
+"pt": "Novo carro! "
+},
+{
+"addr": "0x2f5f00",
+"crc": "4a6f36eb",
+"refs": [
+"0x357054"
+],
+"pt": "Selecione a música de fundo."
+},
+{
+"addr": "0x2f5f20",
+"crc": "e2715561",
+"refs": [
+"0x357050"
+],
+"pt": "Carregar exemplo de replay?"
+},
+{
+"addr": "0x2f5f4c",
+"crc": "c2fc5511",
+"refs": [
+"0x357048"
+],
+"pt": "gravação fácil."
+},
+{
+"addr": "0x2f5f60",
+"crc": "7d233e47",
+"refs": [
+"0x357044"
+],
+"pt": "Efeito para"
+},
+{
+"addr": "0x2f5f6c",
+"crc": "06197443",
+"refs": [
+"0x357040"
+],
+"pt": "Usar só o Painel"
+},
+{
+"addr": "0x2f5f80",
+"crc": "fde8f695",
+"refs": [
+"0x35703c"
+],
+"pt": "Gravar no Modo Fácil."
+},
+{
+"addr": "0x2f5f98",
+"crc": "e8c82732",
+"refs": [
+"0x357034"
+],
+"pt": "os recursos de VJ."
+},
+{
+"addr": "0x2f5fb4",
+"crc": "d2e71fab",
+"refs": [
+"0x357030"
+],
+"pt": "Gravar usando todos"
+},
+{
+"addr": "0x2f5fc8",
+"crc": "80404a65",
+"refs": [
+"0x35702c"
+],
+"pt": "Gravar no Modo Normal."
+},
+{
+"addr": "0x2f5fe0",
+"crc": "e4980bf4",
+"refs": [
+"0x357020"
+],
+"pt": "Selecionar a"
+},
+{
+"addr": "0x2f5ff0",
+"crc": "b111e682",
+"refs": [
+"0x35701c",
+"0x357024"
+],
+"pt": "música de fundo."
+},
+{
+"addr": "0x2f6004",
+"crc": "fde20baa",
+"refs": [
+"0x357018"
+],
+"pt": "configuração da"
+},
+{
+"addr": "0x2f601c",
+"crc": "0bf7f269",
+"refs": [
+"0x357014"
+],
+"pt": "Mudar a"
+},
+{
+"addr": "0x2f6028",
+"crc": "c07acb39",
+"refs": [
+"0x357010"
+],
+"pt": "     Gravação terminada. "
+},
+{
+"addr": "0x2f6044",
+"crc": "2d170e29",
+"refs": [
+"0x35700c"
+],
+"pt": "     Reprodução terminada. "
+},
+{
+"addr": "0x2f6060",
+"crc": "0b7a15cb",
+"refs": [
+"0x357008"
+],
+"pt": "    Reprodução completa. "
+},
+{
+"addr": "0x2f607c",
+"crc": "5e5c847c",
+"refs": [
+"0x357004"
+],
+"pt": "    Tempo de gravação esgotado. "
+},
+{
+"addr": "0x2f6098",
+"crc": "1ae42e69",
+"refs": [
+"0x357000"
+],
+"pt": "      Buffer perdido. "
+},
+{
+"addr": "0x2f60b0",
+"crc": "36a28809",
+"refs": [
+"0x356ffc"
+],
+"pt": "   Gravação cancelada. "
+},
+{
+"addr": "0x2f60c8",
+"crc": "a93f9033",
+"refs": [
+"0x356ff8"
+],
+"pt": "Valor: gravação "
+},
+{
+"addr": "0x2f60dc",
+"crc": "559f5c5c",
+"refs": [
+"0x356ff4"
+],
+"pt": "Valor: loop "
+},
+{
+"addr": "0x2f60ec",
+"crc": "d6de8717",
+"refs": [
+"0x356ff0"
+],
+"pt": "Valor: tamanho da tela "
+},
+{
+"addr": "0x2f6108",
+"crc": "b5de20f4",
+"refs": [
+"0x356fec"
+],
+"pt": "antes de sair. "
+},
+{
+"addr": "0x2f611c",
+"crc": "0b167e86",
+"refs": [
+"0x356fe8"
+],
+"pt": "os dados, salve-os "
+},
+{
+"addr": "0x2f6134",
+"crc": "c1f3080d",
+"refs": [
+"0x356fe4"
+],
+"pt": "Se quiser manter "
+},
+{
+"addr": "0x2f614c",
+"crc": "462c7f31",
+"refs": [
+"0x356fe0"
+],
+"pt": "Sai da sala. "
+},
+{
+"addr": "0x2f6160",
+"crc": "6bf732b9",
+"refs": [
+"0x356fdc"
+],
+"pt": "e outras opções. "
+},
+{
+"addr": "0x2f6174",
+"crc": "eaa5d444",
+"refs": [
+"0x356fd8"
+],
+"pt": "tamanho da tela "
+},
+{
+"addr": "0x2f618c",
+"crc": "74e56f7b",
+"refs": [
+"0x356fd4"
+],
+"pt": "Você pode ajustar o "
+},
+{
+"addr": "0x2f61a0",
+"crc": "c3461055",
+"refs": [
+"0x356fd0"
+],
+"pt": "Reproduz os dados. "
+},
+{
+"addr": "0x2f61b8",
+"crc": "fe255e6d",
+"refs": [
+"0x356fc8"
+],
+"pt": "salvos serão perdidos. "
+},
+{
+"addr": "0x2f61d0",
+"crc": "dd0c766b",
+"refs": [
+"0x356fc4"
+],
+"pt": "Os dados que não forem "
+},
+{
+"addr": "0x2f61e8",
+"crc": "34961476",
+"refs": [
+"0x356fc0"
+],
+"pt": "Salva os dados. "
+},
+{
+"addr": "0x2f61fc",
+"crc": "17a76576",
+"refs": [
+"0x356fbc"
+],
+"pt": "O remix. "
+},
+{
+"addr": "0x2f620c",
+"crc": "54f5f462",
+"refs": [
+"0x356fb8"
+],
+"pt": "Você pode gravar "
+},
+{
+"addr": "0x2f621c",
+"crc": "29c510a5",
+"refs": [
+"0x356fb4"
+],
+"pt": "Entra neste modo. "
+},
+{
+"addr": "0x2f6234",
+"crc": "8974c840",
+"refs": [
+"0x356fb0"
+],
+"pt": "Sair sem salvar? "
+},
+{
+"addr": "0x2f624c",
+"crc": "9a8b9ddd",
+"refs": [
+"0x356fa8"
+],
+"pt": "Há dados não salvos. "
+},
+{
+"addr": "0x2f6264",
+"crc": "ba6f3dc5",
+"refs": [
+"0x356fa4",
+"0x356fac"
+],
+"pt": "Sobrescrever? "
+},
+{
+"addr": "0x2f6278",
+"crc": "87b9be7b",
+"refs": [
+"0x356fa0"
+],
+"pt": "Já existem dados de VJ. "
+},
+{
+"addr": "0x2f628c",
+"crc": "20eb2454",
+"refs": [
+"0x356e7c"
+],
+"pt": "beta test is over."
+},
+{
+"addr": "0x2f62a0",
+"crc": "b061b0f2",
+"refs": [
+"0x356d24"
+],
+"pt": "Sobrescrever?"
+},
+{
+"addr": "0x2f62b0",
+"crc": "4fd532a0",
+"refs": [
+"0x356d20"
+],
+"pt": "Já existem dados de replay."
+},
+{
+"addr": "0x2f62d4",
+"crc": "a71007f6",
+"refs": [
+"0x356d18"
+],
+"pt": "Deseja continuar sem o arquivo?"
+},
+{
+"addr": "0x2f62f8",
+"crc": "34153ff3",
+"refs": [
+"0x356d14"
+],
+"pt": "nem a configuração do modem. "
+},
+{
+"addr": "0x2f631c",
+"crc": "661554cb",
+"refs": [
+"0x356d10"
+],
+"pt": "salvos as IDs dos jogadores"
+},
+{
+"addr": "0x2f6340",
+"crc": "626a633e",
+"refs": [
+"0x356d0c"
+],
+"pt": "arquivo de jogo online, não serão"
+},
+{
+"addr": "0x2f6364",
+"crc": "537e3522",
+"refs": [
+"0x356d08"
+],
+"pt": "AVISO: se jogar online sem um "
+},
+{
+"addr": "0x2f638c",
+"crc": "1f8f5930",
+"refs": [
+"0x356cfc"
+],
+"pt": "Verificando o disco rígido."
+},
+{
+"addr": "0x2f63a8",
+"crc": "871ccaeb",
+"refs": [
+"0x356cb4"
+],
+"pt": "Carregar dados de replay?"
+},
+{
+"addr": "0x2f63c8",
+"crc": "f1a72c02",
+"refs": [
+"0x356ca4"
+],
+"pt": "Carregando dados de replay."
+},
+{
+"addr": "0x2f63e8",
+"crc": "5593a88e",
+"refs": [
+"0x356c84"
+],
+"pt": "disco rígido. Sobrescrever?"
+},
+{
+"addr": "0x2f6408",
+"crc": "00f6d092",
+"refs": [
+"0x356c80"
+],
+"pt": "já existem no "
+},
+{
+"addr": "0x2f6418",
+"crc": "c1e2578a",
+"refs": [
+"0x356c78"
+],
+"pt": "Os dados com esse nome"
+},
+{
+"addr": "0x2f642c",
+"crc": "81af855f",
+"refs": [
+"0x356c6c"
+],
+"pt": "slot para MEMORY CARD %s. "
+},
+{
+"addr": "0x2f644c",
+"crc": "565063e7",
+"refs": [
+"0x356c68"
+],
+"pt": "menos %yKB de memória livre no    "
+},
+{
+"addr": "0x2f6474",
+"crc": "d8eeac92",
+"refs": [
+"0x356c64"
+],
+"pt": "Insira um memory card (PS2) com pelo "
+},
+{
+"addr": "0x2f649c",
+"crc": "90b39b95",
+"refs": [
+"0x356c5c",
+"0x356c70"
+],
+"pt": "Pressione o botão × para continuar."
+},
+{
+"addr": "0x2f64c0",
+"crc": "35aacbaa",
+"refs": [
+"0x356c58"
+],
+"pt": "para MEMORY CARD %s. "
+},
+{
+"addr": "0x2f64d8",
+"crc": "d3967162",
+"refs": [
+"0x356c54"
+],
+"pt": "arquivo de jogo online no slot "
+},
+{
+"addr": "0x2f6504",
+"crc": "f1f7c5bc",
+"refs": [
+"0x356c50"
+],
+"pt": "Insira um memory card (PS2) com um "
+},
+{
+"addr": "0x2f652c",
+"crc": "14e73f07",
+"refs": [
+"0x356c44"
+],
+"pt": "Salvando dados de replay."
+},
+{
+"addr": "0x2f654c",
+"crc": "6bdd9aed",
+"refs": [
+"0x356c38"
+],
+"pt": "Não remova o memory card (PS2)."
+},
+{
+"addr": "0x2f6570",
+"crc": "0d484c79",
+"refs": [
+"0x356c30"
+],
+"pt": "Salvamento automático no memory card "
+},
+{
+"addr": "0x2f659c",
+"crc": "da41b38b",
+"refs": [
+"0x356be8"
+],
+"pt": "salve-os pelo menu principal."
+},
+{
+"addr": "0x2f65c4",
+"crc": "a9be113c",
+"refs": [
+"0x356be4"
+],
+"pt": "Se tiver dados do jogo não salvos,"
+},
+{
+"addr": "0x2f65ec",
+"crc": "81f21987",
+"refs": [
+"0x356be0"
+],
+"pt": "dados do jogo não salvos podem se perder."
+},
+{
+"addr": "0x2f661c",
+"crc": "95863692",
+"refs": [
+"0x356bdc"
+],
+"pt": "AVISO: ao conectar ao Xbox Live,"
+},
+{
+"addr": "0x2f6644",
+"crc": "4e878c93",
+"refs": [
+"0x356bd4"
+],
+"pt": "Não remova o memory card (PS2) ."
+},
+{
+"addr": "0x2f6668",
+"crc": "361d326d",
+"refs": [
+"0x356bd0"
+],
+"pt": "do slot para MEMORY CARD %s. "
+},
+{
+"addr": "0x2f668c",
+"crc": "cba5c7b4",
+"refs": [
+"0x356bcc"
+],
+"pt": "Criando dados no memory card (PS2) "
+},
+{
+"addr": "0x2f66b4",
+"crc": "42cc2df5",
+"refs": [
+"0x356bc4"
+],
+"pt": "(PS2) do slot para MEMORY CARD %s?"
+},
+{
+"addr": "0x2f66dc",
+"crc": "3df60108",
+"refs": [
+"0x356bc0"
+],
+"pt": "Deseja criar dados no memory card "
+},
+{
+"addr": "0x2f6708",
+"crc": "d64657b6",
+"refs": [
+"0x356bb8"
+],
+"pt": "MEMORY CARD %s pronto."
+},
+{
+"addr": "0x2f6720",
+"crc": "b27b1d69",
+"refs": [
+"0x356bb4"
+],
+"pt": "memory card (PS2) do slot para "
+},
+{
+"addr": "0x2f6748",
+"crc": "f980b178",
+"refs": [
+"0x356bb0"
+],
+"pt": "Criação de dados no "
+},
+{
+"addr": "0x2f6764",
+"crc": "b8c31096",
+"refs": [
+"0x356ba8"
+],
+"pt": "(PS2) do slot para MEMORY CARD %s!"
+},
+{
+"addr": "0x2f678c",
+"crc": "b5d2f7bf",
+"refs": [
+"0x356ba4"
+],
+"pt": "Erro ao criar dados no memory card "
+},
+{
+"addr": "0x2f67b8",
+"crc": "1009202e",
+"refs": [
+"0x356b84"
+],
+"pt": "para MEMORY CARD %s."
+},
+{
+"addr": "0x2f67d0",
+"crc": "2a200614",
+"refs": [
+"0x356b80"
+],
+"pt": "memory card (PS2) do slot "
+},
+{
+"addr": "0x2f67f4",
+"crc": "ecdd56bc",
+"refs": [
+"0x356b7c"
+],
+"pt": "os carros no arquivo carregado do"
+},
+{
+"addr": "0x2f681c",
+"crc": "0ad41016",
+"refs": [
+"0x356b78"
+],
+"pt": "ERRO: dados não encontrados para "
+},
+{
+"addr": "0x2f6844",
+"crc": "a164b2f8",
+"refs": [
+"0x356b60"
+],
+"pt": "da partida?"
+},
+{
+"addr": "0x2f6854",
+"crc": "c79d9ba9",
+"refs": [
+"0x356b5c"
+],
+"pt": "Criar um novo arquivo salvo"
+},
+{
+"addr": "0x2f6878",
+"crc": "0d41a554",
+"refs": [
+"0x356b58"
+],
+"pt": "partida no disco rígido."
+},
+{
+"addr": "0x2f6894",
+"crc": "c4a17dbd",
+"refs": [
+"0x356b54"
+],
+"pt": "Não foi possível encontrar dados da"
+},
+{
+"addr": "0x2f68bc",
+"crc": "84204116",
+"refs": [
+"0x356b40"
+],
+"pt": "Não há dados de replay carregáveis"
+},
+{
+"addr": "0x2f68e4",
+"crc": "c16caa08",
+"refs": [
+"0x356b14"
+],
+"pt": "Sobrescrever os dados no disco rígido?"
+},
+{
+"addr": "0x2f6910",
+"crc": "22d6ba5c",
+"refs": [
+"0x356b0c",
+"0x356b44"
+],
+"pt": "no disco rígido."
+},
+{
+"addr": "0x2f6924",
+"crc": "da1f6a43",
+"refs": [
+"0x356b08"
+],
+"pt": "Erro ao verificar o arquivo"
+},
+{
+"addr": "0x2f6940",
+"crc": "e8a3bf92",
+"refs": [
+"0x356ae4"
+],
+"pt": "memory card (PS2) no slot para "
+},
+{
+"addr": "0x2f6968",
+"crc": "f33dd391",
+"refs": [
+"0x356ad8"
+],
+"pt": "da partida no disco rígido."
+},
+{
+"addr": "0x2f6988",
+"crc": "2574aba7",
+"refs": [
+"0x356ad4"
+],
+"pt": "Não foi possível encontrar dados"
+},
+{
+"addr": "0x2f69a8",
+"crc": "cb557201",
+"refs": [
+"0x356ab8"
+],
+"pt": "partida no disco rígido."
+},
+{
+"addr": "0x2f69c8",
+"crc": "3de93f41",
+"refs": [
+"0x356ab4"
+],
+"pt": "Não foi possível encontrar dados da"
+},
+{
+"addr": "0x2f69ec",
+"crc": "83b22c94",
+"refs": [
+"0x356a9c"
+],
+"pt": "partida do disco rígido."
+},
+{
+"addr": "0x2f6a0c",
+"crc": "31b256e1",
+"refs": [
+"0x356a98"
+],
+"pt": "Não foi possível carregar dados da"
+},
+{
+"addr": "0x2f6a30",
+"crc": "9eb0f803",
+"refs": [
+"0x356a8c"
+],
+"pt": "remova o memory card (PS2)."
+},
+{
+"addr": "0x2f6a50",
+"crc": "da487608",
+"refs": [
+"0x356a88"
+],
+"pt": "arquivo. Não desligue o console nem"
+},
+{
+"addr": "0x2f6a74",
+"crc": "55b7d381",
+"refs": [
+"0x356a84"
+],
+"pt": "salvos automaticamente neste"
+},
+{
+"addr": "0x2f6a98",
+"crc": "0497a806",
+"refs": [
+"0x356a80"
+],
+"pt": "Ao jogar online, os dados serão"
+},
+{
+"addr": "0x2f6ac0",
+"crc": "40da67d7",
+"refs": [
+"0x356a78"
+],
+"pt": "Os dados da partida foram salvos."
+},
+{
+"addr": "0x2f6aec",
+"crc": "cdb9aed1",
+"refs": [
+"0x356a64"
+],
+"pt": "Salvando dados da partida."
+},
+{
+"addr": "0x2f6b0c",
+"crc": "2ccfcc16",
+"refs": [
+"0x356a3c"
+],
+"pt": "disco rígido."
+},
+{
+"addr": "0x2f6b1c",
+"crc": "0caf728d",
+"refs": [
+"0x356a38"
+],
+"pt": "Os dados de replay serão salvos no"
+},
+{
+"addr": "0x2f6b48",
+"crc": "21e374de",
+"refs": [
+"0x356a30"
+],
+"pt": "Os dados da partida foram carregados."
+},
+{
+"addr": "0x2f6b70",
+"crc": "9c120d91",
+"refs": [
+"0x356a20",
+"0x356a68",
+"0x356c48",
+"0x356ca8",
+"0x356d00"
+],
+"pt": "Não desligue o console Xbox."
+},
+{
+"addr": "0x2f6b8c",
+"crc": "5814a61c",
+"refs": [
+"0x356a1c"
+],
+"pt": "Carregando dados da partida."
+},
+{
+"addr": "0x2f6bac",
+"crc": "467fece4",
+"refs": [
+"0x3569f8"
+],
+"pt": "disco rígido?"
+},
+{
+"addr": "0x2f6bbc",
+"crc": "b4cb5187",
+"refs": [
+"0x3569f4"
+],
+"pt": "Carregar os dados da partida do"
+},
+{
+"addr": "0x2f6be4",
+"crc": "98282473",
+"refs": [
+"0x3569e0"
+],
+"pt": "Continuar sem salvar?"
+},
+{
+"addr": "0x2f6c00",
+"crc": "0fd76d70",
+"refs": [
+"0x3569dc"
+],
+"pt": "serão perdidos."
+},
+{
+"addr": "0x2f6c10",
+"crc": "b54ee363",
+"refs": [
+"0x3569d8"
+],
+"pt": "Se os dados da partida não forem salvos,"
+},
+{
+"addr": "0x2f6c3c",
+"crc": "97fd4874",
+"refs": [
+"0x3569d0"
+],
+"pt": "Deseja criar um novo arquivo?"
+},
+{
+"addr": "0x2f6c60",
+"crc": "772026eb",
+"refs": [
+"0x3569cc",
+"0x356c34"
+],
+"pt": "(PS2) do slot para MEMORY CARD %s. "
+},
+{
+"addr": "0x2f6c8c",
+"crc": "b8454d32",
+"refs": [
+"0x3569c8"
+],
+"pt": "de jogo online no memory card "
+},
+{
+"addr": "0x2f6cb4",
+"crc": "5e498ee9",
+"refs": [
+"0x3569c4"
+],
+"pt": "ERRO: nenhum arquivo encontrado"
+},
+{
+"addr": "0x2f6cdc",
+"crc": "59c31261",
+"refs": [
+"0x3569b8"
+],
+"pt": "memory card (PS2) nos slots para "
+},
+{
+"addr": "0x2f6d00",
+"crc": "99e081ca",
+"refs": [
+"0x3569b4",
+"0x356ae0"
+],
+"pt": "ERRO: não há nenhum "
+},
+{
+"addr": "0x2f6d20",
+"crc": "f67cb6e5",
+"refs": [
+"0x356950"
+],
+"pt": "Deseja entrar como <%s>?"
+},
+{
+"addr": "0x2f6d3c",
+"crc": "eeec1869",
+"refs": [
+"0x35694c"
+],
+"pt": "Você aceitou um convite."
+},
+{
+"addr": "0x2f6d5c",
+"crc": "04fd5c2f",
+"refs": [
+"0x356928"
+],
+"pt": "Começar o jogo sem criar dados do jogo?"
+},
+{
+"addr": "0x2f6d8c",
+"crc": "80a8910e",
+"refs": [
+"0x356904"
+],
+"pt": "Começar o jogo sem carregar dados do jogo?"
+},
+{
+"addr": "0x2f6dbc",
+"crc": "28d36df0",
+"refs": [
+"0x3568e0"
+],
+"pt": "Carregar dados do jogo?"
+},
+{
+"addr": "0x2f6dd8",
+"crc": "9d8590b6",
+"refs": [
+"0x3568b8",
+"0x3568cc",
+"0x356b94"
+],
+"pt": "É preciso liberar mais %y blocos."
+},
+{
+"addr": "0x2f6df8",
+"crc": "c020f889",
+"refs": [
+"0x3568b4",
+"0x3568c8",
+"0x356b90"
+],
+"pt": "para salvar os dados de replay."
+},
+{
+"addr": "0x2f6e24",
+"crc": "014618c6",
+"refs": [
+"0x3568ac",
+"0x3568c0",
+"0x3568d4",
+"0x356b00",
+"0x356b9c"
+],
+"pt": "ou \t1 para liberar mais blocos."
+},
+{
+"addr": "0x2f6e48",
+"crc": "895d37da",
+"refs": [
+"0x3568a8",
+"0x3568bc",
+"0x3568d0",
+"0x356afc",
+"0x356b98"
+],
+"pt": "Pressione \t0 para continuar sem salvar"
+},
+{
+"addr": "0x2f6e70",
+"crc": "f1113773",
+"refs": [
+"0x3568a4",
+"0x356af8"
+],
+"pt": "Você precisa liberar mais %y blocos."
+},
+{
+"addr": "0x2f6e98",
+"crc": "7febe4b6",
+"refs": [
+"0x3568a0",
+"0x356af4"
+],
+"pt": "para salvar partidas."
+},
+{
+"addr": "0x2f6eb0",
+"crc": "7e70ef71",
+"refs": [
+"0x35689c",
+"0x3568b0",
+"0x3568c4",
+"0x356af0",
+"0x356b8c"
+],
+"pt": "O Xbox não tem blocos livres suficientes"
+},
+{
+"addr": "0x2f6edc",
+"crc": "585f5909",
+"refs": [
+"0x356880"
+],
+"pt": "Erro ao criar dados do jogo."
+},
+{
+"addr": "0x2f6efc",
+"crc": "788de01f",
+"refs": [
+"0x35685c"
+],
+"pt": "Dados do jogo criados."
+},
+{
+"addr": "0x2f6f18",
+"crc": "56cd006b",
+"refs": [
+"0x356834"
+],
+"pt": "Criar novos dados do jogo?"
+},
+{
+"addr": "0x2f6f38",
+"crc": "b00111a7",
+"refs": [
+"0x356828",
+"0x356ce0"
+],
+"pt": "Pressione \t0 para continuar."
+},
+{
+"addr": "0x2f6f58",
+"crc": "d0399a2f",
+"refs": [
+"0x356824",
+"0x356cdc"
+],
+"pt": "Falha ao carregar auto modellista."
+},
+{
+"addr": "0x2f6f7c",
+"crc": "b8458b85",
+"refs": [
+"0x356808"
+],
+"pt": "Dados do jogo carregados."
+},
+{
+"addr": "0x2f6f9c",
+"crc": "adc0df60",
+"refs": [
+"0x3567b4"
+],
+"pt": "de alto desempenho. "
+},
+{
+"addr": "0x2f6fb4",
+"crc": "a26e23f6",
+"refs": [
+"0x3567b0"
+],
+"pt": "além de rodas comuns "
+},
+{
+"addr": "0x2f6fd0",
+"crc": "9699e261",
+"refs": [
+"0x3567ac"
+],
+"pt": "competições de alto nível, "
+},
+{
+"addr": "0x2f6ff0",
+"crc": "314a71cc",
+"refs": [
+"0x3567a8"
+],
+"pt": "Fornece rodas de F1 e outras "
+},
+{
+"addr": "0x2f7010",
+"crc": "37cc6786",
+"refs": [
+"0x3567a0"
+],
+"pt": "a tornaram conhecida. "
+},
+{
+"addr": "0x2f7028",
+"crc": "f2f186b2",
+"refs": [
+"0x35679c"
+],
+"pt": "Gram Lights TE37 foram as que "
+},
+{
+"addr": "0x2f704c",
+"crc": "4eb0bc58",
+"refs": [
+"0x356798"
+],
+"pt": "até esportivos. As rodas "
+},
+{
+"addr": "0x2f706c",
+"crc": "a963fb49",
+"refs": [
+"0x356790"
+],
+"pt": "Tem peças para todo tipo de carro, "
+},
+{
+"addr": "0x2f7094",
+"crc": "dd4fc6d1",
+"refs": [
+"0x356788"
+],
+"pt": "por seu ótimo controle. "
+},
+{
+"addr": "0x2f70ac",
+"crc": "5626bcdb",
+"refs": [
+"0x356784"
+],
+"pt": "não deixaram de ser elogiadas "
+},
+{
+"addr": "0x2f70d0",
+"crc": "2211ef83",
+"refs": [
+"0x356780"
+],
+"pt": "ao mercado em 1977 e desde então "
+},
+{
+"addr": "0x2f70f0",
+"crc": "9dad518e",
+"refs": [
+"0x35677c"
+],
+"pt": "As rodas Equip Series chegaram "
+},
+{
+"addr": "0x2f7114",
+"crc": "c822b812",
+"refs": [
+"0x356774"
+],
+"pt": "como as Mark I-III. "
+},
+{
+"addr": "0x2f712c",
+"crc": "99592c5d",
+"refs": [
+"0x356770"
+],
+"pt": "famosas ao longo do tempo, "
+},
+{
+"addr": "0x2f714c",
+"crc": "9fd06dff",
+"refs": [
+"0x35676c"
+],
+"pt": "A SSR fabricou muitas rodas "
+},
+{
+"addr": "0x2f716c",
+"crc": "fb390356",
+"refs": [
+"0x356764"
+],
+"pt": "num clássico. "
+},
+{
+"addr": "0x2f7180",
+"crc": "df866591",
+"refs": [
+"0x356760"
+],
+"pt": "a 8-Spork, que já se tornou "
+},
+{
+"addr": "0x2f71a8",
+"crc": "5a540916",
+"refs": [
+"0x35675c"
+],
+"pt": "A RSWatanabe criou em 1968 "
+},
+{
+"addr": "0x2f71c8",
+"crc": "3f7e1e35",
+"refs": [
+"0x356754"
+],
+"pt": "fabricantes. "
+},
+{
+"addr": "0x2f71d8",
+"crc": "d2086747",
+"refs": [
+"0x356750"
+],
+"pt": "modelos Lotus e Alpha e outros "
+},
+{
+"addr": "0x2f71f8",
+"crc": "c6a6bdd7",
+"refs": [
+"0x35674c"
+],
+"pt": "Fornece defletores para alguns "
+},
+{
+"addr": "0x2f7220",
+"crc": "62c50328",
+"refs": [
+"0x356744"
+],
+"pt": "garantem durabilidade e refrigeração. "
+},
+{
+"addr": "0x2f7248",
+"crc": "999d5767",
+"refs": [
+"0x356740"
+],
+"pt": "o chassi. As rodas AVS e Advan "
+},
+{
+"addr": "0x2f726c",
+"crc": "dafa8a56",
+"refs": [
+"0x35673c"
+],
+"pt": "A Yokohama Rubber ajusta por completo "
+},
+{
+"addr": "0x2f7294",
+"crc": "8de9a696",
+"refs": [
+"0x3566c8"
+],
+"pt": "de gases. "
+},
+{
+"addr": "0x2f72a0",
+"crc": "0b860e79",
+"refs": [
+"0x3566c4"
+],
+"pt": "terminal 5ZIGEN de escape eficiente "
+},
+{
+"addr": "0x2f72c4",
+"crc": "5487b876",
+"refs": [
+"0x3566c0"
+],
+"pt": "permite desenvolver a série "
+},
+{
+"addr": "0x2f72e8",
+"crc": "91dd329e",
+"refs": [
+"0x3566bc"
+],
+"pt": "Sua ampla experiência em corridas "
+},
+{
+"addr": "0x2f730c",
+"crc": "533976d1",
+"refs": [
+"0x3566b4"
+],
+"pt": "para dirigir na cidade. "
+},
+{
+"addr": "0x2f732c",
+"crc": "40ead839",
+"refs": [
+"0x3566b0"
+],
+"pt": "desempenho, como o Exmag GTII, "
+},
+{
+"addr": "0x2f7350",
+"crc": "d1d6b2b5",
+"refs": [
+"0x3566ac"
+],
+"pt": "Desenvolve silenciosos de alto "
+},
+{
+"addr": "0x2f7374",
+"crc": "0b7a2f0b",
+"refs": [
+"0x3566a4"
+],
+"pt": "outras peças. "
+},
+{
+"addr": "0x2f7384",
+"crc": "679da55a",
+"refs": [
+"0x3566a0"
+],
+"pt": "e catalisadores esportivos, entre "
+},
+{
+"addr": "0x2f73a8",
+"crc": "e5e77687",
+"refs": [
+"0x35669c"
+],
+"pt": "seus próprios silenciosos Legalis "
+},
+{
+"addr": "0x2f73cc",
+"crc": "676b318d",
+"refs": [
+"0x356698"
+],
+"pt": "Este grande fabricante oferece "
+},
+{
+"addr": "0x2f73f0",
+"crc": "13a279bd",
+"refs": [
+"0x35668c"
+],
+"pt": "até turbinas T88 e câmbios "
+},
+{
+"addr": "0x2f740c",
+"crc": "49617694",
+"refs": [
+"0x356688"
+],
+"pt": "desde silenciosos e medidores "
+},
+{
+"addr": "0x2f7430",
+"crc": "847431bc",
+"refs": [
+"0x356684"
+],
+"pt": "Oferece todo tipo de peça: "
+},
+{
+"addr": "0x2f7450",
+"crc": "164135b0",
+"refs": [
+"0x356678"
+],
+"pt": "qualquer situação, "
+},
+{
+"addr": "0x2f746c",
+"crc": "445643d4",
+"refs": [
+"0x356674"
+],
+"pt": "Oferece peças de ajuste para "
+},
+{
+"addr": "0x2f748c",
+"crc": "dcd45fba",
+"refs": [
+"0x35666c"
+],
+"pt": "turbinas AX e amortecedores N1. "
+},
+{
+"addr": "0x2f74b0",
+"crc": "3fdc8cb9",
+"refs": [
+"0x356668"
+],
+"pt": "outras peças, silenciosos N1, "
+},
+{
+"addr": "0x2f74d4",
+"crc": "85cb5d03",
+"refs": [
+"0x356664"
+],
+"pt": "corridas para desenvolver, entre "
+},
+{
+"addr": "0x2f74f8",
+"crc": "030d134f",
+"refs": [
+"0x356660"
+],
+"pt": "Aproveita sua experiência nas "
+},
+{
+"addr": "0x2f751c",
+"crc": "3e87cdef",
+"refs": [
+"0x356658"
+],
+"pt": "silenciosos de alta potência. "
+},
+{
+"addr": "0x2f7540",
+"crc": "2b341cd1",
+"refs": [
+"0x356654"
+],
+"pt": "desde turbinas GT até "
+},
+{
+"addr": "0x2f755c",
+"crc": "1b2c0699",
+"refs": [
+"0x356650"
+],
+"pt": "Produz uma grande variedade de peças: "
+},
+{
+"addr": "0x2f7584",
+"crc": "1ebf4848",
+"refs": [
+"0x356648"
+],
+"pt": "ao dos de corrida. "
+},
+{
+"addr": "0x2f759c",
+"crc": "4e5273ca",
+"refs": [
+"0x356644"
+],
+"pt": "em geral, com projeto muito parecido "
+},
+{
+"addr": "0x2f75c4",
+"crc": "1e00618d",
+"refs": [
+"0x356640"
+],
+"pt": "e duráveis para o público "
+},
+{
+"addr": "0x2f75e4",
+"crc": "9cab1246",
+"refs": [
+"0x35663c"
+],
+"pt": "Fabrica amortecedores confiáveis "
+},
+{
+"addr": "0x2f7604",
+"crc": "502b3b31",
+"refs": [
+"0x356634"
+],
+"pt": "de carro. "
+},
+{
+"addr": "0x2f7610",
+"crc": "4f839ca9",
+"refs": [
+"0x356630"
+],
+"pt": "e 20 níveis para todo tipo "
+},
+{
+"addr": "0x2f7630",
+"crc": "d7d142ee",
+"refs": [
+"0x35662c"
+],
+"pt": "personalizados de cilindro único "
+},
+{
+"addr": "0x2f7654",
+"crc": "66b1495b",
+"refs": [
+"0x356628"
+],
+"pt": "Oferece kits de amortecedores "
+},
+{
+"addr": "0x2f7678",
+"crc": "b3092e85",
+"refs": [
+"0x356620"
+],
+"pt": "em todo tipo de situação. "
+},
+{
+"addr": "0x2f7698",
+"crc": "d03140a7",
+"refs": [
+"0x35661c"
+],
+"pt": "que oferecem controle ideal "
+},
+{
+"addr": "0x2f76b8",
+"crc": "85f66d93",
+"refs": [
+"0x356618"
+],
+"pt": "para qualquer cenário e carro, "
+},
+{
+"addr": "0x2f76dc",
+"crc": "915f845f",
+"refs": [
+"0x356614"
+],
+"pt": "Fornece kits de amortecedores "
+},
+{
+"addr": "0x2f7704",
+"crc": "9f21db63",
+"refs": [
+"0x35660c"
+],
+"pt": "carro e cenário. "
+},
+{
+"addr": "0x2f7718",
+"crc": "744a77aa",
+"refs": [
+"0x356608"
+],
+"pt": "de temperatura amplas para cada "
+},
+{
+"addr": "0x2f773c",
+"crc": "c52103ef",
+"refs": [
+"0x356604"
+],
+"pt": "Oferece freios suaves com faixas "
+},
+{
+"addr": "0x2f7760",
+"crc": "74383b5f",
+"refs": [
+"0x3565fc"
+],
+"pt": "absoluto em qualquer cenário. "
+},
+{
+"addr": "0x2f7784",
+"crc": "48c5f6e2",
+"refs": [
+"0x3565f8"
+],
+"pt": "que proporcionam controle "
+},
+{
+"addr": "0x2f77a4",
+"crc": "2277ba31",
+"refs": [
+"0x3565f4"
+],
+"pt": "Oferece diversas pastilhas de freio "
+},
+{
+"addr": "0x2f77c8",
+"crc": "2d765d33",
+"refs": [
+"0x3565ec"
+],
+"pt": "de corrida. "
+},
+{
+"addr": "0x2f77d8",
+"crc": "5bf5083e",
+"refs": [
+"0x3565e8"
+],
+"pt": "a série MA45B para carros "
+},
+{
+"addr": "0x2f77f4",
+"crc": "cf32d747",
+"refs": [
+"0x3565e4"
+],
+"pt": "para qualquer situação, incluindo "
+},
+{
+"addr": "0x2f781c",
+"crc": "d38b3e7a",
+"refs": [
+"0x3565e0"
+],
+"pt": "Oferece pastilhas de freio ideais "
+},
+{
+"addr": "0x2f7840",
+"crc": "5a22f9b6",
+"refs": [
+"0x3565d8"
+],
+"pt": "realizada ao redor do mundo. "
+},
+{
+"addr": "0x2f7860",
+"crc": "5c8e2ab5",
+"refs": [
+"0x3565d4"
+],
+"pt": "cada corrida de carros já "
+},
+{
+"addr": "0x2f7884",
+"crc": "0124d6ee",
+"refs": [
+"0x3565d0"
+],
+"pt": "A Goodyear participou de "
+},
+{
+"addr": "0x2f78a4",
+"crc": "8bf66d77",
+"refs": [
+"0x3565c8"
+],
+"pt": "de 100 anos. "
+},
+{
+"addr": "0x2f78b4",
+"crc": "3d779754",
+"refs": [
+"0x3565c4"
+],
+"pt": "A Michelin lidera há mais "
+},
+{
+"addr": "0x2f78d8",
+"crc": "09e13d1b",
+"refs": [
+"0x3565c0"
+],
+"pt": "os pneus de desenho assimétrico, "
+},
+{
+"addr": "0x2f7904",
+"crc": "a99c8741",
+"refs": [
+"0x3565bc"
+],
+"pt": "Uma das primeiras a adotar "
+},
+{
+"addr": "0x2f7920",
+"crc": "d87e13f7",
+"refs": [
+"0x3565b4"
+],
+"pt": "dos pilotos. "
+},
+{
+"addr": "0x2f7934",
+"crc": "0b399df1",
+"refs": [
+"0x3565b0"
+],
+"pt": "de produtos que coloca à disposição "
+},
+{
+"addr": "0x2f795c",
+"crc": "c4ee44bf",
+"refs": [
+"0x3565ac"
+],
+"pt": "muito conhecida pela grande linha "
+},
+{
+"addr": "0x2f797c",
+"crc": "e3d8d03e",
+"refs": [
+"0x3565a8"
+],
+"pt": "cartão de visita. Também é "
+},
+{
+"addr": "0x2f79a4",
+"crc": "80226cc0",
+"refs": [
+"0x3565a4"
+],
+"pt": "Sua linha de pneus PROXES é seu "
+},
+{
+"addr": "0x2f79cc",
+"crc": "98e763c4",
+"refs": [
+"0x35659c"
+],
+"pt": "os versáteis pneus Azenis. "
+},
+{
+"addr": "0x2f79f4",
+"crc": "c15f2bc9",
+"refs": [
+"0x356598"
+],
+"pt": "em corridas da Falken ajudou a criar "
+},
+{
+"addr": "0x2f7a1c",
+"crc": "c312c21b",
+"refs": [
+"0x356594"
+],
+"pt": "A rica e variada experiência "
+},
+{
+"addr": "0x2f7a40",
+"crc": "91bc51e7",
+"refs": [
+"0x35658c"
+],
+"pt": "dos pilotos de circuito. "
+},
+{
+"addr": "0x2f7a60",
+"crc": "2d6ef76f",
+"refs": [
+"0x356588"
+],
+"pt": "de grande aderência, os preferidos "
+},
+{
+"addr": "0x2f7a80",
+"crc": "f99b3741",
+"refs": [
+"0x356584"
+],
+"pt": "semiprofissionais D01, 93J e 98J "
+},
+{
+"addr": "0x2f7aa4",
+"crc": "5c8e798f",
+"refs": [
+"0x356580"
+],
+"pt": "Fabrica pneus "
+},
+{
+"addr": "0x2f7abc",
+"crc": "4d20a4e6",
+"refs": [
+"0x356578"
+],
+"pt": "ou semimacios, por exemplo). "
+},
+{
+"addr": "0x2f7adc",
+"crc": "59cd92b0",
+"refs": [
+"0x356574"
+],
+"pt": "pneus de todo tipo (radiais "
+},
+{
+"addr": "0x2f7b00",
+"crc": "11d3647b",
+"refs": [
+"0x356570"
+],
+"pt": "A pioneira série ADVAN tem "
+},
+{
+"addr": "0x2f7b24",
+"crc": "034af798",
+"refs": [
+"0x356568"
+],
+"pt": "das condições do tempo. "
+},
+{
+"addr": "0x2f7b4c",
+"crc": "348854ce",
+"refs": [
+"0x356564"
+],
+"pt": "independentemente "
+},
+{
+"addr": "0x2f7b60",
+"crc": "b312544b",
+"refs": [
+"0x356560"
+],
+"pt": "o máximo desempenho "
+},
+{
+"addr": "0x2f7b78",
+"crc": "2c2af696",
+"refs": [
+"0x35655c"
+],
+"pt": "de F1, garante alcançar sempre "
+},
+{
+"addr": "0x2f7b9c",
+"crc": "32f98623",
+"refs": [
+"0x356558"
+],
+"pt": "Esta série Potenza, tetracampeã "
+},
+{
+"addr": "0x2f7bc0",
+"crc": "e40d2bcd",
+"refs": [
+"0x3562f8"
+],
+"pt": "e agressivas para o Viper. "
+},
+{
+"addr": "0x2f7bdc",
+"crc": "1ed3807f",
+"refs": [
+"0x3562f4"
+],
+"pt": "produz peças aerodinâmicas inovadoras "
+},
+{
+"addr": "0x2f7bfc",
+"crc": "274e18dd",
+"refs": [
+"0x3562f0"
+],
+"pt": "Esta empresa holandesa "
+},
+{
+"addr": "0x2f7c18",
+"crc": "6d6eccea",
+"refs": [
+"0x3562e8"
+],
+"pt": "com proteção contra impactos. "
+},
+{
+"addr": "0x2f7c38",
+"crc": "ba07fc63",
+"refs": [
+"0x3562e4"
+],
+"pt": "kits aerodinâmicos de poliuretano "
+},
+{
+"addr": "0x2f7c54",
+"crc": "38700e28",
+"refs": [
+"0x3562e0"
+],
+"pt": "dos EUA fabrica exclusivos "
+},
+{
+"addr": "0x2f7c74",
+"crc": "60ffe114",
+"refs": [
+"0x3562dc"
+],
+"pt": "Este grande fabricante "
+},
+{
+"addr": "0x2f7c90",
+"crc": "ec6b3155",
+"refs": [
+"0x3562d4"
+],
+"pt": "fabricar peças GM oficiais. "
+},
+{
+"addr": "0x2f7cb0",
+"crc": "02f44dab",
+"refs": [
+"0x3562d0"
+],
+"pt": "de história nas corridas para "
+},
+{
+"addr": "0x2f7cd4",
+"crc": "0dc10bb2",
+"refs": [
+"0x3562cc"
+],
+"pt": "A RK Sport aproveita seus 25 anos "
+},
+{
+"addr": "0x2f7cf8",
+"crc": "38db21b5",
+"refs": [
+"0x3562b4"
+],
+"pt": "o Mustang Cobra desde 1993. "
+},
+{
+"addr": "0x2f7d18",
+"crc": "92756fa9",
+"refs": [
+"0x3562b0"
+],
+"pt": "da Ford vem aprimorando "
+},
+{
+"addr": "0x2f7d38",
+"crc": "d8eb4569",
+"refs": [
+"0x3562ac"
+],
+"pt": "A Equipe de Veículos Especiais "
+},
+{
+"addr": "0x2f7d5c",
+"crc": "b740bcd9",
+"refs": [
+"0x3562a4"
+],
+"pt": "que lembram peças de conceito. "
+},
+{
+"addr": "0x2f7d80",
+"crc": "bef40d4f",
+"refs": [
+"0x3562a0"
+],
+"pt": "aerodinâmicas com designs inovadores "
+},
+{
+"addr": "0x2f7da8",
+"crc": "92b6b3ff",
+"refs": [
+"0x35629c"
+],
+"pt": "Fabrica principalmente peças "
+},
+{
+"addr": "0x2f7dc8",
+"crc": "e7d8617b",
+"refs": [
+"0x356294"
+],
+"pt": "Corvettes e Mustangs."
+},
+{
+"addr": "0x2f7de0",
+"crc": "0cd3bff8",
+"refs": [
+"0x356290"
+],
+"pt": "e suspensões de Camaros, "
+},
+{
+"addr": "0x2f7dfc",
+"crc": "82f47f31",
+"refs": [
+"0x35628c"
+],
+"pt": "profissional fornece silenciosos "
+},
+{
+"addr": "0x2f7e20",
+"crc": "31484779",
+"refs": [
+"0x356288"
+],
+"pt": "Este fornecedor japonês"
+},
+{
+"addr": "0x2f7e3c",
+"crc": "efb59ada",
+"refs": [
+"0x356280"
+],
+"pt": "de refrigeração e seu \"downforce\"."
+},
+{
+"addr": "0x2f7e60",
+"crc": "38705423",
+"refs": [
+"0x35627c"
+],
+"pt": "conhecidas por sua eficiência "
+},
+{
+"addr": "0x2f7e80",
+"crc": "73d7707d",
+"refs": [
+"0x356278"
+],
+"pt": "de elegância funcional, "
+},
+{
+"addr": "0x2f7e9c",
+"crc": "282885a7",
+"refs": [
+"0x356274"
+],
+"pt": "Projetista de peças aerodinâmicas "
+},
+{
+"addr": "0x2f7eb8",
+"crc": "6be71511",
+"refs": [
+"0x35626c"
+],
+"pt": "GT, entre eles, Le Mans. "
+},
+{
+"addr": "0x2f7ed4",
+"crc": "9db155a7",
+"refs": [
+"0x356268"
+],
+"pt": "qual ganhou vários títulos "
+},
+{
+"addr": "0x2f7ef8",
+"crc": "b3b2eeba",
+"refs": [
+"0x356264"
+],
+"pt": "A DWS fabricou o Viper GTS-R, o "
+},
+{
+"addr": "0x2f7f1c",
+"crc": "447a7888",
+"refs": [
+"0x35625c"
+],
+"pt": "O C5R venceu a classe GTS em 2001-02. "
+},
+{
+"addr": "0x2f7f44",
+"crc": "a53f0f72",
+"refs": [
+"0x356258"
+],
+"pt": "correm nas 24 Horas de Le Mans. "
+},
+{
+"addr": "0x2f7f6c",
+"crc": "b0d4dcaf",
+"refs": [
+"0x356254"
+],
+"pt": "O Cadillac e o Corvette C5R "
+},
+{
+"addr": "0x2f7f8c",
+"crc": "c90759be",
+"refs": [
+"0x35624c"
+],
+"pt": "faz de 0 a 60 em 2,8 segundos. "
+},
+{
+"addr": "0x2f7fac",
+"crc": "66650b3f",
+"refs": [
+"0x356248"
+],
+"pt": "aerodinâmicas. Seu motor de 1000HP "
+},
+{
+"addr": "0x2f7fcc",
+"crc": "7af25df6",
+"refs": [
+"0x356244"
+],
+"pt": "O SC Stage III Viper tem peças "
+},
+{
+"addr": "0x2f7fec",
+"crc": "eadaeb51",
+"refs": [
+"0x35623c"
+],
+"pt": "para poder acessá-lo. "
+},
+{
+"addr": "0x2f8008",
+"crc": "955566a6",
+"refs": [
+"0x356238"
+],
+"pt": "É preciso cumprir certas condições "
+},
+{
+"addr": "0x2f8030",
+"crc": "98567cf3",
+"refs": [
+"0x35622c"
+],
+"pt": "da Auto Modellista. "
+},
+{
+"addr": "0x2f8048",
+"crc": "bc2cce8c",
+"refs": [
+"0x356228"
+],
+"pt": "Peças de criação original "
+},
+{
+"addr": "0x2f8068",
+"crc": "69c18cdf",
+"refs": [
+"0x356220"
+],
+"pt": "às rodas Gram Lights TE37. "
+},
+{
+"addr": "0x2f808c",
+"crc": "82143686",
+"refs": [
+"0x35621c"
+],
+"pt": "até esportivos. Sua fama se deve "
+},
+{
+"addr": "0x2f80b0",
+"crc": "cdc3d90f",
+"refs": [
+"0x356218",
+"0x356794"
+],
+"pt": "de veículos: desde vans "
+},
+{
+"addr": "0x2f80d4",
+"crc": "5eb4b398",
+"refs": [
+"0x356214"
+],
+"pt": "Tem peças para todo tipo "
+},
+{
+"addr": "0x2f80f8",
+"crc": "15dac336",
+"refs": [
+"0x35620c"
+],
+"pt": "da Mitsubishi desde 1984. "
+},
+{
+"addr": "0x2f8114",
+"crc": "f35238ca",
+"refs": [
+"0x356208"
+],
+"pt": "às competições de automobilismo "
+},
+{
+"addr": "0x2f8134",
+"crc": "9996744a",
+"refs": [
+"0x356204"
+],
+"pt": "A Ralliart vem se associando "
+},
+{
+"addr": "0x2f8154",
+"crc": "cdb74fd3",
+"refs": [
+"0x3561fc"
+],
+"pt": "ajuste dos Honda. "
+},
+{
+"addr": "0x2f816c",
+"crc": "69b42ea4",
+"refs": [
+"0x3561f8"
+],
+"pt": "variedade de peças para um melhor "
+},
+{
+"addr": "0x2f8190",
+"crc": "b5d09eb3",
+"refs": [
+"0x3561f4"
+],
+"pt": "de Fórmula 1 também oferece grande "
+},
+{
+"addr": "0x2f81b4",
+"crc": "5405206d",
+"refs": [
+"0x3561f0"
+],
+"pt": "Este fornecedor de motores campeões "
+},
+{
+"addr": "0x2f81dc",
+"crc": "42835c0f",
+"refs": [
+"0x3561e8"
+],
+"pt": "sobretudo para o NSX. "
+},
+{
+"addr": "0x2f81f8",
+"crc": "10502c3c",
+"refs": [
+"0x3561e4"
+],
+"pt": "produzir peças aerodinâmicas, "
+},
+{
+"addr": "0x2f821c",
+"crc": "7d6be342",
+"refs": [
+"0x3561e0"
+],
+"pt": "japonês de Grand Touring para "
+},
+{
+"addr": "0x2f8240",
+"crc": "4f9bdfda",
+"refs": [
+"0x3561dc"
+],
+"pt": "das carrocerias do campeonato "
+},
+{
+"addr": "0x2f8264",
+"crc": "3c0a8f9c",
+"refs": [
+"0x3561d8"
+],
+"pt": "Usa os resultados "
+},
+{
+"addr": "0x2f827c",
+"crc": "7bb03a96",
+"refs": [
+"0x3561d0"
+],
+"pt": "do mundo todo. "
+},
+{
+"addr": "0x2f8290",
+"crc": "97c95654",
+"refs": [
+"0x3561cc"
+],
+"pt": "da Mazda participa de competições "
+},
+{
+"addr": "0x2f82b8",
+"crc": "e716eb73",
+"refs": [
+"0x3561c8"
+],
+"pt": "Esta marca de preparação "
+},
+{
+"addr": "0x2f82d8",
+"crc": "0cd17607",
+"refs": [
+"0x3561c0"
+],
+"pt": "de carros Honda. "
+},
+{
+"addr": "0x2f82ec",
+"crc": "e0b0dab8",
+"refs": [
+"0x3561bc"
+],
+"pt": "e cuida da produção "
+},
+{
+"addr": "0x2f830c",
+"crc": "5d748bf5",
+"refs": [
+"0x3561b8"
+],
+"pt": "para fabricar peças aerodinâmicas "
+},
+{
+"addr": "0x2f8334",
+"crc": "839d45be",
+"refs": [
+"0x3561b4"
+],
+"pt": "Usa os dados dos circuitos "
+},
+{
+"addr": "0x2f8354",
+"crc": "b3309686",
+"refs": [
+"0x3561ac"
+],
+"pt": "em especial para o Silvia S13. "
+},
+{
+"addr": "0x2f8378",
+"crc": "f8b5bb4e",
+"refs": [
+"0x3561a8"
+],
+"pt": "esportivas de ventilação, "
+},
+{
+"addr": "0x2f8398",
+"crc": "fca56282",
+"refs": [
+"0x3561a4"
+],
+"pt": "Oferece várias peças aerodinâmicas "
+},
+{
+"addr": "0x2f83c0",
+"crc": "4c2ad7d5",
+"refs": [
+"0x35619c"
+],
+"pt": "e outros modelos. "
+},
+{
+"addr": "0x2f83d4",
+"crc": "5100d60b",
+"refs": [
+"0x356198"
+],
+"pt": "à refrigeração de Imprezas GTO "
+},
+{
+"addr": "0x2f83fc",
+"crc": "51648329",
+"refs": [
+"0x356194"
+],
+"pt": "desempenho dedicadas "
+},
+{
+"addr": "0x2f8414",
+"crc": "15f7bef5",
+"refs": [
+"0x356190"
+],
+"pt": "Oferece peças aerodinâmicas de alto "
+},
+{
+"addr": "0x2f843c",
+"crc": "84c2ea26",
+"refs": [
+"0x356188"
+],
+"pt": "efeito de refrigeração. "
+},
+{
+"addr": "0x2f8454",
+"crc": "54abbbbc",
+"refs": [
+"0x356184"
+],
+"pt": "A grade aberta produz um "
+},
+{
+"addr": "0x2f8474",
+"crc": "6409e49e",
+"refs": [
+"0x356180"
+],
+"pt": "se ajustam a qualquer tipo de carro. "
+},
+{
+"addr": "0x2f8498",
+"crc": "94ccbee0",
+"refs": [
+"0x35617c"
+],
+"pt": "Oferece muitíssimas variantes que "
+},
+{
+"addr": "0x2f84c0",
+"crc": "1ac97fe0",
+"refs": [
+"0x356174",
+"0x35667c"
+],
+"pt": "incluindo sua própria turbina. "
+},
+{
+"addr": "0x2f84e0",
+"crc": "cee2eb99",
+"refs": [
+"0x356170"
+],
+"pt": "os carros para qualquer cenário, "
+},
+{
+"addr": "0x2f8508",
+"crc": "b5544032",
+"refs": [
+"0x35616c"
+],
+"pt": "Oferece diversas peças que preparam "
+},
+{
+"addr": "0x2f8530",
+"crc": "821b5160",
+"refs": [
+"0x356164"
+],
+"pt": "de pressão do vento. "
+},
+{
+"addr": "0x2f8548",
+"crc": "1bc7629e",
+"refs": [
+"0x356160"
+],
+"pt": "de refrigeração e a força "
+},
+{
+"addr": "0x2f8568",
+"crc": "dccb61c0",
+"refs": [
+"0x35615c"
+],
+"pt": "que aproveitam as propriedades "
+},
+{
+"addr": "0x2f8588",
+"crc": "9f7a1da5",
+"refs": [
+"0x356158"
+],
+"pt": "nos testes das peças, "
+},
+{
+"addr": "0x2f85a8",
+"crc": "759f2626",
+"refs": [
+"0x356154"
+],
+"pt": "Usa carros de teste "
+},
+{
+"addr": "0x2f85c4",
+"crc": "e6069ff5",
+"refs": [
+"0x35614c"
+],
+"pt": "aerodinâmicas da Beat. "
+},
+{
+"addr": "0x2f85e0",
+"crc": "1e1c6ebe",
+"refs": [
+"0x356148"
+],
+"pt": "Bb Land é a marca de peças "
+},
+{
+"addr": "0x2f8600",
+"crc": "e8e63d6f",
+"refs": [
+"0x356144"
+],
+"pt": "revolucionária em suas peças. "
+},
+{
+"addr": "0x2f8624",
+"crc": "2c1668cc",
+"refs": [
+"0x356140"
+],
+"pt": "A oficina Shirokuma usa tecnologia "
+},
+{
+"addr": "0x2f864c",
+"crc": "be4dc4ad",
+"refs": [
+"0x356138"
+],
+"pt": "Extremor. "
+},
+{
+"addr": "0x2f8658",
+"crc": "00d55950",
+"refs": [
+"0x356134"
+],
+"pt": "aerodinâmicas, incluindo a série "
+},
+{
+"addr": "0x2f867c",
+"crc": "a92f88d4",
+"refs": [
+"0x356130"
+],
+"pt": "Desenvolve diversas peças "
+},
+{
+"addr": "0x2f8698",
+"crc": "8ac1cf63",
+"refs": [
+"0x356128"
+],
+"pt": "de corrida, chassis e outras peças. "
+},
+{
+"addr": "0x2f86c0",
+"crc": "002c6b81",
+"refs": [
+"0x356124"
+],
+"pt": "A Nismo desenvolve motores "
+},
+{
+"addr": "0x2f86dc",
+"crc": "d26c054e",
+"refs": [
+"0x356120"
+],
+"pt": "Responsável pelos esportivos da Nissan, "
+},
+{
+"addr": "0x2f8704",
+"crc": "e7b183f5",
+"refs": [
+"0x356118",
+"0x356690"
+],
+"pt": "de câmbio de 6 marchas. "
+},
+{
+"addr": "0x2f8724",
+"crc": "98e0777c",
+"refs": [
+"0x356114"
+],
+"pt": "medidores a turbinas T88 e caixas "
+},
+{
+"addr": "0x2f8748",
+"crc": "3d458407",
+"refs": [
+"0x356110"
+],
+"pt": "Oferece de tudo: de silenciosos e "
+},
+{
+"addr": "0x2f876c",
+"crc": "23ae8cd5",
+"refs": [
+"0x356108"
+],
+"pt": "o máximo desempenho do carro. "
+},
+{
+"addr": "0x2f8790",
+"crc": "a7d105a1",
+"refs": [
+"0x356104"
+],
+"pt": "(como o Tommy Kaira ZZ), para extrair "
+},
+{
+"addr": "0x2f87b4",
+"crc": "f54d505d",
+"refs": [
+"0x356100"
+],
+"pt": "para vários fabricantes "
+},
+{
+"addr": "0x2f87d8",
+"crc": "b089b88e",
+"refs": [
+"0x3560fc"
+],
+"pt": "Oferece uma preparação completa "
+},
+{
+"addr": "0x2f87f4",
+"crc": "54303668",
+"refs": [
+"0x3560f4"
+],
+"pt": "para Skylines e Silvias. "
+},
+{
+"addr": "0x2f8810",
+"crc": "71e72fbf",
+"refs": [
+"0x3560f0"
+],
+"pt": "uma grande variedade de acabamentos "
+},
+{
+"addr": "0x2f8838",
+"crc": "bbe7dc12",
+"refs": [
+"0x3560ec"
+],
+"pt": "entre as quais se encontram "
+},
+{
+"addr": "0x2f8858",
+"crc": "529f0719",
+"refs": [
+"0x3560e8"
+],
+"pt": "Fabrica várias peças aerodinâmicas, "
+},
+{
+"addr": "0x2f8880",
+"crc": "d9c25077",
+"refs": [
+"0x3560dc"
+],
+"pt": "para variar o visual de alguns "
+},
+{
+"addr": "0x2f88a4",
+"crc": "f97817b3",
+"refs": [
+"0x3560d8"
+],
+"pt": "Dispõe de peças aerodinâmicas "
+},
+{
+"addr": "0x2f88c8",
+"crc": "1cff105b",
+"refs": [
+"0x3560d0"
+],
+"pt": "e os sistemas IE. "
+},
+{
+"addr": "0x2f88dc",
+"crc": "5788ae50",
+"refs": [
+"0x3560cc"
+],
+"pt": "para os freios, a suspensão "
+},
+{
+"addr": "0x2f8900",
+"crc": "920aa484",
+"refs": [
+"0x3560c8"
+],
+"pt": "da Daihatsu oferece peças "
+},
+{
+"addr": "0x2f891c",
+"crc": "b495cf62",
+"refs": [
+"0x3560c4"
+],
+"pt": "Esta marca de acessórios "
+},
+{
+"addr": "0x2f8938",
+"crc": "ec3d472d",
+"refs": [
+"0x3560bc"
+],
+"pt": "Também é fornecedora de peças. "
+},
+{
+"addr": "0x2f895c",
+"crc": "601accc9",
+"refs": [
+"0x3560b8"
+],
+"pt": "de carros de corrida. "
+},
+{
+"addr": "0x2f8974",
+"crc": "0e26fbe4",
+"refs": [
+"0x3560b4"
+],
+"pt": "e cuida da manutenção "
+},
+{
+"addr": "0x2f8994",
+"crc": "7ce33e3b",
+"refs": [
+"0x3560b0"
+],
+"pt": "Fábrica Toyota que projeta, fabrica "
+},
+{
+"addr": "0x2f89bc",
+"crc": "beb8a5d1",
+"refs": [
+"0x3560a4"
+],
+"pt": "Seu design aumenta o volume "
+},
+{
+"addr": "0x2f89dc",
+"crc": "6dcdb5fe",
+"refs": [
+"0x3560a0"
+],
+"pt": "o peso para carros leves. "
+},
+{
+"addr": "0x2f89fc",
+"crc": "2c4ee8ec",
+"refs": [
+"0x35609c"
+],
+"pt": "de refrigeração e que reduzem "
+},
+{
+"addr": "0x2f8a20",
+"crc": "2f324212",
+"refs": [
+"0x356090"
+],
+"pt": "o 180SX e o Lancer Evolution. "
+},
+{
+"addr": "0x2f8a44",
+"crc": "a5a4b4b4",
+"refs": [
+"0x35608c"
+],
+"pt": "Vende peças aerodinâmicas para "
+},
+{
+"addr": "0x2f8a68",
+"crc": "3746d98c",
+"refs": [
+"0x356084"
+],
+"pt": "para o público em geral. "
+},
+{
+"addr": "0x2f8a88",
+"crc": "fa2bf8ba",
+"refs": [
+"0x356080"
+],
+"pt": "em competições, fornece peças "
+},
+{
+"addr": "0x2f8aac",
+"crc": "cae4f669",
+"refs": [
+"0x35607c"
+],
+"pt": "de corrida 4W, além de participar "
+},
+{
+"addr": "0x2f8ad0",
+"crc": "c12655ad",
+"refs": [
+"0x356078"
+],
+"pt": "Este fabricante de carros "
+},
+{
+"addr": "0x2f8aec",
+"crc": "2975eaca",
+"refs": [
+"0x356070"
+],
+"pt": "rápidos e túnel de vento. "
+},
+{
+"addr": "0x2f8b0c",
+"crc": "5879af06",
+"refs": [
+"0x35606c"
+],
+"pt": "aprovadas em testes de movimentos "
+},
+{
+"addr": "0x2f8b30",
+"crc": "f3402652",
+"refs": [
+"0x356068"
+],
+"pt": "aerodinâmicas para Subaru, "
+},
+{
+"addr": "0x2f8b50",
+"crc": "cd1df8ea",
+"refs": [
+"0x356064"
+],
+"pt": "Fabrica elegantes peças "
+},
+{
+"addr": "0x2f8b6c",
+"crc": "836702c0",
+"refs": [
+"0x35605c"
+],
+"pt": "fabrica peças duráveis. "
+},
+{
+"addr": "0x2f8b88",
+"crc": "49f30e43",
+"refs": [
+"0x356058"
+],
+"pt": "Skyline, vende carros usados e "
+},
+{
+"addr": "0x2f8ba8",
+"crc": "d3d68812",
+"refs": [
+"0x356054"
+],
+"pt": "Esta empresa, especialista em DR30 "
+},
+{
+"addr": "0x2f8bcc",
+"crc": "d101dd69",
+"refs": [
+"0x35604c"
+],
+"pt": "de resistência N1. "
+},
+{
+"addr": "0x2f8be0",
+"crc": "88b030d7",
+"refs": [
+"0x356048"
+],
+"pt": "ideais para corridas "
+},
+{
+"addr": "0x2f8bf8",
+"crc": "2f223394",
+"refs": [
+"0x356044"
+],
+"pt": "aerodinâmicas de alto desempenho "
+},
+{
+"addr": "0x2f8c1c",
+"crc": "a9879587",
+"refs": [
+"0x356040"
+],
+"pt": "Fabrica diversas peças "
+},
+{
+"addr": "0x2f8c38",
+"crc": "39880f6d",
+"refs": [
+"0x356038"
+],
+"pt": "que oferecem alto desempenho. "
+},
+{
+"addr": "0x2f8c58",
+"crc": "40b1bddd",
+"refs": [
+"0x356034"
+],
+"pt": "Toyota desenvolve peças elegantes "
+},
+{
+"addr": "0x2f8c7c",
+"crc": "d78393b6",
+"refs": [
+"0x356030"
+],
+"pt": "O especialista em ralis da "
+},
+{
+"addr": "0x2f8c9c",
+"crc": "37a847dd",
+"refs": [
+"0x356028"
+],
+"pt": "o visual dos carros Toyota. "
+},
+{
+"addr": "0x2f8cc0",
+"crc": "e90e703c",
+"refs": [
+"0x356024"
+],
+"pt": "aumentam o desempenho e melhoram "
+},
+{
+"addr": "0x2f8ce4",
+"crc": "3bea92c8",
+"refs": [
+"0x356020"
+],
+"pt": "Desenvolve peças aerodinâmicas que "
+},
+{
+"addr": "0x2f8d0c",
+"crc": "3b841df6",
+"refs": [
+"0x356018"
+],
+"pt": "aparência sofisticada. "
+},
+{
+"addr": "0x2f8d28",
+"crc": "11774228",
+"refs": [
+"0x356014"
+],
+"pt": "os carros leves tenham uma "
+},
+{
+"addr": "0x2f8d48",
+"crc": "27d7069b",
+"refs": [
+"0x356010"
+],
+"pt": "esportivas e Spartan, para que "
+},
+{
+"addr": "0x2f8d68",
+"crc": "cac0e978",
+"refs": [
+"0x35600c",
+"0x356098"
+],
+"pt": "Desenvolve peças aerodinâmicas "
+},
+{
+"addr": "0x2f8d8c",
+"crc": "82bd2190",
+"refs": [
+"0x356004"
+],
+"pt": "para a série Silvia. "
+},
+{
+"addr": "0x2f8da4",
+"crc": "a7d3d10b",
+"refs": [
+"0x356000"
+],
+"pt": "simples e esportivas, sobretudo "
+},
+{
+"addr": "0x2f8dc8",
+"crc": "1dc40c18",
+"refs": [
+"0x355ffc"
+],
+"pt": "Keiichi Tsuchiya,  produz peças "
+},
+{
+"addr": "0x2f8dec",
+"crc": "c5e1615d",
+"refs": [
+"0x355ff8"
+],
+"pt": "O rei do drift, "
+},
+{
+"addr": "0x2f8e04",
+"crc": "e46354d8",
+"refs": [
+"0x355ff0"
+],
+"pt": "numa combinação de carbono. "
+},
+{
+"addr": "0x2f8e28",
+"crc": "6f0766df",
+"refs": [
+"0x355fec"
+],
+"pt": "muito duráveis encaixados "
+},
+{
+"addr": "0x2f8e44",
+"crc": "c2fecaa4",
+"refs": [
+"0x355fe8"
+],
+"pt": "e espelhos aerodinâmicos "
+},
+{
+"addr": "0x2f8e60",
+"crc": "7be044e0",
+"refs": [
+"0x355fe4"
+],
+"pt": "Oferece vários tipos de faróis "
+},
+{
+"addr": "0x2f8e80",
+"crc": "052e18ba",
+"refs": [
+"0x355fdc"
+],
+"pt": "dos Roadsters e dos Imprezas. "
+},
+{
+"addr": "0x2f8ea4",
+"crc": "47ba5c5d",
+"refs": [
+"0x355fd8"
+],
+"pt": "resistência ao dirigir "
+},
+{
+"addr": "0x2f8ec8",
+"crc": "6c543ae7",
+"refs": [
+"0x355fd4"
+],
+"pt": "Oferece peças que diminuem a "
+},
+{
+"addr": "0x2f8eec",
+"crc": "964531b4",
+"refs": [
+"0x355fcc"
+],
+"pt": "compactos Roadsters. "
+},
+{
+"addr": "0x2f8f04",
+"crc": "64fac421",
+"refs": [
+"0x355fc8"
+],
+"pt": "de para-lamas em relevo para "
+},
+{
+"addr": "0x2f8f28",
+"crc": "cabe771e",
+"refs": [
+"0x355fc4"
+],
+"pt": "Oferece diversos designs vivos "
+},
+{
+"addr": "0x2f8f48",
+"crc": "ae91b2bb",
+"refs": [
+"0x355fbc"
+],
+"pt": "proveito dos motores RE. "
+},
+{
+"addr": "0x2f8f64",
+"crc": "40336d5e",
+"refs": [
+"0x355fb8"
+],
+"pt": "experiência para tirar o máximo "
+},
+{
+"addr": "0x2f8f88",
+"crc": "821517ba",
+"refs": [
+"0x355fb4"
+],
+"pt": "da Mazda, baseou-se em sua "
+},
+{
+"addr": "0x2f8fa8",
+"crc": "10582f8a",
+"refs": [
+"0x355fb0"
+],
+"pt": "Yoshimi Katayama, ex-responsável "
+},
+{
+"addr": "0x2f8fd0",
+"crc": "a392a885",
+"refs": [
+"0x355fa8"
+],
+"pt": "da carroceria. "
+},
+{
+"addr": "0x2f8fe4",
+"crc": "6d394cb0",
+"refs": [
+"0x355fa4"
+],
+"pt": "básicos que aumentam o tamanho "
+},
+{
+"addr": "0x2f9008",
+"crc": "21a5ce26",
+"refs": [
+"0x355fa0"
+],
+"pt": "modelos por meio de designs "
+},
+{
+"addr": "0x2f9028",
+"crc": "1f2ab187",
+"refs": [
+"0x355f9c"
+],
+"pt": "Dá estilo ao Vitz, bB e outros "
+},
+{
+"addr": "0x2f904c",
+"crc": "e6399c50",
+"refs": [
+"0x355f94"
+],
+"pt": "a força de aderência. "
+},
+{
+"addr": "0x2f9064",
+"crc": "40836e47",
+"refs": [
+"0x355f90"
+],
+"pt": "série Lancer Evolution que aumentam "
+},
+{
+"addr": "0x2f908c",
+"crc": "6a41cb5c",
+"refs": [
+"0x355f8c"
+],
+"pt": "Vende peças aerodinâmicas para a "
+},
+{
+"addr": "0x2f90b4",
+"crc": "8d7ae908",
+"refs": [
+"0x355f84"
+],
+"pt": "modelos leves como o Cappuccino. "
+},
+{
+"addr": "0x2f90dc",
+"crc": "da889622",
+"refs": [
+"0x355f80"
+],
+"pt": "outras peças aerodinâmicas para "
+},
+{
+"addr": "0x2f9100",
+"crc": "621e714c",
+"refs": [
+"0x355f7c"
+],
+"pt": "Desenvolve para-lamas dianteiros e "
+},
+{
+"addr": "0x2f9128",
+"crc": "27be9c23",
+"refs": [
+"0x355f74"
+],
+"pt": "carros da Subaru. "
+},
+{
+"addr": "0x2f913c",
+"crc": "64445db6",
+"refs": [
+"0x355f70"
+],
+"pt": "Imprezas, mas também para outros "
+},
+{
+"addr": "0x2f9160",
+"crc": "de8d4b44",
+"refs": [
+"0x355f6c"
+],
+"pt": "Fabrica peças, antes de tudo, para os "
+},
+{
+"addr": "0x2f9188",
+"crc": "e894918d",
+"refs": [
+"0x355f64"
+],
+"pt": "que diminuem o peso do carro. "
+},
+{
+"addr": "0x2f91ac",
+"crc": "91719eab",
+"refs": [
+"0x355f60"
+],
+"pt": "de vidro e outras peças leves "
+},
+{
+"addr": "0x2f91d0",
+"crc": "a15cb943",
+"refs": [
+"0x355f5c"
+],
+"pt": "para-lamas, portas de fibra "
+},
+{
+"addr": "0x2f91f0",
+"crc": "3ef7bf60",
+"refs": [
+"0x355f58"
+],
+"pt": "Fornece tampas traseiras, "
+},
+{
+"addr": "0x2f9210",
+"crc": "402b145c",
+"refs": [
+"0x355f50"
+],
+"pt": "outros modelos. "
+},
+{
+"addr": "0x2f9220",
+"crc": "66b06265",
+"refs": [
+"0x355f4c"
+],
+"pt": "muito estilo para Silvia, Aristo e "
+},
+{
+"addr": "0x2f9244",
+"crc": "45bb96e5",
+"refs": [
+"0x355f48"
+],
+"pt": "Fabrica peças aerodinâmicas com "
+},
+{
+"addr": "0x2f9268",
+"crc": "9526b00d",
+"refs": [
+"0x355f40"
+],
+"pt": "Supra. "
+},
+{
+"addr": "0x2f9270",
+"crc": "85ca6e1b",
+"refs": [
+"0x355f3c"
+],
+"pt": "modelos de competição como o "
+},
+{
+"addr": "0x2f9294",
+"crc": "ae976f79",
+"refs": [
+"0x355f38"
+],
+"pt": "ousadas e aerodinâmicas para "
+},
+{
+"addr": "0x2f92b4",
+"crc": "0745c917",
+"refs": [
+"0x355f34"
+],
+"pt": "Fabrica muitas peças potentes, "
+},
+{
+"addr": "0x2f92d8",
+"crc": "892870ea",
+"refs": [
+"0x355f2c"
+],
+"pt": "aerodinâmicos e capôs. "
+},
+{
+"addr": "0x2f92f4",
+"crc": "cc2b3804",
+"refs": [
+"0x355f28"
+],
+"pt": "com peças pequenas como espelhos "
+},
+{
+"addr": "0x2f9318",
+"crc": "98d9d7a8",
+"refs": [
+"0x355f24"
+],
+"pt": "a carrocerias mais comuns "
+},
+{
+"addr": "0x2f9338",
+"crc": "882f6c34",
+"refs": [
+"0x355f20"
+],
+"pt": "Dá um toque extra "
+},
+{
+"addr": "0x2f9350",
+"crc": "2f80b677",
+"refs": [
+"0x355f18"
+],
+"pt": "carros mais aerodinâmicos. "
+},
+{
+"addr": "0x2f9370",
+"crc": "4e9ba5a4",
+"refs": [
+"0x355f14"
+],
+"pt": "Dedicou-se ao máximo para criar "
+},
+{
+"addr": "0x2f9398",
+"crc": "1a9e6448",
+"refs": [
+"0x355f10"
+],
+"pt": "sobretudo para a série RX-7. "
+},
+{
+"addr": "0x2f93b8",
+"crc": "1bcdb9ae",
+"refs": [
+"0x355f0c"
+],
+"pt": "Desenvolve peças aerodinâmicas, "
+},
+{
+"addr": "0x2f93dc",
+"crc": "e5bda59d",
+"refs": [
+"0x355f04"
+],
+"pt": "também vende diversas peças. "
+},
+{
+"addr": "0x2f9400",
+"crc": "0fc85c2b",
+"refs": [
+"0x355f00"
+],
+"pt": "carros de corrida (TE27 ou AE86) e "
+},
+{
+"addr": "0x2f9424",
+"crc": "91992fd0",
+"refs": [
+"0x355efc"
+],
+"pt": "Sobretudo, prepara antigos "
+},
+{
+"addr": "0x2f9448",
+"crc": "19a9078a",
+"refs": [
+"0x355ef8"
+],
+"pt": "Ajuste de drift e aderência. "
+},
+{
+"addr": "0x2f9468",
+"crc": "07b5434c",
+"refs": [
+"0x355ef4"
+],
+"pt": "Ajuste de aceleração e vel. máxima. "
+},
+{
+"addr": "0x2f9494",
+"crc": "ff303371",
+"refs": [
+"0x355ef0"
+],
+"pt": "Escolha a configuração do circuito. "
+},
+{
+"addr": "0x2f94c0",
+"crc": "51bce230",
+"refs": [
+"0x355808"
+],
+"pt": "faz de 0 a 400m em 12 seg. "
+},
+{
+"addr": "0x2f94e0",
+"crc": "90f6792f",
+"refs": [
+"0x355804"
+],
+"pt": "Shelby, este demônio veloz "
+},
+{
+"addr": "0x2f9504",
+"crc": "ffbd041f",
+"refs": [
+"0x355800"
+],
+"pt": "Com o motor Ford 7LV8 de Carroll "
+},
+{
+"addr": "0x2f9528",
+"crc": "86c93aae",
+"refs": [
+"0x3557f8"
+],
+"pt": "entre os poderosos carros dos EUA. "
+},
+{
+"addr": "0x2f9550",
+"crc": "fd2e477b",
+"refs": [
+"0x3557f4"
+],
+"pt": "vitorioso, esta serpente letal reina "
+},
+{
+"addr": "0x2f9578",
+"crc": "b94e93d3",
+"refs": [
+"0x3557f0"
+],
+"pt": "Com um motor 8LV10 e um histórico "
+},
+{
+"addr": "0x2f959c",
+"crc": "8ae4eff2",
+"refs": [
+"0x3557e8"
+],
+"pt": "o 100º aniversário da Ford. "
+},
+{
+"addr": "0x2f95c0",
+"crc": "9aa641fd",
+"refs": [
+"0x3557e4"
+],
+"pt": "lendário GT dos anos 60 marca "
+},
+{
+"addr": "0x2f95e0",
+"crc": "a5975572",
+"refs": [
+"0x3557e0"
+],
+"pt": "Esta reencarnação moderna do "
+},
+{
+"addr": "0x2f9604",
+"crc": "c956f47d",
+"refs": [
+"0x3557d8"
+],
+"pt": "de 4,6L com potência de 260HP. "
+},
+{
+"addr": "0x2f9628",
+"crc": "6242f029",
+"refs": [
+"0x3557d4"
+],
+"pt": "de 5ª geração tem um motor V8 OHC "
+},
+{
+"addr": "0x2f964c",
+"crc": "7782980e",
+"refs": [
+"0x3557d0"
+],
+"pt": "O chassi anguloso deste Mustang "
+},
+{
+"addr": "0x2f9670",
+"crc": "004f957f",
+"refs": [
+"0x3557c8"
+],
+"pt": "para máximo desempenho. "
+},
+{
+"addr": "0x2f968c",
+"crc": "263511f9",
+"refs": [
+"0x3557c4"
+],
+"pt": "de 350HP com \"transaxle\" "
+},
+{
+"addr": "0x2f96a8",
+"crc": "2689a15d",
+"refs": [
+"0x3557c0"
+],
+"pt": "combina um motor LS1 de alumínio "
+},
+{
+"addr": "0x2f96cc",
+"crc": "c0194068",
+"refs": [
+"0x3557bc"
+],
+"pt": "Este Corvette de 5ª geração "
+},
+{
+"addr": "0x2f96e8",
+"crc": "dd834b48",
+"refs": [
+"0x3557b4"
+],
+"pt": "incríveis 310 cavalos de potência. "
+},
+{
+"addr": "0x2f9710",
+"crc": "626e7379",
+"refs": [
+"0x3557b0"
+],
+"pt": "bloco de alumínio desenvolve "
+},
+{
+"addr": "0x2f9730",
+"crc": "bf03c45e",
+"refs": [
+"0x3557ac"
+],
+"pt": "norte-americano com motor V8 LS1 de "
+},
+{
+"addr": "0x2f9758",
+"crc": "fe960752",
+"refs": [
+"0x3557a8"
+],
+"pt": "este popular carro esportivo "
+},
+{
+"addr": "0x2f9778",
+"crc": "b12e06e5",
+"refs": [
+"0x3557a4"
+],
+"pt": "Com uma tradição de mais de 30 anos, "
+},
+{
+"addr": "0x2f97a4",
+"crc": "3a0b219c",
+"refs": [
+"0x35579c"
+],
+"pt": "manual de 6 marchas. "
+},
+{
+"addr": "0x2f97c0",
+"crc": "0ed25529",
+"refs": [
+"0x355798"
+],
+"pt": "de 17 polegadas e transmissão "
+},
+{
+"addr": "0x2f97e0",
+"crc": "4f5f7b6c",
+"refs": [
+"0x355794"
+],
+"pt": "rodas de liga de alumínio "
+},
+{
+"addr": "0x2f9804",
+"crc": "641d99fb",
+"refs": [
+"0x355790"
+],
+"pt": "recursos, como um motor V6, "
+},
+{
+"addr": "0x2f9828",
+"crc": "5d24b43f",
+"refs": [
+"0x35578c"
+],
+"pt": "O Tiburon tem muitos "
+},
+{
+"addr": "0x2f9844",
+"crc": "82855b00",
+"refs": [
+"0x355784"
+],
+"pt": "integral. "
+},
+{
+"addr": "0x2f984c",
+"crc": "fd32c11d",
+"refs": [
+"0x355780"
+],
+"pt": "longitudinal Xtrac com tração "
+},
+{
+"addr": "0x2f9870",
+"crc": "6ed6d5db",
+"refs": [
+"0x35577c"
+],
+"pt": "turbo de 16 válvulas e transmissão "
+},
+{
+"addr": "0x2f9898",
+"crc": "313949ad",
+"refs": [
+"0x355778"
+],
+"pt": "O Accent Rally Car usa um motor "
+},
+{
+"addr": "0x2f98bc",
+"crc": "81347151",
+"refs": [
+"0x355770"
+],
+"pt": "potência de 195HP a 8.000rpm. "
+},
+{
+"addr": "0x2f98dc",
+"crc": "584a4a40",
+"refs": [
+"0x35576c"
+],
+"pt": "famoso pelo motor VTEC, com "
+},
+{
+"addr": "0x2f98fc",
+"crc": "11ce1ce3",
+"refs": [
+"0x355768"
+],
+"pt": "O ágil e elegante Type R é "
+},
+{
+"addr": "0x2f991c",
+"crc": "2603015b",
+"refs": [
+"0x355760"
+],
+"pt": "do Salão de Tóquio de 2001. "
+},
+{
+"addr": "0x2f993c",
+"crc": "c6274eb0",
+"refs": [
+"0x35575c"
+],
+"pt": "futurista, exibido no "
+},
+{
+"addr": "0x2f9960",
+"crc": "575af574",
+"refs": [
+"0x355758"
+],
+"pt": "A Mitsuoka Motor fabricou este modelo "
+},
+{
+"addr": "0x2f9988",
+"crc": "2455eaf9",
+"refs": [
+"0x355750"
+],
+"pt": "Salão do Automóvel de Genebra. "
+},
+{
+"addr": "0x2f99a8",
+"crc": "acc2e51d",
+"refs": [
+"0x35574c"
+],
+"pt": "em 1978 e o exibiu no 48º "
+},
+{
+"addr": "0x2f99cc",
+"crc": "a59b0623",
+"refs": [
+"0x355748"
+],
+"pt": "Minoru Hayashi projetou este carro "
+},
+{
+"addr": "0x2f99f0",
+"crc": "dbda63cd",
+"refs": [
+"0x355740"
+],
+"pt": "motor central JUDD V10 em 1989. "
+},
+{
+"addr": "0x2f9a14",
+"crc": "56826a9c",
+"refs": [
+"0x35573c"
+],
+"pt": "este magnífico esportivo com um "
+},
+{
+"addr": "0x2f9a38",
+"crc": "0297741c",
+"refs": [
+"0x355738"
+],
+"pt": "A Giotto encomendou a fabricação de "
+},
+{
+"addr": "0x2f9a5c",
+"crc": "88689102",
+"refs": [
+"0x35572c"
+],
+"pt": "central SR20DE de 200 CV. "
+},
+{
+"addr": "0x2f9a78",
+"crc": "3346dae0",
+"refs": [
+"0x355728"
+],
+"pt": "chassi monobloco e um motor "
+},
+{
+"addr": "0x2f9a98",
+"crc": "5dbea25a",
+"refs": [
+"0x355724"
+],
+"pt": "Este esportivo tem um inovador "
+},
+{
+"addr": "0x2f9abc",
+"crc": "c4462cdc",
+"refs": [
+"0x35571c"
+],
+"pt": "leves.   (Versão japonesa) "
+},
+{
+"addr": "0x2f9adc",
+"crc": "4bf22975",
+"refs": [
+"0x355718"
+],
+"pt": "para sempre a imagem dos carros "
+},
+{
+"addr": "0x2f9b00",
+"crc": "cb810f37",
+"refs": [
+"0x355714"
+],
+"pt": "o TR-XX clássico mudou "
+},
+{
+"addr": "0x2f9b20",
+"crc": "118001e7",
+"refs": [
+"0x355710"
+],
+"pt": "Graças à sua incrível potência, "
+},
+{
+"addr": "0x2f9b44",
+"crc": "e74ff47f",
+"refs": [
+"0x355708"
+],
+"pt": "automática.   (Versão japonesa) "
+},
+{
+"addr": "0x2f9b68",
+"crc": "f9054ebc",
+"refs": [
+"0x355704"
+],
+"pt": "comando e capota conversível "
+},
+{
+"addr": "0x2f9b88",
+"crc": "d11576d6",
+"refs": [
+"0x355700"
+],
+"pt": "motor turbo de 4 cilindros e duplo "
+},
+{
+"addr": "0x2f9bac",
+"crc": "f293884e",
+"refs": [
+"0x3556fc"
+],
+"pt": "Este clássico de dois lugares tem um "
+},
+{
+"addr": "0x2f9bd0",
+"crc": "a10c8e9e",
+"refs": [
+"0x3556f0"
+],
+"pt": "Sua configuração é a básica. "
+},
+{
+"addr": "0x2f9bf4",
+"crc": "702078bc",
+"refs": [
+"0x3556ec"
+],
+"pt": "motores turbo de duplo comando. "
+},
+{
+"addr": "0x2f9c14",
+"crc": "4727da0e",
+"refs": [
+"0x3556e8"
+],
+"pt": "informal e linhas elegantes têm "
+},
+{
+"addr": "0x2f9c3c",
+"crc": "0ce03361",
+"refs": [
+"0x3556e4"
+],
+"pt": "Todos os RS esportivos de estilo "
+},
+{
+"addr": "0x2f9c60",
+"crc": "1cdd5c82",
+"refs": [
+"0x3556dc"
+],
+"pt": "comando e 4WD. "
+},
+{
+"addr": "0x2f9c70",
+"crc": "2c11a25b",
+"refs": [
+"0x3556d8"
+],
+"pt": "carro: FF com motor turbo de duplo "
+},
+{
+"addr": "0x2f9c94",
+"crc": "018b2201",
+"refs": [
+"0x3556d4"
+],
+"pt": "Existem duas versões deste "
+},
+{
+"addr": "0x2f9cb4",
+"crc": "d6ae2219",
+"refs": [
+"0x3556cc"
+],
+"pt": "FR tem um motor de duplo comando. "
+},
+{
+"addr": "0x2f9cd8",
+"crc": "48532a24",
+"refs": [
+"0x3556c8"
+],
+"pt": "Este potente conversível esportivo "
+},
+{
+"addr": "0x2f9d00",
+"crc": "abd67a10",
+"refs": [
+"0x3556bc"
+],
+"pt": "com refrigeração a ar. "
+},
+{
+"addr": "0x2f9d20",
+"crc": "0d5f87ca",
+"refs": [
+"0x3556b8"
+],
+"pt": "de 2 tempos e 2 cilindros "
+},
+{
+"addr": "0x2f9d3c",
+"crc": "ff5e83e0",
+"refs": [
+"0x3556b4"
+],
+"pt": "com carroceria monobloco e motor "
+},
+{
+"addr": "0x2f9d60",
+"crc": "50c1feb4",
+"refs": [
+"0x3556b0"
+],
+"pt": "O SUBARU360 é um carro RR "
+},
+{
+"addr": "0x2f9d80",
+"crc": "a6f870c7",
+"refs": [
+"0x3556a8"
+],
+"pt": "horizontalmente opostos com VVT. "
+},
+{
+"addr": "0x2f9d9c",
+"crc": "f8be8a6c",
+"refs": [
+"0x3556a4"
+],
+"pt": "de 2 litros com cilindros "
+},
+{
+"addr": "0x2f9dc0",
+"crc": "9368bc65",
+"refs": [
+"0x3556a0"
+],
+"pt": "freios Brembo e um motor turbo "
+},
+{
+"addr": "0x2f9de0",
+"crc": "3e79d6dc",
+"refs": [
+"0x35569c"
+],
+"pt": "Inclui câmbio de seis marchas, "
+},
+{
+"addr": "0x2f9e04",
+"crc": "25d814dd",
+"refs": [
+"0x355694"
+],
+"pt": "com cobertura transparente. "
+},
+{
+"addr": "0x2f9e20",
+"crc": "c3d42e54",
+"refs": [
+"0x355690"
+],
+"pt": "de 2,2 l e um para-lama "
+},
+{
+"addr": "0x2f9e3c",
+"crc": "7e0cd1a5",
+"refs": [
+"0x35568c"
+],
+"pt": "de rali tem um motor "
+},
+{
+"addr": "0x2f9e58",
+"crc": "078b9776",
+"refs": [
+"0x355688"
+],
+"pt": "do campeonato mundial "
+},
+{
+"addr": "0x2f9e74",
+"crc": "bb092da8",
+"refs": [
+"0x355684"
+],
+"pt": "limitada do modelo vencedor "
+},
+{
+"addr": "0x2f9e94",
+"crc": "dc2061d1",
+"refs": [
+"0x355680"
+],
+"pt": "Esta reprodução em edição "
+},
+{
+"addr": "0x2f9eb4",
+"crc": "332baf4b",
+"refs": [
+"0x355678"
+],
+"pt": "japonesas.   (Versão japonesa) "
+},
+{
+"addr": "0x2f9ed8",
+"crc": "78b69398",
+"refs": [
+"0x355674"
+],
+"pt": "dos GT-R nas corridas "
+},
+{
+"addr": "0x2f9ef8",
+"crc": "8551e7f8",
+"refs": [
+"0x355670"
+],
+"pt": "a motor e acabou com a supremacia "
+},
+{
+"addr": "0x2f9f20",
+"crc": "59e7beb9",
+"refs": [
+"0x35566c"
+],
+"pt": "O RX-3 se destacou nos esportes "
+},
+{
+"addr": "0x2f9f48",
+"crc": "a9e8e6e7",
+"refs": [
+"0x355664"
+],
+"pt": "muito rápida. "
+},
+{
+"addr": "0x2f9f58",
+"crc": "c3dbe5f7",
+"refs": [
+"0x355660"
+],
+"pt": "conversível tem uma resposta "
+},
+{
+"addr": "0x2f9f7c",
+"crc": "1e161914",
+"refs": [
+"0x35565c"
+],
+"pt": "1,6 l de 120 CV, este leve "
+},
+{
+"addr": "0x2f9f9c",
+"crc": "ebcff145",
+"refs": [
+"0x355658"
+],
+"pt": "Apesar de ter um motor B6 "
+},
+{
+"addr": "0x2f9fc0",
+"crc": "0b25cf07",
+"refs": [
+"0x355650"
+],
+"pt": "Japão tem um motor RENESIS. "
+},
+{
+"addr": "0x2f9fe8",
+"crc": "dc301ec9",
+"refs": [
+"0x35564c"
+],
+"pt": "esportivo com motor RE vendido no "
+},
+{
+"addr": "0x2fa00c",
+"crc": "50929440",
+"refs": [
+"0x355648"
+],
+"pt": "Esta versão aprimorada do primeiro "
+},
+{
+"addr": "0x2fa030",
+"crc": "f54da9df",
+"refs": [
+"0x355640"
+],
+"pt": "um motor RENESIS de seis marchas."
+},
+{
+"addr": "0x2fa054",
+"crc": "332b22b9",
+"refs": [
+"0x35563c"
+],
+"pt": "Tóquio de 2001, este modelo inclui "
+},
+{
+"addr": "0x2fa078",
+"crc": "dad3d9d9",
+"refs": [
+"0x355638"
+],
+"pt": "Exibido no Salão do Automóvel de "
+},
+{
+"addr": "0x2fa09c",
+"crc": "bf80a0a6",
+"refs": [
+"0x355630"
+],
+"pt": "tem um motor V6 de 3 litros. "
+},
+{
+"addr": "0x2fa0bc",
+"crc": "550ad52f",
+"refs": [
+"0x35562c"
+],
+"pt": "revolucionária. O modelo americano "
+},
+{
+"addr": "0x2fa0e4",
+"crc": "ecc5b02a",
+"refs": [
+"0x355628"
+],
+"pt": "carro usam uma tecnologia "
+},
+{
+"addr": "0x2fa104",
+"crc": "57d0ebbf",
+"refs": [
+"0x355624"
+],
+"pt": "O motor e a suspensão deste "
+},
+{
+"addr": "0x2fa128",
+"crc": "315a105d",
+"refs": [
+"0x35561c"
+],
+"pt": "de 160 CV e uma carroceria MAGMA. "
+},
+{
+"addr": "0x2fa14c",
+"crc": "8dfa1983",
+"refs": [
+"0x355618"
+],
+"pt": "melhorou com um motor de seis marchas "
+},
+{
+"addr": "0x2fa174",
+"crc": "a342ec15",
+"refs": [
+"0x355614"
+],
+"pt": "Este Roadster conversível "
+},
+{
+"addr": "0x2fa194",
+"crc": "35802e17",
+"refs": [
+"0x35560c"
+],
+"pt": "os 165 CV (no total). "
+},
+{
+"addr": "0x2fa1ac",
+"crc": "2bfb8440",
+"refs": [
+"0x355608"
+],
+"pt": "com o turbo para chegar "
+},
+{
+"addr": "0x2fa1c8",
+"crc": "a830584d",
+"refs": [
+"0x355604"
+],
+"pt": "aspirado do RX-7 foi completado "
+},
+{
+"addr": "0x2fa1e8",
+"crc": "561d3970",
+"refs": [
+"0x355600"
+],
+"pt": "O inovador motor "
+},
+{
+"addr": "0x2fa20c",
+"crc": "91639832",
+"refs": [
+"0x3555f8"
+],
+"pt": "os 205 CV."
+},
+{
+"addr": "0x2fa218",
+"crc": "1da3b4a2",
+"refs": [
+"0x3555f4"
+],
+"pt": "modificações, chegou-se a "
+},
+{
+"addr": "0x2fa234",
+"crc": "a2eb88ff",
+"refs": [
+"0x3555f0"
+],
+"pt": "mas após pequenas "
+},
+{
+"addr": "0x2fa250",
+"crc": "b6d938dc",
+"refs": [
+"0x3555ec"
+],
+"pt": "só se chegava a 185 CV, "
+},
+{
+"addr": "0x2fa274",
+"crc": "c4a26632",
+"refs": [
+"0x3555e8"
+],
+"pt": "No início, após adicionar o turbo, "
+},
+{
+"addr": "0x2fa29c",
+"crc": "5daebaef",
+"refs": [
+"0x3555e0"
+],
+"pt": "que chega a 280 CV. "
+},
+{
+"addr": "0x2fa2b8",
+"crc": "1d6b9a84",
+"refs": [
+"0x3555dc"
+],
+"pt": "um motor 13B com turbo sequencial "
+},
+{
+"addr": "0x2fa2dc",
+"crc": "bca476ff",
+"refs": [
+"0x3555d8"
+],
+"pt": "Este harmonioso esportivo FR tem "
+},
+{
+"addr": "0x2fa300",
+"crc": "6f390974",
+"refs": [
+"0x3555cc"
+],
+"pt": "para-lama dianteiro. "
+},
+{
+"addr": "0x2fa31c",
+"crc": "2b0e8625",
+"refs": [
+"0x3555c8"
+],
+"pt": "O GSR está equipado com um "
+},
+{
+"addr": "0x2fa33c",
+"crc": "d53acf02",
+"refs": [
+"0x3555c4"
+],
+"pt": "tem um defletor tipo rabo de pato. "
+},
+{
+"addr": "0x2fa360",
+"crc": "8d021e5f",
+"refs": [
+"0x3555c0"
+],
+"pt": "Este sedã esportivo aerodinâmico "
+},
+{
+"addr": "0x2fa388",
+"crc": "6745c872",
+"refs": [
+"0x3555b4"
+],
+"pt": "e é o último modelo CE. "
+},
+{
+"addr": "0x2fa3a4",
+"crc": "0978acbf",
+"refs": [
+"0x3555b0"
+],
+"pt": "tem um motor 4G63 de 270 CV "
+},
+{
+"addr": "0x2fa3c8",
+"crc": "09eae138",
+"refs": [
+"0x3555ac"
+],
+"pt": "do mundial de ralis, este carro "
+},
+{
+"addr": "0x2fa3ec",
+"crc": "e0e4fdc2",
+"refs": [
+"0x3555a8"
+],
+"pt": "Projetado para vencer o campeonato "
+},
+{
+"addr": "0x2fa410",
+"crc": "4916bbc2",
+"refs": [
+"0x35559c"
+],
+"pt": "sobre todas as rodas. "
+},
+{
+"addr": "0x2fa42c",
+"crc": "a59275ad",
+"refs": [
+"0x355598"
+],
+"pt": "duplo turbo de 6 válvulas e controle "
+},
+{
+"addr": "0x2fa454",
+"crc": "f16514c3",
+"refs": [
+"0x355594"
+],
+"pt": "Este magnífico esportivo 4WD tem "
+},
+{
+"addr": "0x2fa47c",
+"crc": "4d1c96bd",
+"refs": [
+"0x35558c"
+],
+"pt": "os movimentos.  (Versão japonesa) "
+},
+{
+"addr": "0x2fa4a4",
+"crc": "24a61bcc",
+"refs": [
+"0x355588"
+],
+"pt": "integrados ACD/AYC que amortecem "
+},
+{
+"addr": "0x2fa4c8",
+"crc": "41c2fc6d",
+"refs": [
+"0x355584"
+],
+"pt": "Este modelo 4WD inclui controles "
+},
+{
+"addr": "0x2fa4ec",
+"crc": "a845133f",
+"refs": [
+"0x355578"
+],
+"pt": "no Tommy Makinen para asfalto. "
+},
+{
+"addr": "0x2fa510",
+"crc": "fe7f363e",
+"refs": [
+"0x355574"
+],
+"pt": "foi incluída uma turbina de titânio "
+},
+{
+"addr": "0x2fa534",
+"crc": "83ec73e6",
+"refs": [
+"0x355570"
+],
+"pt": "Para melhorar o LanEvo VI, "
+},
+{
+"addr": "0x2fa550",
+"crc": "60969f88",
+"refs": [
+"0x355564"
+],
+"pt": "dos grupos A e N1. "
+},
+{
+"addr": "0x2fa564",
+"crc": "26208d92",
+"refs": [
+"0x355560"
+],
+"pt": "destacou-se nas corridas "
+},
+{
+"addr": "0x2fa584",
+"crc": "3b5513fe",
+"refs": [
+"0x35555c"
+],
+"pt": "com seu motor de duplo comando, "
+},
+{
+"addr": "0x2fa5a4",
+"crc": "b0c256d7",
+"refs": [
+"0x355558"
+],
+"pt": "Este Civic de terceira geração, "
+},
+{
+"addr": "0x2fa5c8",
+"crc": "2b3188b4",
+"refs": [
+"0x35554c"
+],
+"pt": "de 4 cilindros DOHC de 70 CV. "
+},
+{
+"addr": "0x2fa5e8",
+"crc": "11aabdfd",
+"refs": [
+"0x355548"
+],
+"pt": "o S800 tinha um motor "
+},
+{
+"addr": "0x2fa608",
+"crc": "a222649b",
+"refs": [
+"0x355544"
+],
+"pt": "Sucessor dos S360/500, "
+},
+{
+"addr": "0x2fa62c",
+"crc": "ebf660aa",
+"refs": [
+"0x355538"
+],
+"pt": "oferece uma resposta sem igual. "
+},
+{
+"addr": "0x2fa650",
+"crc": "0bd7c33d",
+"refs": [
+"0x355534"
+],
+"pt": "aspirado de 64 CV "
+},
+{
+"addr": "0x2fa674",
+"crc": "a90109b9",
+"refs": [
+"0x355530"
+],
+"pt": "central MTREC de 12 válvulas "
+},
+{
+"addr": "0x2fa694",
+"crc": "ef11bb6a",
+"refs": [
+"0x35552c"
+],
+"pt": "Este conversível biposto com motor "
+},
+{
+"addr": "0x2fa6bc",
+"crc": "ab9ed931",
+"refs": [
+"0x355524"
+],
+"pt": "de sobra. "
+},
+{
+"addr": "0x2fa6c8",
+"crc": "57537b53",
+"refs": [
+"0x355520"
+],
+"pt": "de 2 litros e 215 CV compensa "
+},
+{
+"addr": "0x2fa6ec",
+"crc": "41c041e7",
+"refs": [
+"0x35551c"
+],
+"pt": "o espírito esportivo, seu motor "
+},
+{
+"addr": "0x2fa710",
+"crc": "3874d244",
+"refs": [
+"0x355518"
+],
+"pt": "Embora sua altura desminta "
+},
+{
+"addr": "0x2fa72c",
+"crc": "65e17c0e",
+"refs": [
+"0x355510"
+],
+"pt": "de 11,7.  (Versão japonesa) "
+},
+{
+"addr": "0x2fa74c",
+"crc": "5cb39720",
+"refs": [
+"0x35550c"
+],
+"pt": "tem uma taxa de compressão "
+},
+{
+"addr": "0x2fa770",
+"crc": "81642271",
+"refs": [
+"0x355508"
+],
+"pt": "clássico esportivo FR conversível "
+},
+{
+"addr": "0x2fa794",
+"crc": "ff333374",
+"refs": [
+"0x355504"
+],
+"pt": "O motor F20C de 250 CV deste "
+},
+{
+"addr": "0x2fa7b8",
+"crc": "41514035",
+"refs": [
+"0x3554fc"
+],
+"pt": "B16A.   (Versão japonesa) "
+},
+{
+"addr": "0x2fa7d8",
+"crc": "fc701649",
+"refs": [
+"0x3554f8"
+],
+"pt": "de 2 lugares tem um potente motor "
+},
+{
+"addr": "0x2fa7fc",
+"crc": "be22e03a",
+"refs": [
+"0x3554f4"
+],
+"pt": "Este compacto esportivo FF "
+},
+{
+"addr": "0x2fa820",
+"crc": "cc5ca7b9",
+"refs": [
+"0x3554e8"
+],
+"pt": "com seu motor de 220 CV. "
+},
+{
+"addr": "0x2fa83c",
+"crc": "ec5b7fef",
+"refs": [
+"0x3554e4"
+],
+"pt": "mais rápido, o InteR bate recordes "
+},
+{
+"addr": "0x2fa864",
+"crc": "cf4721c3",
+"refs": [
+"0x3554e0"
+],
+"pt": "Criado para ser o esportivo FF "
+},
+{
+"addr": "0x2fa888",
+"crc": "17030e34",
+"refs": [
+"0x3554d8"
+],
+"pt": "rival.   (Versão japonesa) "
+},
+{
+"addr": "0x2fa8a8",
+"crc": "8bed2fab",
+"refs": [
+"0x3554d4"
+],
+"pt": "equilíbrio ainda não encontrou "
+},
+{
+"addr": "0x2fa8cc",
+"crc": "1af7a0dd",
+"refs": [
+"0x3554d0"
+],
+"pt": "Civic está ultrapassado, mas seu "
+},
+{
+"addr": "0x2fa8ec",
+"crc": "0af7e239",
+"refs": [
+"0x3554cc"
+],
+"pt": "O motor B16A de 170 CV deste "
+},
+{
+"addr": "0x2fa910",
+"crc": "63818e32",
+"refs": [
+"0x3554c4"
+],
+"pt": "com ajuste tipo R. "
+},
+{
+"addr": "0x2fa928",
+"crc": "13cf7c5f",
+"refs": [
+"0x3554c0"
+],
+"pt": "suportar o motor B16B de 185 CV "
+},
+{
+"addr": "0x2fa94c",
+"crc": "447d53b0",
+"refs": [
+"0x3554bc"
+],
+"pt": "Seus freios foram melhorados para "
+},
+{
+"addr": "0x2fa970",
+"crc": "49bb06ab",
+"refs": [
+"0x3554b4"
+],
+"pt": "ajuste Spartan.  (Versão japonesa) "
+},
+{
+"addr": "0x2fa998",
+"crc": "535ce0e8",
+"refs": [
+"0x3554b0"
+],
+"pt": "tem motor B18C de 200 CV e "
+},
+{
+"addr": "0x2fa9bc",
+"crc": "0992639b",
+"refs": [
+"0x3554ac"
+],
+"pt": "Baseado no Civic EG, este Integra "
+},
+{
+"addr": "0x2fa9e4",
+"crc": "808970a0",
+"refs": [
+"0x3554a0"
+],
+"pt": "com tecnologia de Fórmula 1. "
+},
+{
+"addr": "0x2faa04",
+"crc": "b1663d87",
+"refs": [
+"0x35549c"
+],
+"pt": "sistema de som, projetado "
+},
+{
+"addr": "0x2faa24",
+"crc": "846fefff",
+"refs": [
+"0x355498"
+],
+"pt": "central e ar-condicionado, sem "
+},
+{
+"addr": "0x2faa48",
+"crc": "446102db",
+"refs": [
+"0x355494"
+],
+"pt": "O S-ZERO é um esportivo com motor "
+},
+{
+"addr": "0x2faa70",
+"crc": "40c5e476",
+"refs": [
+"0x355488"
+],
+"pt": "de 4 válvulas de 205 CV (no total). "
+},
+{
+"addr": "0x2faa98",
+"crc": "15163104",
+"refs": [
+"0x355484"
+],
+"pt": "tem um motor FJ20ET IC "
+},
+{
+"addr": "0x2faab4",
+"crc": "6cdce886",
+"refs": [
+"0x355480"
+],
+"pt": "geração, chamado Iron Mask, "
+},
+{
+"addr": "0x2faad8",
+"crc": "4c60293c",
+"refs": [
+"0x35547c"
+],
+"pt": "Este modelo Skyline de sexta "
+},
+{
+"addr": "0x2faaf8",
+"crc": "88054a9a",
+"refs": [
+"0x355474"
+],
+"pt": "três anos.  (Versão japonesa) "
+},
+{
+"addr": "0x2fab1c",
+"crc": "a18ee00b",
+"refs": [
+"0x355470"
+],
+"pt": "a vencer 50 corridas em menos de "
+},
+{
+"addr": "0x2fab40",
+"crc": "9f98b944",
+"refs": [
+"0x35546c"
+],
+"pt": "Este carro original da Nissan chegou "
+},
+{
+"addr": "0x2fab68",
+"crc": "738a1469",
+"refs": [
+"0x355464"
+],
+"pt": "de 100 l.   (Versão japonesa) "
+},
+{
+"addr": "0x2fab8c",
+"crc": "52566864",
+"refs": [
+"0x355460"
+],
+"pt": "suspensão reforçada e tanque "
+},
+{
+"addr": "0x2fabb0",
+"crc": "564ad716",
+"refs": [
+"0x35545c"
+],
+"pt": "motor S20, capô de fibra de vidro, "
+},
+{
+"addr": "0x2fabd8",
+"crc": "ec5e0e88",
+"refs": [
+"0x355458"
+],
+"pt": "Este modelo de corrida tem um "
+},
+{
+"addr": "0x2fabfc",
+"crc": "ed4a2df2",
+"refs": [
+"0x355450"
+],
+"pt": "frente G-nose.  (Versão japonesa) "
+},
+{
+"addr": "0x2fac20",
+"crc": "1a3e2b08",
+"refs": [
+"0x35544c"
+],
+"pt": "L20, para-lamas dianteiros e uma "
+},
+{
+"addr": "0x2fac44",
+"crc": "0b78f911",
+"refs": [
+"0x355448"
+],
+"pt": "O 24OZ está equipado com um motor "
+},
+{
+"addr": "0x2fac6c",
+"crc": "55b0c299",
+"refs": [
+"0x355440"
+],
+"pt": "equipado com faróis escamoteáveis. "
+},
+{
+"addr": "0x2fac8c",
+"crc": "2b7712a4",
+"refs": [
+"0x35543c"
+],
+"pt": "carro com tampa traseira está "
+},
+{
+"addr": "0x2facac",
+"crc": "07423d58",
+"refs": [
+"0x355438"
+],
+"pt": "Baseado na série Silvia, este "
+},
+{
+"addr": "0x2facd0",
+"crc": "e4c2023a",
+"refs": [
+"0x35542c"
+],
+"pt": "turbo SR20DET de 250 CV. "
+},
+{
+"addr": "0x2facec",
+"crc": "57a34d4e",
+"refs": [
+"0x355428"
+],
+"pt": "FR vem equipado com um motor "
+},
+{
+"addr": "0x2fad0c",
+"crc": "6ce9463b",
+"refs": [
+"0x355424"
+],
+"pt": "Este leve e conhecido esportivo "
+},
+{
+"addr": "0x2fad30",
+"crc": "bd3d9664",
+"refs": [
+"0x355418"
+],
+"pt": "motor SR20DET de 250 CV. "
+},
+{
+"addr": "0x2fad4c",
+"crc": "8fcffdc3",
+"refs": [
+"0x355414"
+],
+"pt": "marchas aperfeiçoado e um potente "
+},
+{
+"addr": "0x2fad70",
+"crc": "9fd6c024",
+"refs": [
+"0x355410"
+],
+"pt": "Trata-se de um Silvia S15 de seis "
+},
+{
+"addr": "0x2fad94",
+"crc": "1297583c",
+"refs": [
+"0x355408"
+],
+"pt": "de seis marchas. "
+},
+{
+"addr": "0x2fada8",
+"crc": "49ef8fac",
+"refs": [
+"0x355404"
+],
+"pt": "aspirado sem turbo "
+},
+{
+"addr": "0x2fadcc",
+"crc": "3da74873",
+"refs": [
+"0x355400"
+],
+"pt": "com um motor revolucionário VQ35DE "
+},
+{
+"addr": "0x2fadf0",
+"crc": "0c957520",
+"refs": [
+"0x3553fc"
+],
+"pt": "O novo modelo esportivo Z tem "
+},
+{
+"addr": "0x2fae14",
+"crc": "d94ad067",
+"refs": [
+"0x3553f4"
+],
+"pt": "em V de três litros. "
+},
+{
+"addr": "0x2fae2c",
+"crc": "1e7ed2db",
+"refs": [
+"0x3553f0"
+],
+"pt": "um motor biturbo VG30DETT "
+},
+{
+"addr": "0x2fae4c",
+"crc": "6c3ff93b",
+"refs": [
+"0x3553ec"
+],
+"pt": "Este esportivo aerodinâmico tem "
+},
+{
+"addr": "0x2fae70",
+"crc": "76d97572",
+"refs": [
+"0x3553e0"
+],
+"pt": "pneus Potenza RE010. "
+},
+{
+"addr": "0x2fae8c",
+"crc": "4f9c9f84",
+"refs": [
+"0x3553dc"
+],
+"pt": "aprimoradas de 17 polegadas e "
+},
+{
+"addr": "0x2faea8",
+"crc": "af850cd3",
+"refs": [
+"0x3553d8"
+],
+"pt": "O V-SPEC II tem rodas BBS "
+},
+{
+"addr": "0x2faecc",
+"crc": "16f3defa",
+"refs": [
+"0x3553d0"
+],
+"pt": "o movimento.  (Versão japonesa) "
+},
+{
+"addr": "0x2faef4",
+"crc": "8287787b",
+"refs": [
+"0x3553cc"
+],
+"pt": "computador ativo LSD que regula "
+},
+{
+"addr": "0x2faf18",
+"crc": "81749ec8",
+"refs": [
+"0x3553c8"
+],
+"pt": "Este carro Brembo usa V-SPEC com "
+},
+{
+"addr": "0x2faf3c",
+"crc": "b127f37a",
+"refs": [
+"0x3553bc"
+],
+"pt": "II é de fibra de carbono. "
+},
+{
+"addr": "0x2faf58",
+"crc": "5b81ddad",
+"refs": [
+"0x3553b8"
+],
+"pt": "de seis marchas. O capô do V-SPEC "
+},
+{
+"addr": "0x2faf80",
+"crc": "eec20579",
+"refs": [
+"0x3553b4"
+],
+"pt": "R34 biturbo com rolamentos "
+},
+{
+"addr": "0x2fafa0",
+"crc": "756bebc6",
+"refs": [
+"0x3553b0"
+],
+"pt": "Este carro de elite tem um motor "
+},
+{
+"addr": "0x2fafc4",
+"crc": "b42a8d5b",
+"refs": [
+"0x3553a4"
+],
+"pt": "leve, chega a até 155 Km/h. "
+},
+{
+"addr": "0x2fafec",
+"crc": "7cf7531a",
+"refs": [
+"0x3553a0"
+],
+"pt": "de apenas 45 CV, mas, por ser tão "
+},
+{
+"addr": "0x2fb010",
+"crc": "ebf7fa8c",
+"refs": [
+"0x35539c"
+],
+"pt": "O pequeno motor deste carro é "
+},
+{
+"addr": "0x2fb034",
+"crc": "945c96b6",
+"refs": [
+"0x355390"
+],
+"pt": "este Levin original encara tudo. "
+},
+{
+"addr": "0x2fb05c",
+"crc": "e6eac62a",
+"refs": [
+"0x35538c"
+],
+"pt": "e para-lamas dianteiros, "
+},
+{
+"addr": "0x2fb078",
+"crc": "801f113b",
+"refs": [
+"0x355388"
+],
+"pt": "um potente motor 2T-G "
+},
+{
+"addr": "0x2fb090",
+"crc": "97ce6545",
+"refs": [
+"0x355384"
+],
+"pt": "Com uma carroceria leve, "
+},
+{
+"addr": "0x2fb0b0",
+"crc": "d54fe84b",
+"refs": [
+"0x35537c"
+],
+"pt": "RS nas quatro rodas. "
+},
+{
+"addr": "0x2fb0cc",
+"crc": "55b0de69",
+"refs": [
+"0x355378"
+],
+"pt": "está equipado com freios a disco "
+},
+{
+"addr": "0x2fb0f0",
+"crc": "6b5b747f",
+"refs": [
+"0x355374"
+],
+"pt": "Este compacto e rápido automóvel "
+},
+{
+"addr": "0x2fb114",
+"crc": "66066d7a",
+"refs": [
+"0x355368"
+],
+"pt": "um design mais esportivo. "
+},
+{
+"addr": "0x2fb130",
+"crc": "cf091b00",
+"refs": [
+"0x355364"
+],
+"pt": "iguala seu desempenho, mas tem "
+},
+{
+"addr": "0x2fb154",
+"crc": "895f515b",
+"refs": [
+"0x355360"
+],
+"pt": "Parente do Levin, o Trueno "
+},
+{
+"addr": "0x2fb178",
+"crc": "6ff81b43",
+"refs": [
+"0x355358"
+],
+"pt": "popular.   (Versão japonesa) "
+},
+{
+"addr": "0x2fb198",
+"crc": "ad7434ca",
+"refs": [
+"0x355354"
+],
+"pt": "nas 4 rodas, continua sendo muito "
+},
+{
+"addr": "0x2fb1bc",
+"crc": "97c15c74",
+"refs": [
+"0x355350"
+],
+"pt": "tração FR e freios a disco "
+},
+{
+"addr": "0x2fb1e0",
+"crc": "64220993",
+"refs": [
+"0x35534c"
+],
+"pt": "O AE86, que tem o 4A-G num "
+},
+{
+"addr": "0x2fb208",
+"crc": "ae169d4e",
+"refs": [
+"0x355344"
+],
+"pt": "manual sequencial. "
+},
+{
+"addr": "0x2fb21c",
+"crc": "08f5d58d",
+"refs": [
+"0x355340"
+],
+"pt": "1ZZ-FE de 140 CV com transmissão "
+},
+{
+"addr": "0x2fb240",
+"crc": "ebd6fe11",
+"refs": [
+"0x35533c"
+],
+"pt": "conversível tem um motor central "
+},
+{
+"addr": "0x2fb268",
+"crc": "869989aa",
+"refs": [
+"0x355338"
+],
+"pt": "Sucessor do MR2, este 2 lugares "
+},
+{
+"addr": "0x2fb288",
+"crc": "97806a6d",
+"refs": [
+"0x355330"
+],
+"pt": "dual VVT-iS de aceleração suave. "
+},
+{
+"addr": "0x2fb2ac",
+"crc": "4b0fd85e",
+"refs": [
+"0x35532c"
+],
+"pt": "e um mecanismo inteligente "
+},
+{
+"addr": "0x2fb2c8",
+"crc": "a0bb3679",
+"refs": [
+"0x355328"
+],
+"pt": "de liga de titânio "
+},
+{
+"addr": "0x2fb2e4",
+"crc": "a4556368",
+"refs": [
+"0x355324"
+],
+"pt": "motor GE 3S com válvulas "
+},
+{
+"addr": "0x2fb300",
+"crc": "7688c5ae",
+"refs": [
+"0x355320"
+],
+"pt": "Este esportivo FR tem um "
+},
+{
+"addr": "0x2fb324",
+"crc": "8259486f",
+"refs": [
+"0x355314"
+],
+"pt": "grande habilidade ao volante. "
+},
+{
+"addr": "0x2fb348",
+"crc": "2230e215",
+"refs": [
+"0x355310"
+],
+"pt": "3S. Seu motor central turbo exige "
+},
+{
+"addr": "0x2fb36c",
+"crc": "2f24422e",
+"refs": [
+"0x35530c"
+],
+"pt": "tem um potente motor GTE "
+},
+{
+"addr": "0x2fb390",
+"crc": "bd0a1f2b",
+"refs": [
+"0x355308"
+],
+"pt": "Este carro de segunda geração "
+},
+{
+"addr": "0x2fb3b4",
+"crc": "c1c03908",
+"refs": [
+"0x3552fc"
+],
+"pt": "num filme de James Bond. "
+},
+{
+"addr": "0x2fb3d8",
+"crc": "d0c7d803",
+"refs": [
+"0x3552f8"
+],
+"pt": "precedentes, que até apareceu "
+},
+{
+"addr": "0x2fb3fc",
+"crc": "5260c388",
+"refs": [
+"0x3552f4"
+],
+"pt": "para projetar este carro sem "
+},
+{
+"addr": "0x2fb41c",
+"crc": "c8052fa5",
+"refs": [
+"0x3552f0"
+],
+"pt": "Toyota e Yamaha uniram forças "
+},
+{
+"addr": "0x2fb440",
+"crc": "744a2eee",
+"refs": [
+"0x3552e4"
+],
+"pt": "tem um motor 2ZZ-GE de 190 CV. "
+},
+{
+"addr": "0x2fb464",
+"crc": "b5abd0e0",
+"refs": [
+"0x3552e0"
+],
+"pt": "o oitavo modelo da série e "
+},
+{
+"addr": "0x2fb484",
+"crc": "d709ad0d",
+"refs": [
+"0x3552dc"
+],
+"pt": "Este sedã futurista é "
+},
+{
+"addr": "0x2fb4a8",
+"crc": "a95ae10d",
+"refs": [
+"0x3552d4",
+"0x3552e8",
+"0x355300",
+"0x355318",
+"0x35536c",
+"0x355394",
+"0x3553a8",
+"0x3553c0",
+"0x3553e4",
+"0x35541c",
+"0x355430",
+"0x35548c",
+"0x3554a4",
+"0x3554ec",
+"0x35553c",
+"0x355550",
+"0x355568",
+"0x35557c",
+"0x3555a0",
+"0x3555b8",
+"0x3555d0",
+"0x3556c0",
+"0x3556f4",
+"0x355730"
+],
+"pt": "(Versão japonesa) "
+},
+{
+"addr": "0x2fb4c0",
+"crc": "af8f7c63",
+"refs": [
+"0x3552d0"
+],
+"pt": "carroceria pareça leve. "
+},
+{
+"addr": "0x2fb4e0",
+"crc": "96371d28",
+"refs": [
+"0x3552cc"
+],
+"pt": "do Supra faz com que sua pesada "
+},
+{
+"addr": "0x2fb500",
+"crc": "9d384eeb",
+"refs": [
+"0x3552c8"
+],
+"pt": "o potente motor de seis marchas "
+},
+{
+"addr": "0x2fb524",
+"crc": "7afe0f91",
+"refs": [
+"0x3552c4"
+],
+"pt": "Graças ao turbo sequencial 2JZ-GT, "
+},
+{
+"addr": "0x2fb54c",
+"crc": "298949fe",
+"refs": [
+"0x3552bc"
+],
+"pt": "para as corridas e a garagem. "
+},
+{
+"addr": "0x2fb56c",
+"crc": "af5330f9",
+"refs": [
+"0x3552b8"
+],
+"pt": "E-mail com sugestões "
+},
+{
+"addr": "0x2fb594",
+"crc": "cf9c2df9",
+"refs": [
+"0x3552b0"
+],
+"pt": "estratégias de circuito. "
+},
+{
+"addr": "0x2fb5b0",
+"crc": "3b183080",
+"refs": [
+"0x3552ac"
+],
+"pt": "E-mail sobre "
+},
+{
+"addr": "0x2fb5cc",
+"crc": "2ce0c0a1",
+"refs": [
+"0x3552a4"
+],
+"pt": "de pilotagem. "
+},
+{
+"addr": "0x2fb5e0",
+"crc": "a6164232",
+"refs": [
+"0x3552a0"
+],
+"pt": "E-mail sobre técnicas "
+},
+{
+"addr": "0x2fb608",
+"crc": "e7bbddc5",
+"refs": [
+"0x355298"
+],
+"pt": "e configuração. "
+},
+{
+"addr": "0x2fb624",
+"crc": "c171004b",
+"refs": [
+"0x355294"
+],
+"pt": "E-mail sobre preparação "
+},
+{
+"addr": "0x2fb648",
+"crc": "415edf46",
+"refs": [
+"0x35528c"
+],
+"pt": "Escolha o motor que quer trocar. "
+},
+{
+"addr": "0x2fb670",
+"crc": "bd942754",
+"refs": [
+"0x35525c",
+"0x355268",
+"0x355274"
+],
+"pt": "É preciso vencer toda a série. "
+},
+{
+"addr": "0x2fb690",
+"crc": "ce0128b2",
+"refs": [
+"0x355250"
+],
+"pt": "disponíveis. "
+},
+{
+"addr": "0x2fb6a0",
+"crc": "f3a5de21",
+"refs": [
+"0x35524c"
+],
+"pt": "das cinco corridas da série "
+},
+{
+"addr": "0x2fb6c4",
+"crc": "45627165",
+"refs": [
+"0x35523c"
+],
+"pt": "das cinco corridas disponíveis. "
+},
+{
+"addr": "0x2fb6e8",
+"crc": "194861bf",
+"refs": [
+"0x35522c"
+],
+"pt": "das quatro corridas disponíveis. "
+},
+{
+"addr": "0x2fb710",
+"crc": "d9fd1c04",
+"refs": [
+"0x355228",
+"0x355238",
+"0x355248"
+],
+"pt": "É preciso vencer pelo menos duas "
+},
+{
+"addr": "0x2fb730",
+"crc": "9847a0d5",
+"refs": [
+"0x35521c"
+],
+"pt": "das três corridas disponíveis. "
+},
+{
+"addr": "0x2fb754",
+"crc": "486e361a",
+"refs": [
+"0x355218"
+],
+"pt": "É preciso vencer pelo menos uma "
+},
+{
+"addr": "0x2fb774",
+"crc": "ad500773",
+"refs": [
+"0x355214",
+"0x355224",
+"0x355234",
+"0x355244",
+"0x355258",
+"0x355264",
+"0x355270"
+],
+"pt": "Para superar o nível: "
+},
+{
+"addr": "0x2fb78c",
+"crc": "338b8879",
+"refs": [
+"0x35520c"
+],
+"pt": "Ainda não superado. "
+},
+{
+"addr": "0x2fb7a8",
+"crc": "c8f6873e",
+"refs": [
+"0x355200"
+],
+"pt": "Superado! "
+},
+{
+"addr": "0x2fb7b8",
+"crc": "3e21f157",
+"refs": [
+"0x3551fc",
+"0x355208"
+],
+"pt": "Selecionar nível da corrida. "
+},
+{
+"addr": "0x2fb7d8",
+"crc": "079a13b1",
+"refs": [
+"0x3551f4"
+],
+"pt": "terminar a série. "
+},
+{
+"addr": "0x2fb7f0",
+"crc": "4b35c9c4",
+"refs": [
+"0x3551f0"
+],
+"pt": "os resultados das corridas sem "
+},
+{
+"addr": "0x2fb814",
+"crc": "36aaeeeb",
+"refs": [
+"0x3551ec"
+],
+"pt": "Interrompe a corrida. Serão apagados "
+},
+{
+"addr": "0x2fb83c",
+"crc": "9c57596a",
+"refs": [
+"0x3551e4"
+],
+"pt": "última corrida. "
+},
+{
+"addr": "0x2fb850",
+"crc": "49f5cd02",
+"refs": [
+"0x3551e0"
+],
+"pt": "Você pode ver o replay da sua "
+},
+{
+"addr": "0x2fb874",
+"crc": "23164457",
+"refs": [
+"0x3551c8"
+],
+"pt": "Segue para a próxima corrida. "
+},
+{
+"addr": "0x2fb898",
+"crc": "5389b16d",
+"refs": [
+"0x3551c0"
+],
+"pt": "competição. "
+},
+{
+"addr": "0x2fb8a8",
+"crc": "79625d4e",
+"refs": [
+"0x3551bc"
+],
+"pt": "Este carro não é aceito nesta "
+},
+{
+"addr": "0x2fb8cc",
+"crc": "f6569fbd",
+"refs": [
+"0x3551b4"
+],
+"pt": "nela. "
+},
+{
+"addr": "0x2fb8d8",
+"crc": "b2a06324",
+"refs": [
+"0x3551b0"
+],
+"pt": "Selecione uma corrida para entrar "
+},
+{
+"addr": "0x2fb8fc",
+"crc": "8a56d92b",
+"refs": [
+"0x3551a8"
+],
+"pt": "corridas não terminadas da série. "
+},
+{
+"addr": "0x2fb920",
+"crc": "ef7876a4",
+"refs": [
+"0x3551a4"
+],
+"pt": "Será apagado o resultado das "
+},
+{
+"addr": "0x2fb944",
+"crc": "19ec8a52",
+"refs": [
+"0x3551a0"
+],
+"pt": "Desiste e volta para a garagem. "
+},
+{
+"addr": "0x2fb964",
+"crc": "8c4eb5c5",
+"refs": [
+"0x355198"
+],
+"pt": "para a garagem. "
+},
+{
+"addr": "0x2fb970",
+"crc": "ba3dfd6a",
+"refs": [
+"0x355194"
+],
+"pt": "Abandona a corrida e volta "
+},
+{
+"addr": "0x2fb990",
+"crc": "32d0fba2",
+"refs": [
+"0x35518c"
+],
+"pt": "Selecione um nível de corrida. "
+},
+{
+"addr": "0x2fb9b4",
+"crc": "3913d9fa",
+"refs": [
+"0x355184"
+],
+"pt": "Botão Y: sair do modo de câmera "
+},
+{
+"addr": "0x2fb9dc",
+"crc": "078e13aa",
+"refs": [
+"0x355180"
+],
+"pt": "analóg. dir.: zoom "
+},
+{
+"addr": "0x2fb9f4",
+"crc": "76be7e62",
+"refs": [
+"0x35517c"
+],
+"pt": "analóg. esq.: visão da câmera "
+},
+{
+"addr": "0x2fba18",
+"crc": "0791e6b3",
+"refs": [
+"0x355174"
+],
+"pt": "da garagem. "
+},
+{
+"addr": "0x2fba28",
+"crc": "b97cdb97",
+"refs": [
+"0x355170"
+],
+"pt": "Remove todos os itens "
+},
+{
+"addr": "0x2fba48",
+"crc": "c92cac62",
+"refs": [
+"0x355168"
+],
+"pt": "para trás 5 itens de uma vez. "
+},
+{
+"addr": "0x2fba68",
+"crc": "91988e05",
+"refs": [
+"0x355160"
+],
+"pt": "ou pressione para cima no direcional "
+},
+{
+"addr": "0x2fba8c",
+"crc": "1700ba74",
+"refs": [
+"0x35515c"
+],
+"pt": "para frente 5 itens de uma vez, "
+},
+{
+"addr": "0x2fbab0",
+"crc": "a6412c5c",
+"refs": [
+"0x355158",
+"0x355164"
+],
+"pt": "para avançar "
+},
+{
+"addr": "0x2fbad0",
+"crc": "6564a2fc",
+"refs": [
+"0x355154"
+],
+"pt": "Pressione para baixo no direcional "
+},
+{
+"addr": "0x2fbaf0",
+"crc": "4e00b063",
+"refs": [
+"0x35514c"
+],
+"pt": "Dá um nome à garagem. "
+},
+{
+"addr": "0x2fbb10",
+"crc": "08443f7e",
+"refs": [
+"0x355140"
+],
+"pt": "Selecione um cartaz da garagem "
+},
+{
+"addr": "0x2fbb34",
+"crc": "0a6035db",
+"refs": [
+"0x355138",
+"0x355144"
+],
+"pt": "para removê-lo. "
+},
+{
+"addr": "0x2fbb48",
+"crc": "848691d2",
+"refs": [
+"0x355134"
+],
+"pt": "Selecione um item da garagem "
+},
+{
+"addr": "0x2fbb6c",
+"crc": "e49c411d",
+"refs": [
+"0x355128"
+],
+"pt": "Selecione um cartaz pendurado "
+},
+{
+"addr": "0x2fbb8c",
+"crc": "1fb6d7a2",
+"refs": [
+"0x355120"
+],
+"pt": "Selecione um item da garagem. "
+},
+{
+"addr": "0x2fbbb0",
+"crc": "62f1e23e",
+"refs": [
+"0x355118",
+"0x35512c"
+],
+"pt": "na garagem. "
+},
+{
+"addr": "0x2fbbc0",
+"crc": "a12c746f",
+"refs": [
+"0x355114"
+],
+"pt": "Selecione um cartaz para pendurar "
+},
+{
+"addr": "0x2fbbe4",
+"crc": "40536219",
+"refs": [
+"0x35510c"
+],
+"pt": "colocá-lo na garagem. "
+},
+{
+"addr": "0x2fbc00",
+"crc": "4c0a243a",
+"refs": [
+"0x355108"
+],
+"pt": "Selecione um item para "
+},
+{
+"addr": "0x2fbc20",
+"crc": "3d938cba",
+"refs": [
+"0x355100"
+],
+"pt": "Remove um item da garagem. "
+},
+{
+"addr": "0x2fbc44",
+"crc": "10c9c9f7",
+"refs": [
+"0x3550f8"
+],
+"pt": "Move um item da garagem. "
+},
+{
+"addr": "0x2fbc64",
+"crc": "e51108a2",
+"refs": [
+"0x3550f0"
+],
+"pt": "um item que seja seu. "
+},
+{
+"addr": "0x2fbc84",
+"crc": "70c75213",
+"refs": [
+"0x3550ec"
+],
+"pt": "Selecione e coloque na garagem "
+},
+{
+"addr": "0x2fbca8",
+"crc": "fe8e2db1",
+"refs": [
+"0x3550e4"
+],
+"pt": "Garagem de troncos. "
+},
+{
+"addr": "0x2fbcbc",
+"crc": "a202e1fa",
+"refs": [
+"0x3550dc"
+],
+"pt": "Garagem de paredes de concreto. "
+},
+{
+"addr": "0x2fbce0",
+"crc": "71be78ad",
+"refs": [
+"0x3550d4"
+],
+"pt": "Garagem pré-fabricada. "
+},
+{
+"addr": "0x2fbcf8",
+"crc": "d66d110a",
+"refs": [
+"0x3550cc"
+],
+"pt": "e muda o design. "
+},
+{
+"addr": "0x2fbd10",
+"crc": "41aba848",
+"refs": [
+"0x3550c8"
+],
+"pt": "Coloca itens na garagem "
+},
+{
+"addr": "0x2fbd30",
+"crc": "385e0c1b",
+"refs": [
+"0x3550c0"
+],
+"pt": "Muda o interior da garagem. "
+},
+{
+"addr": "0x2fbd50",
+"crc": "c976db51",
+"refs": [
+"0x3550b8"
+],
+"pt": "Muda o nome da garagem. "
+},
+{
+"addr": "0x2fbd70",
+"crc": "6449734e",
+"refs": [
+"0x3550b0"
+],
+"pt": "para colar o objeto. "
+},
+{
+"addr": "0x2fbd88",
+"crc": "83b24f0e",
+"refs": [
+"0x3550ac"
+],
+"pt": "direcional e pressione o botão A "
+},
+{
+"addr": "0x2fbdac",
+"crc": "017133d8",
+"refs": [
+"0x3550a8"
+],
+"pt": "Selecione um ponto com o "
+},
+{
+"addr": "0x2fbdd0",
+"crc": "5c9329f2",
+"refs": [
+"0x355090",
+"0x3550a0"
+],
+"pt": "Recorta e cola a área em outro lugar. "
+},
+{
+"addr": "0x2fbdf8",
+"crc": "4d81daca",
+"refs": [
+"0x355070",
+"0x355080"
+],
+"pt": "Copia e cola a área em outro lugar. "
+},
+{
+"addr": "0x2fbe20",
+"crc": "143d29c0",
+"refs": [
+"0x355060"
+],
+"pt": "para girar 90°."
+},
+{
+"addr": "0x2fbe34",
+"crc": "721c30dc",
+"refs": [
+"0x355038",
+"0x35504c"
+],
+"pt": "para girar 90°. "
+},
+{
+"addr": "0x2fbe48",
+"crc": "fde1f6e3",
+"refs": [
+"0x354ffc",
+"0x355010",
+"0x355024"
+],
+"pt": "para virar objetos. "
+},
+{
+"addr": "0x2fbe60",
+"crc": "632dcdce",
+"refs": [
+"0x354ff8",
+"0x35500c",
+"0x355020",
+"0x355034",
+"0x355048",
+"0x35505c"
+],
+"pt": "O direcional serve "
+},
+{
+"addr": "0x2fbe80",
+"crc": "a8edf65c",
+"refs": [
+"0x354ff4",
+"0x355008",
+"0x35501c",
+"0x355030",
+"0x355044",
+"0x355058",
+"0x35506c",
+"0x35507c",
+"0x35508c",
+"0x35509c"
+],
+"pt": "da diagonal com o botão A. "
+},
+{
+"addr": "0x2fbea4",
+"crc": "2844e784",
+"refs": [
+"0x354ff0",
+"0x355004",
+"0x355018",
+"0x35502c",
+"0x355040",
+"0x355054",
+"0x355068",
+"0x355078",
+"0x355088",
+"0x355098"
+],
+"pt": "Selecione os pontos finais "
+},
+{
+"addr": "0x2fbec4",
+"crc": "b935acd9",
+"refs": [
+"0x354fe8"
+],
+"pt": "Cola a área selecionada. "
+},
+{
+"addr": "0x2fbee0",
+"crc": "a13f1574",
+"refs": [
+"0x354fe0"
+],
+"pt": "Recorta a área selecionada. "
+},
+{
+"addr": "0x2fbf00",
+"crc": "9e5f3037",
+"refs": [
+"0x354fd8"
+],
+"pt": "Copia a área selecionada. "
+},
+{
+"addr": "0x2fbf20",
+"crc": "4c0807f3",
+"refs": [
+"0x354fd0"
+],
+"pt": "Gira a área selecionada. "
+},
+{
+"addr": "0x2fbf3c",
+"crc": "8fb432ef",
+"refs": [
+"0x354fc8"
+],
+"pt": "Inverte a área selecionada. "
+},
+{
+"addr": "0x2fbf5c",
+"crc": "ee549ae5",
+"refs": [
+"0x354fac",
+"0x354fc0"
+],
+"pt": "novo para colocar o decalque. "
+},
+{
+"addr": "0x2fbf80",
+"crc": "f84a0d15",
+"refs": [
+"0x354fa8",
+"0x354fbc"
+],
+"pt": "direcional. Pressione o botão A de "
+},
+{
+"addr": "0x2fbfa8",
+"crc": "ce60aa53",
+"refs": [
+"0x354fa4",
+"0x354fb8"
+],
+"pt": "o texto e a figura com o "
+},
+{
+"addr": "0x2fbfcc",
+"crc": "8e6b181e",
+"refs": [
+"0x354fa0",
+"0x354fb4"
+],
+"pt": "Escolha o lugar e selecione "
+},
+{
+"addr": "0x2fbfec",
+"crc": "3bf221e8",
+"refs": [
+"0x354f98"
+],
+"pt": "botão A. "
+},
+{
+"addr": "0x2fbff8",
+"crc": "6210a396",
+"refs": [
+"0x354f94"
+],
+"pt": "direcional e aplique-os com o "
+},
+{
+"addr": "0x2fc018",
+"crc": "a69ead73",
+"refs": [
+"0x354f90"
+],
+"pt": "primárias com o "
+},
+{
+"addr": "0x2fc034",
+"crc": "84dcd462",
+"refs": [
+"0x354f8c"
+],
+"pt": "Escolha os valores das cores "
+},
+{
+"addr": "0x2fc058",
+"crc": "cb55419e",
+"refs": [
+"0x354f84"
+],
+"pt": "direcional e aplique-a com o botão A. "
+},
+{
+"addr": "0x2fc084",
+"crc": "fda98f62",
+"refs": [
+"0x354f80"
+],
+"pt": "Escolha uma cor com o "
+},
+{
+"addr": "0x2fc0a8",
+"crc": "6d3e7e6d",
+"refs": [
+"0x354f78"
+],
+"pt": "com o analógico direito. "
+},
+{
+"addr": "0x2fc0c4",
+"crc": "c333b72a",
+"refs": [
+"0x354f74"
+],
+"pt": "à paleta. Mude a paleta "
+},
+{
+"addr": "0x2fc0e4",
+"crc": "c6410c6c",
+"refs": [
+"0x354f70"
+],
+"pt": "o tom que procura e adicione-o "
+},
+{
+"addr": "0x2fc10c",
+"crc": "e59464b3",
+"refs": [
+"0x354f6c"
+],
+"pt": "Misture as cores até conseguir "
+},
+{
+"addr": "0x2fc130",
+"crc": "81e43bc6",
+"refs": [
+"0x354f64"
+],
+"pt": "paleta com o analógico direito. "
+},
+{
+"addr": "0x2fc154",
+"crc": "e41de221",
+"refs": [
+"0x354f60"
+],
+"pt": "e adicione-a à paleta. Mude a "
+},
+{
+"addr": "0x2fc178",
+"crc": "53dcc5f5",
+"refs": [
+"0x354f5c"
+],
+"pt": "Selecione uma cor de amostra "
+},
+{
+"addr": "0x2fc198",
+"crc": "25aa5d11",
+"refs": [
+"0x354f54"
+],
+"pt": "    e o botão Y para apagá-lo. "
+},
+{
+"addr": "0x2fc1bc",
+"crc": "fe019346",
+"refs": [
+"0x354f4c"
+],
+"pt": "direcional. "
+},
+{
+"addr": "0x2fc1d4",
+"crc": "0b3ff1ef",
+"refs": [
+"0x354f48"
+],
+"pt": "tamanho do círculo com o "
+},
+{
+"addr": "0x2fc1f4",
+"crc": "6ed2c53a",
+"refs": [
+"0x354f44"
+],
+"pt": "Pressione o botão A e defina o "
+},
+{
+"addr": "0x2fc214",
+"crc": "cae5c1b4",
+"refs": [
+"0x354f3c"
+],
+"pt": "    e o botão Y para apagá-lo."
+},
+{
+"addr": "0x2fc238",
+"crc": "a56e78c3",
+"refs": [
+"0x354f38",
+"0x354f50"
+],
+"pt": "Pressione o botão X para pintá-lo "
+},
+{
+"addr": "0x2fc25c",
+"crc": "5887f451",
+"refs": [
+"0x354f34"
+],
+"pt": "direcional. "
+},
+{
+"addr": "0x2fc26c",
+"crc": "5e4f4daf",
+"refs": [
+"0x354f30"
+],
+"pt": "do círculo com o "
+},
+{
+"addr": "0x2fc288",
+"crc": "fa724cd5",
+"refs": [
+"0x354f2c"
+],
+"pt": "Pressione A e defina o tamanho "
+},
+{
+"addr": "0x2fc2b0",
+"crc": "ca975239",
+"refs": [
+"0x354f0c",
+"0x354f24"
+],
+"pt": "o botão Y para apagar o quadrado. "
+},
+{
+"addr": "0x2fc2d8",
+"crc": "1e3b419e",
+"refs": [
+"0x354f08",
+"0x354f20"
+],
+"pt": "o botão X para pintá-lo e "
+},
+{
+"addr": "0x2fc2f8",
+"crc": "e5c25e29",
+"refs": [
+"0x354f04",
+"0x354f1c"
+],
+"pt": "o botão A para desenhá-lo; "
+},
+{
+"addr": "0x2fc318",
+"crc": "674a0340",
+"refs": [
+"0x354f00",
+"0x354f18"
+],
+"pt": "e final de uma diagonal, pressione "
+},
+{
+"addr": "0x2fc338",
+"crc": "c70a8336",
+"refs": [
+"0x354ee4",
+"0x354ef4"
+],
+"pt": "e pressione o botão A para desenhar. "
+},
+{
+"addr": "0x2fc360",
+"crc": "ef652369",
+"refs": [
+"0x354ee0",
+"0x354ef0"
+],
+"pt": "e final de uma linha reta "
+},
+{
+"addr": "0x2fc380",
+"crc": "ae8bfe0e",
+"refs": [
+"0x354edc",
+"0x354eec",
+"0x354efc",
+"0x354f14"
+],
+"pt": "Selecione os pontos inicial "
+},
+{
+"addr": "0x2fc3a0",
+"crc": "cd71e3ff",
+"refs": [
+"0x354ed4"
+],
+"pt": "e pressione o botão A para removê-la. "
+},
+{
+"addr": "0x2fc3c4",
+"crc": "c0de33ca",
+"refs": [
+"0x354ed0"
+],
+"pt": "Posicione o cursor sobre a cor "
+},
+{
+"addr": "0x2fc3e8",
+"crc": "0240755d",
+"refs": [
+"0x354ec8"
+],
+"pt": "quiser preencher e pressione o botão A. "
+},
+{
+"addr": "0x2fc410",
+"crc": "4c01f158",
+"refs": [
+"0x354ec4"
+],
+"pt": "Mova o cursor até o lugar que "
+},
+{
+"addr": "0x2fc434",
+"crc": "aa22e157",
+"refs": [
+"0x354ebc"
+],
+"pt": "enquanto pressiona o botão A. "
+},
+{
+"addr": "0x2fc454",
+"crc": "f27214b1",
+"refs": [
+"0x354eb8"
+],
+"pt": "cursor com o direcional "
+},
+{
+"addr": "0x2fc478",
+"crc": "49c24122",
+"refs": [
+"0x354eb4"
+],
+"pt": "Desenha uma linha ao mover o "
+},
+{
+"addr": "0x2fc498",
+"crc": "77b816c8",
+"refs": [
+"0x354eac"
+],
+"pt": "de decalques (Decal Edit). "
+},
+{
+"addr": "0x2fc4b8",
+"crc": "5ebe7281",
+"refs": [
+"0x354ea8"
+],
+"pt": "Sai do modo de edição "
+},
+{
+"addr": "0x2fc4d4",
+"crc": "2dbb2b9e",
+"refs": [
+"0x354ea0"
+],
+"pt": "que você criou. "
+},
+{
+"addr": "0x2fc4e8",
+"crc": "323c0959",
+"refs": [
+"0x354e9c"
+],
+"pt": "Salvar os adesivos "
+},
+{
+"addr": "0x2fc500",
+"crc": "efe80425",
+"refs": [
+"0x354e94"
+],
+"pt": "Carrega os decalques salvos. "
+},
+{
+"addr": "0x2fc524",
+"crc": "7cc062ea",
+"refs": [
+"0x354e8c"
+],
+"pt": "que podem ser editados. "
+},
+{
+"addr": "0x2fc53c",
+"crc": "e4acd9e0",
+"refs": [
+"0x354e88"
+],
+"pt": "Carrega os decalques de amostra, "
+},
+{
+"addr": "0x2fc560",
+"crc": "0d5489d8",
+"refs": [
+"0x354e80"
+],
+"pt": "de design. "
+},
+{
+"addr": "0x2fc570",
+"crc": "9db652ac",
+"refs": [
+"0x354e7c"
+],
+"pt": "Apaga todo o desenho da área "
+},
+{
+"addr": "0x2fc594",
+"crc": "52dfa066",
+"refs": [
+"0x354e74"
+],
+"pt": "claras e não podem ser substituídas. "
+},
+{
+"addr": "0x2fc5b8",
+"crc": "2583636e",
+"refs": [
+"0x354e70"
+],
+"pt": "As do canto superior esquerdo são "
+},
+{
+"addr": "0x2fc5dc",
+"crc": "50130211",
+"refs": [
+"0x354e6c"
+],
+"pt": "Edita a paleta de cores. "
+},
+{
+"addr": "0x2fc5fc",
+"crc": "185afdfc",
+"refs": [
+"0x354e64"
+],
+"pt": "Escreve letras ou números. "
+},
+{
+"addr": "0x2fc618",
+"crc": "fdc25c29",
+"refs": [
+"0x354e5c"
+],
+"pt": "indicado. "
+},
+{
+"addr": "0x2fc624",
+"crc": "6cdfc253",
+"refs": [
+"0x354e58"
+],
+"pt": "Remove as cores do ponto "
+},
+{
+"addr": "0x2fc644",
+"crc": "19d8a1b0",
+"refs": [
+"0x354e50"
+],
+"pt": "de indicação de área. "
+},
+{
+"addr": "0x2fc660",
+"crc": "bd8732ab",
+"refs": [
+"0x354e4c"
+],
+"pt": "Mostra a ferramenta "
+},
+{
+"addr": "0x2fc678",
+"crc": "f35151ef",
+"refs": [
+"0x354e44"
+],
+"pt": "Pinta o interior da figura. "
+},
+{
+"addr": "0x2fc69c",
+"crc": "ce2b6943",
+"refs": [
+"0x354e3c"
+],
+"pt": "Desfaz a última ação. "
+},
+{
+"addr": "0x2fc6bc",
+"crc": "87b1db4b",
+"refs": [
+"0x354e34"
+],
+"pt": "Mostra ou oculta a grade. "
+},
+{
+"addr": "0x2fc6e0",
+"crc": "e4183489",
+"refs": [
+"0x354e2c"
+],
+"pt": "Desenha um círculo. "
+},
+{
+"addr": "0x2fc6f8",
+"crc": "6e3fbe81",
+"refs": [
+"0x354e24"
+],
+"pt": "Desenha um quadrado. "
+},
+{
+"addr": "0x2fc710",
+"crc": "a10ff6b8",
+"refs": [
+"0x354e1c"
+],
+"pt": "Desenha uma linha reta. "
+},
+{
+"addr": "0x2fc72c",
+"crc": "1e821037",
+"refs": [
+"0x354e14"
+],
+"pt": "Você pode criar seus designs. "
+},
+{
+"addr": "0x2fc750",
+"crc": "a5e681cd",
+"refs": [
+"0x354e0c"
+],
+"pt": "de decalques (Decal Placement). "
+},
+{
+"addr": "0x2fc774",
+"crc": "ecffc60c",
+"refs": [
+"0x354e08"
+],
+"pt": "do modo de colocação "
+},
+{
+"addr": "0x2fc790",
+"crc": "d24fbd94",
+"refs": [
+"0x354e04"
+],
+"pt": "Salva a configuração e sai "
+},
+{
+"addr": "0x2fc7b4",
+"crc": "5999bf51",
+"refs": [
+"0x354dfc"
+],
+"pt": "Remove todos os decalques. "
+},
+{
+"addr": "0x2fc7d8",
+"crc": "7bad2d25",
+"refs": [
+"0x354df4"
+],
+"pt": "os lugares possíveis. "
+},
+{
+"addr": "0x2fc7f0",
+"crc": "de725776",
+"refs": [
+"0x354df0"
+],
+"pt": "selecionado será aplicado em todos "
+},
+{
+"addr": "0x2fc818",
+"crc": "a88f7b66",
+"refs": [
+"0x354dec"
+],
+"pt": "Se escolher esta opção, o adesivo "
+},
+{
+"addr": "0x2fc840",
+"crc": "d09e9752",
+"refs": [
+"0x354de4"
+],
+"pt": "aplicar um adesivo LOGO aqui. "
+},
+{
+"addr": "0x2fc864",
+"crc": "edc5956a",
+"refs": [
+"0x354dd4"
+],
+"pt": "aplicar um adesivo ART aqui. "
+},
+{
+"addr": "0x2fc888",
+"crc": "00ff834a",
+"refs": [
+"0x354dd0",
+"0x354de0"
+],
+"pt": "aplicar o adesivo. Você pode "
+},
+{
+"addr": "0x2fc8a8",
+"crc": "b7f32646",
+"refs": [
+"0x354dcc",
+"0x354ddc"
+],
+"pt": "Selecione o lugar onde quer "
+},
+{
+"addr": "0x2fc8cc",
+"crc": "08f4af86",
+"refs": [
+"0x354dc4"
+],
+"pt": "Você pode aplicar adesivos no carro. "
+},
+{
+"addr": "0x2fc8f0",
+"crc": "6c6fc81d",
+"refs": [
+"0x354db8"
+],
+"pt": "Você pode criar, salvar ou carregar "
+},
+{
+"addr": "0x2fc910",
+"crc": "8c7ed4e7",
+"refs": [
+"0x354db0"
+],
+"pt": "ou o indicador de cores primárias. "
+},
+{
+"addr": "0x2fc938",
+"crc": "e8f7f0ea",
+"refs": [
+"0x354dac"
+],
+"pt": "Selecione as cores de amostra "
+},
+{
+"addr": "0x2fc95c",
+"crc": "79e0e28f",
+"refs": [
+"0x354da4"
+],
+"pt": "Selecione a cor. "
+},
+{
+"addr": "0x2fc974",
+"crc": "86dbda39",
+"refs": [
+"0x354d9c"
+],
+"pt": "Aplica todas as cores. "
+},
+{
+"addr": "0x2fc990",
+"crc": "9b6197b8",
+"refs": [
+"0x354d94"
+],
+"pt": "Restaura todas as cores. "
+},
+{
+"addr": "0x2fc9b0",
+"crc": "02af595f",
+"refs": [
+"0x354d8c"
+],
+"pt": "do decalque. "
+},
+{
+"addr": "0x2fc9c4",
+"crc": "80bfb66f",
+"refs": [
+"0x354d88"
+],
+"pt": "Muda a cor base "
+},
+{
+"addr": "0x2fc9dc",
+"crc": "c8783f4c",
+"refs": [
+"0x354d80"
+],
+"pt": "da barra de proteção. "
+},
+{
+"addr": "0x2fc9f8",
+"crc": "f1af3171",
+"refs": [
+"0x354d7c"
+],
+"pt": "Muda a cor "
+},
+{
+"addr": "0x2fca0c",
+"crc": "91d3cf14",
+"refs": [
+"0x354d74"
+],
+"pt": "Muda a cor do aerofólio. "
+},
+{
+"addr": "0x2fca2c",
+"crc": "149e557d",
+"refs": [
+"0x354d50",
+"0x354d5c",
+"0x354d68"
+],
+"pt": "Muda a cor das peças "
+},
+{
+"addr": "0x2fca4c",
+"crc": "d6be3e7e",
+"refs": [
+"0x354d48"
+],
+"pt": "Muda a cor dos espelhos. "
+},
+{
+"addr": "0x2fca70",
+"crc": "5c89f455",
+"refs": [
+"0x354d40"
+],
+"pt": "Muda a cor do capô. "
+},
+{
+"addr": "0x2fca8c",
+"crc": "2c62573d",
+"refs": [
+"0x354d38"
+],
+"pt": "Muda a cor da faixa 2. "
+},
+{
+"addr": "0x2fcab0",
+"crc": "2e24e964",
+"refs": [
+"0x354d30"
+],
+"pt": "Muda a cor da faixa 1. "
+},
+{
+"addr": "0x2fcad4",
+"crc": "ef57de99",
+"refs": [
+"0x354d28"
+],
+"pt": "Muda a cor da carroceria. "
+},
+{
+"addr": "0x2fcaf8",
+"crc": "e30ddd84",
+"refs": [
+"0x354d20"
+],
+"pt": "Apaga este carro. "
+},
+{
+"addr": "0x2fcb0c",
+"crc": "343d1b8f",
+"refs": [
+"0x354d18"
+],
+"pt": "Faz uma cópia do carro carregado. "
+},
+{
+"addr": "0x2fcb30",
+"crc": "e3867498",
+"refs": [
+"0x354d10"
+],
+"pt": "no depósito."
+},
+{
+"addr": "0x2fcb44",
+"crc": "707a64fd",
+"refs": [
+"0x354d0c"
+],
+"pt": "Estacionar o carro em uso"
+},
+{
+"addr": "0x2fcb68",
+"crc": "e013a849",
+"refs": [
+"0x354d00"
+],
+"pt": "Você pode copiar os dados do carro "
+},
+{
+"addr": "0x2fcb8c",
+"crc": "7c19279d",
+"refs": [
+"0x354cf8",
+"0x354d04"
+],
+"pt": "do depósito. "
+},
+{
+"addr": "0x2fcb9c",
+"crc": "5fe5292f",
+"refs": [
+"0x354cf4"
+],
+"pt": "Apaga os dados do carro "
+},
+{
+"addr": "0x2fcbb8",
+"crc": "9bef9668",
+"refs": [
+"0x354cec"
+],
+"pt": "Este é o design especial 2. "
+},
+{
+"addr": "0x2fcbd8",
+"crc": "99a92831",
+"refs": [
+"0x354ce4"
+],
+"pt": "Este é o design especial 1. "
+},
+{
+"addr": "0x2fcbf8",
+"crc": "5446c8eb",
+"refs": [
+"0x354cdc"
+],
+"pt": "Design de fábrica do carro. "
+},
+{
+"addr": "0x2fcc18",
+"crc": "07c1d4b1",
+"refs": [
+"0x354cd4"
+],
+"pt": "Muda as luzes. "
+},
+{
+"addr": "0x2fcc2c",
+"crc": "509db99c",
+"refs": [
+"0x354cc4"
+],
+"pt": "Muda o aerofólio. "
+},
+{
+"addr": "0x2fcc40",
+"crc": "9a11d71e",
+"refs": [
+"0x354cbc",
+"0x354d6c"
+],
+"pt": "aerodinâmicas traseiras. "
+},
+{
+"addr": "0x2fcc5c",
+"crc": "c7e84dec",
+"refs": [
+"0x354cb0",
+"0x354d60"
+],
+"pt": "aerodinâmicas laterais. "
+},
+{
+"addr": "0x2fcc78",
+"crc": "749d9e19",
+"refs": [
+"0x354ca4",
+"0x354d54"
+],
+"pt": "aerodinâmicas dianteiras. "
+},
+{
+"addr": "0x2fcc94",
+"crc": "44260685",
+"refs": [
+"0x354ca0",
+"0x354cac",
+"0x354cb8"
+],
+"pt": "Muda as peças "
+},
+{
+"addr": "0x2fcca8",
+"crc": "f8b9053d",
+"refs": [
+"0x354c98"
+],
+"pt": "Muda os espelhos. "
+},
+{
+"addr": "0x2fccc0",
+"crc": "58d64d69",
+"refs": [
+"0x354c90"
+],
+"pt": "Muda o capô. "
+},
+{
+"addr": "0x2fccd4",
+"crc": "ed750f53",
+"refs": [
+"0x354c88"
+],
+"pt": "a máxima aderência. "
+},
+{
+"addr": "0x2fcce8",
+"crc": "f0e13c94",
+"refs": [
+"0x354c7c"
+],
+"pt": "na aderência. "
+},
+{
+"addr": "0x2fccf8",
+"crc": "e821dde8",
+"refs": [
+"0x354c70"
+],
+"pt": "o drift com a aderência. "
+},
+{
+"addr": "0x2fcd18",
+"crc": "1498d961",
+"refs": [
+"0x354c6c"
+],
+"pt": "Esta configuração combina "
+},
+{
+"addr": "0x2fcd38",
+"crc": "8e6731d3",
+"refs": [
+"0x354c64"
+],
+"pt": "no drift. "
+},
+{
+"addr": "0x2fcd4c",
+"crc": "c0726966",
+"refs": [
+"0x354c58"
+],
+"pt": "a máxima capacidade de drift. "
+},
+{
+"addr": "0x2fcd70",
+"crc": "b5e2f569",
+"refs": [
+"0x354c4c"
+],
+"pt": "velocidade máxima. "
+},
+{
+"addr": "0x2fcd84",
+"crc": "8fbfa60c",
+"refs": [
+"0x354c48"
+],
+"pt": "Esta configuração oferece a maior "
+},
+{
+"addr": "0x2fcdac",
+"crc": "2af3e458",
+"refs": [
+"0x354c40"
+],
+"pt": "na velocidade máxima. "
+},
+{
+"addr": "0x2fcdc8",
+"crc": "39f6e0b2",
+"refs": [
+"0x354c34"
+],
+"pt": "aceleração e velocidade máxima. "
+},
+{
+"addr": "0x2fcdec",
+"crc": "de9dc38c",
+"refs": [
+"0x354c30"
+],
+"pt": "Esta configuração equilibra "
+},
+{
+"addr": "0x2fce0c",
+"crc": "ab0465f3",
+"refs": [
+"0x354c28"
+],
+"pt": "na aceleração. "
+},
+{
+"addr": "0x2fce24",
+"crc": "5cea0629",
+"refs": [
+"0x354c24",
+"0x354c3c",
+"0x354c60",
+"0x354c78"
+],
+"pt": "Esta configuração se concentra "
+},
+{
+"addr": "0x2fce44",
+"crc": "9c643b29",
+"refs": [
+"0x354c1c"
+],
+"pt": "a máxima aceleração. "
+},
+{
+"addr": "0x2fce60",
+"crc": "e69f7057",
+"refs": [
+"0x354c18",
+"0x354c54",
+"0x354c84"
+],
+"pt": "Esta configuração oferece "
+},
+{
+"addr": "0x2fce7c",
+"crc": "53756504",
+"refs": [
+"0x354c10"
+],
+"pt": "em circuitos ovais."
+},
+{
+"addr": "0x2fce94",
+"crc": "b6dce5e1",
+"refs": [
+"0x354c0c"
+],
+"pt": "velocidades máximas"
+},
+{
+"addr": "0x2fceac",
+"crc": "952ba7b9",
+"refs": [
+"0x354c08"
+],
+"pt": "Configurado para obter"
+},
+{
+"addr": "0x2fcec4",
+"crc": "ef263ef2",
+"refs": [
+"0x354c00"
+],
+"pt": "ideal para circuitos de terra."
+},
+{
+"addr": "0x2fcee4",
+"crc": "6ebd7b4c",
+"refs": [
+"0x354bfc"
+],
+"pt": "Preparado com um torque poderoso"
+},
+{
+"addr": "0x2fcf00",
+"crc": "e7fdc70d",
+"refs": [
+"0x354bf4"
+],
+"pt": "para curvas fechadas."
+},
+{
+"addr": "0x2fcf18",
+"crc": "c15ee434",
+"refs": [
+"0x354bf0"
+],
+"pt": "velocidade, mas equilibrado"
+},
+{
+"addr": "0x2fcf34",
+"crc": "c7a65891",
+"refs": [
+"0x354bec"
+],
+"pt": "Ajustado para corridas de alta"
+},
+{
+"addr": "0x2fcf54",
+"crc": "1ed5a2d9",
+"refs": [
+"0x354be4"
+],
+"pt": "carro domine qualquer circuito. "
+},
+{
+"addr": "0x2fcf78",
+"crc": "d15d5e93",
+"refs": [
+"0x354be0"
+],
+"pt": "configuração permite que o "
+},
+{
+"addr": "0x2fcf98",
+"crc": "38fc47f5",
+"refs": [
+"0x354bdc"
+],
+"pt": "potência e resposta, esta "
+},
+{
+"addr": "0x2fcfb4",
+"crc": "cab6846c",
+"refs": [
+"0x354bd8"
+],
+"pt": "Graças ao equilíbrio entre "
+},
+{
+"addr": "0x2fcfd4",
+"crc": "0edb5dd6",
+"refs": [
+"0x354bd0"
+],
+"pt": "atinge a velocidade máxima. "
+},
+{
+"addr": "0x2fcff4",
+"crc": "346a1866",
+"refs": [
+"0x354bcc"
+],
+"pt": "rotações, até que o carro "
+},
+{
+"addr": "0x2fd014",
+"crc": "bb6c6524",
+"refs": [
+"0x354bc8"
+],
+"pt": "a potência máxima em altas "
+},
+{
+"addr": "0x2fd034",
+"crc": "c1863297",
+"refs": [
+"0x354bc4"
+],
+"pt": "Esta configuração atinge "
+},
+{
+"addr": "0x2fd054",
+"crc": "f392e3b3",
+"refs": [
+"0x354bbc"
+],
+"pt": "em superfícies molhadas. "
+},
+{
+"addr": "0x2fd070",
+"crc": "209f4cad",
+"refs": [
+"0x354bb8"
+],
+"pt": "direção estável, mesmo "
+},
+{
+"addr": "0x2fd090",
+"crc": "8936beb2",
+"refs": [
+"0x354bb4"
+],
+"pt": "Uma configuração suave para uma "
+},
+{
+"addr": "0x2fd0b4",
+"crc": "fef9001b",
+"refs": [
+"0x354bac"
+],
+"pt": "recuperam rapidamente. "
+},
+{
+"addr": "0x2fd0cc",
+"crc": "6f486419",
+"refs": [
+"0x354ba8"
+],
+"pt": "o chassi quanto os freios se "
+},
+{
+"addr": "0x2fd0ec",
+"crc": "501ef05f",
+"refs": [
+"0x354ba4"
+],
+"pt": "Com esta configuração, tanto "
+},
+{
+"addr": "0x2fd10c",
+"crc": "fd113230",
+"refs": [
+"0x354b9c"
+],
+"pt": "reta. "
+},
+{
+"addr": "0x2fd114",
+"crc": "91394a1c",
+"refs": [
+"0x354b98"
+],
+"pt": "se anda a toda velocidade em linha "
+},
+{
+"addr": "0x2fd138",
+"crc": "e640dd36",
+"refs": [
+"0x354b94"
+],
+"pt": "bem de curvas repentinas quando "
+},
+{
+"addr": "0x2fd15c",
+"crc": "e8e5fc5f",
+"refs": [
+"0x354b90"
+],
+"pt": "o chassi e os freios para sair "
+},
+{
+"addr": "0x2fd180",
+"crc": "c34c1d82",
+"refs": [
+"0x354b8c"
+],
+"pt": "Esta configuração reforça "
+},
+{
+"addr": "0x2fd1a0",
+"crc": "a339d5ab",
+"refs": [
+"0x354b84"
+],
+"pt": "de folhas. "
+},
+{
+"addr": "0x2fd1ac",
+"crc": "09aab062",
+"refs": [
+"0x354b80"
+],
+"pt": "na superfície, como um tapete "
+},
+{
+"addr": "0x2fd1d0",
+"crc": "dde4da58",
+"refs": [
+"0x354b7c"
+],
+"pt": "ajusta para enfrentar mudanças "
+},
+{
+"addr": "0x2fd1f0",
+"crc": "0397e8b9",
+"refs": [
+"0x354b78"
+],
+"pt": "rotações. Além disso, o chassi se "
+},
+{
+"addr": "0x2fd214",
+"crc": "69c6569d",
+"refs": [
+"0x354b74"
+],
+"pt": "produzem alto torque em baixas "
+},
+{
+"addr": "0x2fd238",
+"crc": "44890c49",
+"refs": [
+"0x354b68"
+],
+"pt": "é pesada. "
+},
+{
+"addr": "0x2fd244",
+"crc": "6979d044",
+"refs": [
+"0x354b64"
+],
+"pt": "conduzir carros cuja dianteira "
+},
+{
+"addr": "0x2fd26c",
+"crc": "b0fb50ee",
+"refs": [
+"0x354b60"
+],
+"pt": "o chassi e ajusta os freios para "
+},
+{
+"addr": "0x2fd290",
+"crc": "2742d9f1",
+"refs": [
+"0x354b5c"
+],
+"pt": "Esta configuração reforça "
+},
+{
+"addr": "0x2fd2b0",
+"crc": "0e2b364f",
+"refs": [
+"0x354b54"
+],
+"pt": "de subida de Ura Rokko. "
+},
+{
+"addr": "0x2fd2cc",
+"crc": "696b6935",
+"refs": [
+"0x354b50"
+],
+"pt": "É ideal para o desafio "
+},
+{
+"addr": "0x2fd2e8",
+"crc": "728339b4",
+"refs": [
+"0x354b4c"
+],
+"pt": "torque em baixas rotações. "
+},
+{
+"addr": "0x2fd308",
+"crc": "54ea51bf",
+"refs": [
+"0x354b48"
+],
+"pt": "a resposta para obter alto "
+},
+{
+"addr": "0x2fd32c",
+"crc": "7b356fd3",
+"refs": [
+"0x354b44"
+],
+"pt": "Esta configuração ajusta "
+},
+{
+"addr": "0x2fd348",
+"crc": "ae86175c",
+"refs": [
+"0x354b3c"
+],
+"pt": "em altas rotações. "
+},
+{
+"addr": "0x2fd360",
+"crc": "2d75aa1b",
+"refs": [
+"0x354b38"
+],
+"pt": "atingem a potência máxima "
+},
+{
+"addr": "0x2fd380",
+"crc": "b8d52423",
+"refs": [
+"0x354b34",
+"0x354b70"
+],
+"pt": "Com esta configuração, os carros "
+},
+{
+"addr": "0x2fd3a8",
+"crc": "13eb6780",
+"refs": [
+"0x354b2c"
+],
+"pt": "ou carbono. "
+},
+{
+"addr": "0x2fd3b4",
+"crc": "9582e73b",
+"refs": [
+"0x354b28"
+],
+"pt": "de plástico de fibra de vidro "
+},
+{
+"addr": "0x2fd3d8",
+"crc": "011e64ea",
+"refs": [
+"0x354b24"
+],
+"pt": "policarbonato e portas "
+},
+{
+"addr": "0x2fd3f4",
+"crc": "fac1054b",
+"refs": [
+"0x354b20"
+],
+"pt": "Reduz o peso usando "
+},
+{
+"addr": "0x2fd40c",
+"crc": "26eddfb8",
+"refs": [
+"0x354b18"
+],
+"pt": "com outros procedimentos. "
+},
+{
+"addr": "0x2fd428",
+"crc": "f2540516",
+"refs": [
+"0x354b14"
+],
+"pt": "perfurando os materiais e "
+},
+{
+"addr": "0x2fd444",
+"crc": "fb8dfda2",
+"refs": [
+"0x354b10"
+],
+"pt": "Reduz o peso de todas as peças "
+},
+{
+"addr": "0x2fd46c",
+"crc": "dcafa00f",
+"refs": [
+"0x354b08"
+],
+"pt": "reforçar o chassi. "
+},
+{
+"addr": "0x2fd488",
+"crc": "bb21386b",
+"refs": [
+"0x354b04"
+],
+"pt": "de torres e santo antônio para "
+},
+{
+"addr": "0x2fd4a8",
+"crc": "b42ba2ae",
+"refs": [
+"0x354b00"
+],
+"pt": "o peso, mas adiciona barras "
+},
+{
+"addr": "0x2fd4c4",
+"crc": "204b04ad",
+"refs": [
+"0x354afc"
+],
+"pt": "externo do carro para reduzir "
+},
+{
+"addr": "0x2fd4e8",
+"crc": "9a945df2",
+"refs": [
+"0x354af8"
+],
+"pt": "Simplifica o design interno e "
+},
+{
+"addr": "0x2fd50c",
+"crc": "1e3b9932",
+"refs": [
+"0x354af0"
+],
+"pt": "Peso normal. "
+},
+{
+"addr": "0x2fd51c",
+"crc": "996cb971",
+"refs": [
+"0x354ae8"
+],
+"pt": "a aceleração ao máximo. "
+},
+{
+"addr": "0x2fd53c",
+"crc": "b8b5bcba",
+"refs": [
+"0x354adc"
+],
+"pt": "a aceleração ligeiramente. "
+},
+{
+"addr": "0x2fd55c",
+"crc": "cb071b5b",
+"refs": [
+"0x354ad0"
+],
+"pt": "a aceleração. "
+},
+{
+"addr": "0x2fd570",
+"crc": "8366b68c",
+"refs": [
+"0x354acc",
+"0x354ad8",
+"0x354ae4"
+],
+"pt": "Ajusta as marchas para aumentar "
+},
+{
+"addr": "0x2fd594",
+"crc": "2fc9eeb8",
+"refs": [
+"0x354ac4"
+],
+"pt": "Configuração padrão. "
+},
+{
+"addr": "0x2fd5b4",
+"crc": "05890cac",
+"refs": [
+"0x354abc"
+],
+"pt": "os requisitos estabelecidos. "
+},
+{
+"addr": "0x2fd5d4",
+"crc": "3c6bfaed",
+"refs": [
+"0x354ab8"
+],
+"pt": "competições de corrida e cumprem "
+},
+{
+"addr": "0x2fd5fc",
+"crc": "45d3e02b",
+"refs": [
+"0x354ab4"
+],
+"pt": "peças projetadas para as "
+},
+{
+"addr": "0x2fd618",
+"crc": "87550d9d",
+"refs": [
+"0x354ab0"
+],
+"pt": "Este motor é composto por "
+},
+{
+"addr": "0x2fd638",
+"crc": "0326ab80",
+"refs": [
+"0x354aac"
+],
+"pt": "Motor de competição. "
+},
+{
+"addr": "0x2fd650",
+"crc": "51a995de",
+"refs": [
+"0x354aa4"
+],
+"pt": "a potência dos pistões. "
+},
+{
+"addr": "0x2fd670",
+"crc": "9b7a6e64",
+"refs": [
+"0x354aa0"
+],
+"pt": "dos motores e aumentar "
+},
+{
+"addr": "0x2fd68c",
+"crc": "3c6f27ea",
+"refs": [
+"0x354a9c"
+],
+"pt": "o diâmetro do cilindro "
+},
+{
+"addr": "0x2fd6a8",
+"crc": "d2c93c2a",
+"refs": [
+"0x354a98"
+],
+"pt": "Aumenta a cilindrada ao ampliar "
+},
+{
+"addr": "0x2fd6cc",
+"crc": "4a2ad010",
+"refs": [
+"0x354a94"
+],
+"pt": "Aumenta a cilindrada (triplo rotor). "
+},
+{
+"addr": "0x2fd6f4",
+"crc": "0cc5fb63",
+"refs": [
+"0x354a8c",
+"0x3560a8"
+],
+"pt": "das baixas. "
+},
+{
+"addr": "0x2fd704",
+"crc": "db19d06e",
+"refs": [
+"0x354a88"
+],
+"pt": "para altas rotações em prejuízo "
+},
+{
+"addr": "0x2fd724",
+"crc": "fc38f6fc",
+"refs": [
+"0x354a84"
+],
+"pt": "e a base. Recomendado "
+},
+{
+"addr": "0x2fd748",
+"crc": "88ab01ff",
+"refs": [
+"0x354a80"
+],
+"pt": "o desempenho ao ajustar os cabeçotes "
+},
+{
+"addr": "0x2fd770",
+"crc": "08bf3dfb",
+"refs": [
+"0x354a7c"
+],
+"pt": "Preparação completa. Aumenta "
+},
+{
+"addr": "0x2fd794",
+"crc": "8f1d2f40",
+"refs": [
+"0x354a74"
+],
+"pt": "Recomendado para altas rotações. "
+},
+{
+"addr": "0x2fd7bc",
+"crc": "a4ee336a",
+"refs": [
+"0x354a70"
+],
+"pt": "os comandos e as janelas. "
+},
+{
+"addr": "0x2fd7d8",
+"crc": "23513048",
+"refs": [
+"0x354a6c"
+],
+"pt": "Melhora o desempenho dos cabeçotes, "
+},
+{
+"addr": "0x2fd800",
+"crc": "dd8bf0d9",
+"refs": [
+"0x354a68"
+],
+"pt": "Preparação dos cabeçotes. "
+},
+{
+"addr": "0x2fd820",
+"crc": "120801c3",
+"refs": [
+"0x354a60"
+],
+"pt": "o equilíbrio e outros aspectos. "
+},
+{
+"addr": "0x2fd844",
+"crc": "c016cb51",
+"refs": [
+"0x354a5c"
+],
+"pt": "requisitos N1. Melhoram um pouco "
+},
+{
+"addr": "0x2fd86c",
+"crc": "c573a287",
+"refs": [
+"0x354a58"
+],
+"pt": "Preparação geral conforme os "
+},
+{
+"addr": "0x2fd890",
+"crc": "f7bfe400",
+"refs": [
+"0x354a50"
+],
+"pt": "Motor normal. "
+},
+{
+"addr": "0x2fd8a0",
+"crc": "3626bf31",
+"refs": [
+"0x354a28",
+"0x354a38",
+"0x354a48"
+],
+"pt": "aprimoradas. "
+},
+{
+"addr": "0x2fd8ac",
+"crc": "385ccb87",
+"refs": [
+"0x354a24",
+"0x354a34",
+"0x354a44"
+],
+"pt": "funcione com as peças novas ou "
+},
+{
+"addr": "0x2fd8d0",
+"crc": "698e20d0",
+"refs": [
+"0x354a20",
+"0x354a30",
+"0x354a40"
+],
+"pt": "Renova o computador para que "
+},
+{
+"addr": "0x2fd8f0",
+"crc": "66575e11",
+"refs": [
+"0x354a18"
+],
+"pt": "Computador normal. "
+},
+{
+"addr": "0x2fd904",
+"crc": "57ac6250",
+"refs": [
+"0x354a10"
+],
+"pt": "são bastante barulhentos. "
+},
+{
+"addr": "0x2fd91c",
+"crc": "f7d68f4e",
+"refs": [
+"0x354a0c"
+],
+"pt": "perfeita. Por causa dos tubos largos "
+},
+{
+"addr": "0x2fd944",
+"crc": "837049a8",
+"refs": [
+"0x354a08"
+],
+"pt": "a preparação do carro é "
+},
+{
+"addr": "0x2fd964",
+"crc": "c7b85e8d",
+"refs": [
+"0x354a04"
+],
+"pt": "rotações e são mais eficazes se "
+},
+{
+"addr": "0x2fd988",
+"crc": "8dcc1da9",
+"refs": [
+"0x354a00"
+],
+"pt": "oferecem mais potência em altas "
+},
+{
+"addr": "0x2fd9a8",
+"crc": "359d2d1f",
+"refs": [
+"0x3549fc"
+],
+"pt": "Os silenciosos de corrida "
+},
+{
+"addr": "0x2fd9c8",
+"crc": "09963a22",
+"refs": [
+"0x3549f4"
+],
+"pt": "baixas e médias. "
+},
+{
+"addr": "0x2fd9dc",
+"crc": "b97a8600",
+"refs": [
+"0x3549f0"
+],
+"pt": "São indicados para velocidades "
+},
+{
+"addr": "0x2fda00",
+"crc": "a85f8915",
+"refs": [
+"0x3549ec"
+],
+"pt": "bastante bem em qualquer rotação. "
+},
+{
+"addr": "0x2fda28",
+"crc": "507e912d",
+"refs": [
+"0x3549e8"
+],
+"pt": "Os silenciosos médios respondem "
+},
+{
+"addr": "0x2fda4c",
+"crc": "960e6df0",
+"refs": [
+"0x3549e0"
+],
+"pt": "muito o ruído. "
+},
+{
+"addr": "0x2fda60",
+"crc": "d69c6a93",
+"refs": [
+"0x3549dc"
+],
+"pt": "de escape principais diminuem "
+},
+{
+"addr": "0x2fda84",
+"crc": "da19091c",
+"refs": [
+"0x3549d8"
+],
+"pt": "é excelente. Seus tubos estreitos "
+},
+{
+"addr": "0x2fdaa8",
+"crc": "86b641a3",
+"refs": [
+"0x3549d4"
+],
+"pt": "rotações, por isso sua resposta "
+},
+{
+"addr": "0x2fdad0",
+"crc": "c667dd18",
+"refs": [
+"0x3549d0"
+],
+"pt": "alto torque em baixas "
+},
+{
+"addr": "0x2fdaf0",
+"crc": "fb9906b7",
+"refs": [
+"0x3549cc"
+],
+"pt": "O silencioso de rua produz um "
+},
+{
+"addr": "0x2fdb14",
+"crc": "f2460fb3",
+"refs": [
+"0x3549c4"
+],
+"pt": "Silencioso normal. "
+},
+{
+"addr": "0x2fdb2c",
+"crc": "c3f551ae",
+"refs": [
+"0x3549bc"
+],
+"pt": "girar bem. "
+},
+{
+"addr": "0x2fdb40",
+"crc": "021bcc1b",
+"refs": [
+"0x3549b8"
+],
+"pt": "precisam de grande pressão para "
+},
+{
+"addr": "0x2fdb64",
+"crc": "950fe721",
+"refs": [
+"0x3549b4"
+],
+"pt": "rotações. Suas pesadas palhetas "
+},
+{
+"addr": "0x2fdb88",
+"crc": "44f66be9",
+"refs": [
+"0x3549b0"
+],
+"pt": "produz mais potência em altas "
+},
+{
+"addr": "0x2fdba8",
+"crc": "157c5a5a",
+"refs": [
+"0x3549ac"
+],
+"pt": "O kit de turbina superior "
+},
+{
+"addr": "0x2fdbc8",
+"crc": "742b5e2a",
+"refs": [
+"0x3549a4"
+],
+"pt": "baixas. "
+},
+{
+"addr": "0x2fdbd0",
+"crc": "39f8366c",
+"refs": [
+"0x3549a0"
+],
+"pt": "muito bem em velocidades médias e "
+},
+{
+"addr": "0x2fdbf4",
+"crc": "95acc31c",
+"refs": [
+"0x35499c"
+],
+"pt": "O kit de turbina médio rende "
+},
+{
+"addr": "0x2fdc18",
+"crc": "e6af9697",
+"refs": [
+"0x354994"
+],
+"pt": "de pressão. "
+},
+{
+"addr": "0x2fdc2c",
+"crc": "7f7255b1",
+"refs": [
+"0x354990"
+],
+"pt": "recuperação rápida "
+},
+{
+"addr": "0x2fdc4c",
+"crc": "c681fe79",
+"refs": [
+"0x35498c"
+],
+"pt": "tão leves que permitem uma "
+},
+{
+"addr": "0x2fdc74",
+"crc": "fe459cc5",
+"refs": [
+"0x354988"
+],
+"pt": "em baixas rotações. As palhetas são "
+},
+{
+"addr": "0x2fdc9c",
+"crc": "4e2530b0",
+"refs": [
+"0x354984"
+],
+"pt": "produzem alto torque "
+},
+{
+"addr": "0x2fdcc0",
+"crc": "304b8016",
+"refs": [
+"0x354980"
+],
+"pt": "Os kits de turbina de encaixe "
+},
+{
+"addr": "0x2fdce8",
+"crc": "865a386c",
+"refs": [
+"0x354978"
+],
+"pt": "Turbinas normais. "
+},
+{
+"addr": "0x2fdcfc",
+"crc": "e2ec922d",
+"refs": [
+"0x354970"
+],
+"pt": "do carro. "
+},
+{
+"addr": "0x2fdd08",
+"crc": "4098180a",
+"refs": [
+"0x35496c"
+],
+"pt": "embora dificulte um pouco o controle "
+},
+{
+"addr": "0x2fdd30",
+"crc": "892090ae",
+"refs": [
+"0x354968"
+],
+"pt": "uma aderência excelente nas curvas, "
+},
+{
+"addr": "0x2fdd54",
+"crc": "e57f1716",
+"refs": [
+"0x354964"
+],
+"pt": "Oferece grande estabilidade e "
+},
+{
+"addr": "0x2fdd74",
+"crc": "4cdc1e36",
+"refs": [
+"0x354960"
+],
+"pt": "é indicado para as corridas. "
+},
+{
+"addr": "0x2fdd98",
+"crc": "913b8740",
+"refs": [
+"0x35495c"
+],
+"pt": "Este sistema de suspensão avançado "
+},
+{
+"addr": "0x2fddc0",
+"crc": "85d18418",
+"refs": [
+"0x354954"
+],
+"pt": "circuitos de alta velocidade. "
+},
+{
+"addr": "0x2fdde0",
+"crc": "4d13cbd6",
+"refs": [
+"0x354950"
+],
+"pt": "urbanos, estradas com curvas ou "
+},
+{
+"addr": "0x2fde04",
+"crc": "c05f45e9",
+"refs": [
+"0x35494c"
+],
+"pt": "para grande variedade de cenários, "
+},
+{
+"addr": "0x2fde28",
+"crc": "3d6075fa",
+"refs": [
+"0x354948"
+],
+"pt": "Este sistema de suspensão serve "
+},
+{
+"addr": "0x2fde4c",
+"crc": "76c0888b",
+"refs": [
+"0x354940"
+],
+"pt": "das condições do tempo. "
+},
+{
+"addr": "0x2fde70",
+"crc": "b0744e08",
+"refs": [
+"0x35493c"
+],
+"pt": "controle do carro independentemente "
+},
+{
+"addr": "0x2fde90",
+"crc": "25b1811a",
+"refs": [
+"0x354938"
+],
+"pt": "mas sim boa estabilidade e "
+},
+{
+"addr": "0x2fdeb4",
+"crc": "37bdb628",
+"refs": [
+"0x354934"
+],
+"pt": "cidade. Não oferece boa aderência, "
+},
+{
+"addr": "0x2fded8",
+"crc": "73febf78",
+"refs": [
+"0x354930"
+],
+"pt": "pensado para dirigir na "
+},
+{
+"addr": "0x2fdefc",
+"crc": "cd83270f",
+"refs": [
+"0x35492c"
+],
+"pt": "Este sistema de suspensão é "
+},
+{
+"addr": "0x2fdf20",
+"crc": "efc289af",
+"refs": [
+"0x354924"
+],
+"pt": "Amortecedores e molas normais. "
+},
+{
+"addr": "0x2fdf44",
+"crc": "9665f61d",
+"refs": [
+"0x35491c"
+],
+"pt": "não respondem bem na chuva. "
+},
+{
+"addr": "0x2fdf68",
+"crc": "a2d14715",
+"refs": [
+"0x354918"
+],
+"pt": "Têm como desvantagem que "
+},
+{
+"addr": "0x2fdf88",
+"crc": "0efebd0f",
+"refs": [
+"0x354914"
+],
+"pt": "com pneus semimacios e slicks. "
+},
+{
+"addr": "0x2fdfb0",
+"crc": "c664846d",
+"refs": [
+"0x354910"
+],
+"pt": "de grande peso e são compatíveis "
+},
+{
+"addr": "0x2fdfd0",
+"crc": "97cc6909",
+"refs": [
+"0x35490c"
+],
+"pt": "foram pensadas para esportivos "
+},
+{
+"addr": "0x2fdff4",
+"crc": "99b8444c",
+"refs": [
+"0x354908"
+],
+"pt": "Estas pastilhas de freio de corrida "
+},
+{
+"addr": "0x2fe01c",
+"crc": "ae31511f",
+"refs": [
+"0x354900",
+"0x3560e0"
+],
+"pt": "esportivos. "
+},
+{
+"addr": "0x2fe02c",
+"crc": "ddebf77f",
+"refs": [
+"0x3548fc"
+],
+"pt": "São compatíveis com pneus "
+},
+{
+"addr": "0x2fe050",
+"crc": "f01d2544",
+"refs": [
+"0x3548f8"
+],
+"pt": "de corrida e com muitas curvas. "
+},
+{
+"addr": "0x2fe074",
+"crc": "be735986",
+"refs": [
+"0x3548f4"
+],
+"pt": "urbanas, além de circuitos "
+},
+{
+"addr": "0x2fe094",
+"crc": "a0955d3a",
+"refs": [
+"0x3548f0"
+],
+"pt": "esportivos vão bem em corridas "
+},
+{
+"addr": "0x2fe0b8",
+"crc": "2a9e06c8",
+"refs": [
+"0x3548ec"
+],
+"pt": "Estas pastilhas de freio para "
+},
+{
+"addr": "0x2fe0d8",
+"crc": "cf349db5",
+"refs": [
+"0x3548e4"
+],
+"pt": "normais e esportivos. "
+},
+{
+"addr": "0x2fe0f0",
+"crc": "e7592aad",
+"refs": [
+"0x3548e0"
+],
+"pt": "são compatíveis com pneus "
+},
+{
+"addr": "0x2fe114",
+"crc": "7b34332f",
+"refs": [
+"0x3548dc"
+],
+"pt": "são para esportivos muito leves e "
+},
+{
+"addr": "0x2fe138",
+"crc": "dfc58779",
+"refs": [
+"0x3548d8"
+],
+"pt": "As pastilhas de freio de rua "
+},
+{
+"addr": "0x2fe15c",
+"crc": "c5223547",
+"refs": [
+"0x3548d0"
+],
+"pt": "Pastilhas de freio normais. "
+},
+{
+"addr": "0x2fe17c",
+"crc": "343a32e6",
+"refs": [
+"0x3548c8"
+],
+"pt": "pouca tração com umidade. "
+},
+{
+"addr": "0x2fe1a0",
+"crc": "be5d293c",
+"refs": [
+"0x3548c4"
+],
+"pt": "em clima seco, mas têm muito "
+},
+{
+"addr": "0x2fe1c8",
+"crc": "708b95ee",
+"refs": [
+"0x3548c0"
+],
+"pt": "as corridas. Aderem muito bem "
+},
+{
+"addr": "0x2fe1ec",
+"crc": "34b969b2",
+"refs": [
+"0x3548bc"
+],
+"pt": "especialmente projetados para "
+},
+{
+"addr": "0x2fe20c",
+"crc": "47a2e2b2",
+"refs": [
+"0x3548b8"
+],
+"pt": "Os pneus slick foram "
+},
+{
+"addr": "0x2fe22c",
+"crc": "5a46dca5",
+"refs": [
+"0x3548b0"
+],
+"pt": "não haja umidade no ambiente. "
+},
+{
+"addr": "0x2fe250",
+"crc": "4bed2832",
+"refs": [
+"0x3548ac"
+],
+"pt": "de autocross. Aderem bem desde que "
+},
+{
+"addr": "0x2fe278",
+"crc": "0dd6080d",
+"refs": [
+"0x3548a8"
+],
+"pt": "duras como a dos circuitos "
+},
+{
+"addr": "0x2fe298",
+"crc": "9f8015f2",
+"refs": [
+"0x3548a4"
+],
+"pt": "foram projetados para competições mais "
+},
+{
+"addr": "0x2fe2c0",
+"crc": "a10af9b1",
+"refs": [
+"0x3548a0"
+],
+"pt": "Os pneus semimacios (S Tires) "
+},
+{
+"addr": "0x2fe2e8",
+"crc": "a5be1e8d",
+"refs": [
+"0x354898"
+],
+"pt": "e em clima úmido e seco. "
+},
+{
+"addr": "0x2fe30c",
+"crc": "6a4865ca",
+"refs": [
+"0x354894"
+],
+"pt": "respondem em estradas com curvas "
+},
+{
+"addr": "0x2fe330",
+"crc": "1cc83d72",
+"refs": [
+"0x354890"
+],
+"pt": "Os pneus esportivos radiais "
+},
+{
+"addr": "0x2fe358",
+"crc": "9c195214",
+"refs": [
+"0x354888"
+],
+"pt": "Pneus normais. "
+},
+{
+"addr": "0x2fe370",
+"crc": "b68b87a1",
+"refs": [
+"0x354880"
+],
+"pt": "10 aumenta a velocidade máxima. "
+},
+{
+"addr": "0x2fe394",
+"crc": "68a4a5b6",
+"refs": [
+"0x35487c"
+],
+"pt": "e o movimento para "
+},
+{
+"addr": "0x2fe3ac",
+"crc": "e3267f99",
+"refs": [
+"0x354878"
+],
+"pt": "0 aumenta a aceleração, "
+},
+{
+"addr": "0x2fe3c8",
+"crc": "5f8d588e",
+"refs": [
+"0x354874"
+],
+"pt": "direcional. O movimento para "
+},
+{
+"addr": "0x2fe3ec",
+"crc": "5806928c",
+"refs": [
+"0x354870"
+],
+"pt": "esquerda/direita no "
+},
+{
+"addr": "0x2fe40c",
+"crc": "8cce2882",
+"refs": [
+"0x35486c"
+],
+"pt": "Ajusta as marchas. Pressione "
+},
+{
+"addr": "0x2fe42c",
+"crc": "d67c1f08",
+"refs": [
+"0x354864"
+],
+"pt": "mas mais difícil será controlá-lo. "
+},
+{
+"addr": "0x2fe454",
+"crc": "52d2bb46",
+"refs": [
+"0x354860"
+],
+"pt": "mais aderência terá o carro, "
+},
+{
+"addr": "0x2fe474",
+"crc": "af766977",
+"refs": [
+"0x35485c"
+],
+"pt": "Quanto maior o valor, "
+},
+{
+"addr": "0x2fe490",
+"crc": "9a527aef",
+"refs": [
+"0x354858"
+],
+"pt": "no direcional. "
+},
+{
+"addr": "0x2fe4ac",
+"crc": "a354e3ea",
+"refs": [
+"0x354854"
+],
+"pt": "Pressione esquerda/direita "
+},
+{
+"addr": "0x2fe4c8",
+"crc": "055e7453",
+"refs": [
+"0x354850"
+],
+"pt": "da suspensão. "
+},
+{
+"addr": "0x2fe4dc",
+"crc": "87040ea2",
+"refs": [
+"0x35484c"
+],
+"pt": "Ajusta a configuração "
+},
+{
+"addr": "0x2fe4f8",
+"crc": "205742a5",
+"refs": [
+"0x354844"
+],
+"pt": "controlar. "
+},
+{
+"addr": "0x2fe508",
+"crc": "ca383a48",
+"refs": [
+"0x354840"
+],
+"pt": "o carro, mas mais difícil será "
+},
+{
+"addr": "0x2fe52c",
+"crc": "96c55644",
+"refs": [
+"0x35483c"
+],
+"pt": "maior o valor, melhor frenará "
+},
+{
+"addr": "0x2fe550",
+"crc": "9351bdcb",
+"refs": [
+"0x354838"
+],
+"pt": "o direcional. Quanto "
+},
+{
+"addr": "0x2fe570",
+"crc": "cc6dd62f",
+"refs": [
+"0x354834"
+],
+"pt": "Pressione esquerda/direita no "
+},
+{
+"addr": "0x2fe590",
+"crc": "1bea6d90",
+"refs": [
+"0x354830"
+],
+"pt": "Ajusta a configuração do freio. "
+},
+{
+"addr": "0x2fe5b8",
+"crc": "5b0f5dda",
+"refs": [
+"0x354828"
+],
+"pt": "Reduz o peso. "
+},
+{
+"addr": "0x2fe5cc",
+"crc": "6946a547",
+"refs": [
+"0x354820"
+],
+"pt": "Ajusta as marchas. "
+},
+{
+"addr": "0x2fe5e4",
+"crc": "4f17940a",
+"refs": [
+"0x354818"
+],
+"pt": "Troca as marchas. "
+},
+{
+"addr": "0x2fe5fc",
+"crc": "0379f311",
+"refs": [
+"0x354810"
+],
+"pt": "Troca peças do motor. "
+},
+{
+"addr": "0x2fe618",
+"crc": "6b47c139",
+"refs": [
+"0x354808"
+],
+"pt": "Troca o computador. "
+},
+{
+"addr": "0x2fe630",
+"crc": "c06b383f",
+"refs": [
+"0x354800"
+],
+"pt": "Troca o silencioso. "
+},
+{
+"addr": "0x2fe648",
+"crc": "ccedc829",
+"refs": [
+"0x3547f8"
+],
+"pt": "Troca as turbinas. "
+},
+{
+"addr": "0x2fe660",
+"crc": "3be23306",
+"refs": [
+"0x3547f0"
+],
+"pt": "Ajusta a suspensão. "
+},
+{
+"addr": "0x2fe678",
+"crc": "99914b63",
+"refs": [
+"0x3547e8"
+],
+"pt": "Troca a suspensão. "
+},
+{
+"addr": "0x2fe690",
+"crc": "9abccfbd",
+"refs": [
+"0x3547e0"
+],
+"pt": "Ajusta os freios. "
+},
+{
+"addr": "0x2fe6a4",
+"crc": "12bd2e8d",
+"refs": [
+"0x3547d8"
+],
+"pt": "Troca os freios. "
+},
+{
+"addr": "0x2fe6b8",
+"crc": "d7f26b46",
+"refs": [
+"0x3547d0",
+"0x354ccc"
+],
+"pt": "Troca as rodas. "
+},
+{
+"addr": "0x2fe6cc",
+"crc": "62785252",
+"refs": [
+"0x3547c8"
+],
+"pt": "Ajusta as peças. "
+},
+{
+"addr": "0x2fe6e0",
+"crc": "ea79b362",
+"refs": [
+"0x3547c0"
+],
+"pt": "Troca as peças. "
+},
+{
+"addr": "0x2fe6f4",
+"crc": "3d33cef0",
+"refs": [
+"0x3547b8"
+],
+"pt": "Prepara a redução de peso. "
+},
+{
+"addr": "0x2fe714",
+"crc": "d051821c",
+"refs": [
+"0x3547b0"
+],
+"pt": "Prepara as marchas. "
+},
+{
+"addr": "0x2fe730",
+"crc": "384e706b",
+"refs": [
+"0x3547a8"
+],
+"pt": "Prepara o motor. "
+},
+{
+"addr": "0x2fe748",
+"crc": "9f0c327e",
+"refs": [
+"0x3547a0"
+],
+"pt": "Prepara o computador. "
+},
+{
+"addr": "0x2fe764",
+"crc": "5be7b610",
+"refs": [
+"0x354798"
+],
+"pt": "Prepara o silencioso. "
+},
+{
+"addr": "0x2fe784",
+"crc": "38a63b6e",
+"refs": [
+"0x354790"
+],
+"pt": "Prepara as turbinas. "
+},
+{
+"addr": "0x2fe7a0",
+"crc": "021dc54c",
+"refs": [
+"0x354788"
+],
+"pt": "Prepara a suspensão. "
+},
+{
+"addr": "0x2fe7c0",
+"crc": "eb4f9dcb",
+"refs": [
+"0x354780"
+],
+"pt": "Prepara os freios. "
+},
+{
+"addr": "0x2fe7dc",
+"crc": "5c07dc7c",
+"refs": [
+"0x354778"
+],
+"pt": "Prepara as rodas "
+},
+{
+"addr": "0x2fe7f8",
+"crc": "1a57a5d9",
+"refs": [
+"0x354770"
+],
+"pt": "Ver as características do carro. "
+},
+{
+"addr": "0x2fe820",
+"crc": "17c0d379",
+"refs": [
+"0x354768"
+],
+"pt": "Move o carro para a garagem principal. "
+},
+{
+"addr": "0x2fe848",
+"crc": "1b898a5b",
+"refs": [
+"0x354760"
+],
+"pt": "Muda a placa. "
+},
+{
+"addr": "0x2fe860",
+"crc": "05433040",
+"refs": [
+"0x354758",
+"0x354dbc"
+],
+"pt": "adesivos para o carro. "
+},
+{
+"addr": "0x2fe87c",
+"crc": "5d150fd7",
+"refs": [
+"0x354754"
+],
+"pt": "Você pode criar seus próprios "
+},
+{
+"addr": "0x2fe89c",
+"crc": "57342761",
+"refs": [
+"0x35474c"
+],
+"pt": "das diferentes peças do carro. "
+},
+{
+"addr": "0x2fe8c4",
+"crc": "f5985cc5",
+"refs": [
+"0x354748"
+],
+"pt": "Você pode mudar a cor "
+},
+{
+"addr": "0x2fe8e0",
+"crc": "6be72f9e",
+"refs": [
+"0x354740"
+],
+"pt": "Muda os itens decorativos. "
+},
+{
+"addr": "0x2fe904",
+"crc": "6c7cc825",
+"refs": [
+"0x354738"
+],
+"pt": "Muda o design da carroceria. "
+},
+{
+"addr": "0x2fe92c",
+"crc": "c840acd0",
+"refs": [
+"0x354730"
+],
+"pt": "com uma corrida de teste. "
+},
+{
+"addr": "0x2fe948",
+"crc": "a3668a56",
+"refs": [
+"0x35472c"
+],
+"pt": "Verifica o desempenho do carro "
+},
+{
+"addr": "0x2fe96c",
+"crc": "2405ef39",
+"refs": [
+"0x354724"
+],
+"pt": "decorando-o com decalques. "
+},
+{
+"addr": "0x2fe98c",
+"crc": "a8f3a2cd",
+"refs": [
+"0x354720"
+],
+"pt": "mudando as cores e "
+},
+{
+"addr": "0x2fe9a8",
+"crc": "8fe8885a",
+"refs": [
+"0x35471c"
+],
+"pt": "adicionando itens aerodinâmicos, "
+},
+{
+"addr": "0x2fe9d0",
+"crc": "13b28664",
+"refs": [
+"0x354718"
+],
+"pt": "Adapte o carro ao seu estilo "
+},
+{
+"addr": "0x2fe9f0",
+"crc": "91ea4b01",
+"refs": [
+"0x354710"
+],
+"pt": "das peças e a configuração. "
+},
+{
+"addr": "0x2fea14",
+"crc": "01e133ee",
+"refs": [
+"0x35470c"
+],
+"pt": "Muda a preparação "
+},
+{
+"addr": "0x2fea30",
+"crc": "e3a9f911",
+"refs": [
+"0x354704"
+],
+"pt": "seja feita automaticamente. "
+},
+{
+"addr": "0x2fea54",
+"crc": "8a423190",
+"refs": [
+"0x354700"
+],
+"pt": "perguntas para que a preparação "
+},
+{
+"addr": "0x2fea74",
+"crc": "a8e4417f",
+"refs": [
+"0x3546fc"
+],
+"pt": "Responda a algumas perguntas simples "
+},
+{
+"addr": "0x2fea90",
+"crc": "c98d7368",
+"refs": [
+"0x3546f4"
+],
+"pt": "de carro. "
+},
+{
+"addr": "0x2fea9c",
+"crc": "11732d51",
+"refs": [
+"0x3546f0"
+],
+"pt": "Selecione um carro novo e troque "
+},
+{
+"addr": "0x2feac0",
+"crc": "3b30f952",
+"refs": [
+"0x3546e8"
+],
+"pt": "troque de carro. "
+},
+{
+"addr": "0x2fead4",
+"crc": "3eabd606",
+"refs": [
+"0x3546e4"
+],
+"pt": "Escolha um carro do depósito e "
+},
+{
+"addr": "0x2feaf4",
+"crc": "0168e034",
+"refs": [
+"0x3546dc"
+],
+"pt": "trocar os motores. "
+},
+{
+"addr": "0x2feb0c",
+"crc": "61025b3a",
+"refs": [
+"0x3546d8"
+],
+"pt": "Esta é uma oficina onde você pode "
+},
+{
+"addr": "0x2feb30",
+"crc": "48569cfe",
+"refs": [
+"0x3546d0"
+],
+"pt": "condições para poder acessá-la. "
+},
+{
+"addr": "0x2feb58",
+"crc": "03e2272a",
+"refs": [
+"0x3546cc"
+],
+"pt": "É preciso cumprir certas "
+},
+{
+"addr": "0x2feb74",
+"crc": "a9b6a80b",
+"refs": [
+"0x3546c8"
+],
+"pt": "Secreto ??? "
+},
+{
+"addr": "0x2feb84",
+"crc": "775297f9",
+"refs": [
+"0x3546c0"
+],
+"pt": "Exceto jogo atual. "
+},
+{
+"addr": "0x2feb9c",
+"crc": "5df73cc6",
+"refs": [
+"0x3546b8"
+],
+"pt": "recebidas na sua caixa de entrada. "
+},
+{
+"addr": "0x2febc0",
+"crc": "e64190a7",
+"refs": [
+"0x3546b4"
+],
+"pt": "Você pode ver as mensagens "
+},
+{
+"addr": "0x2febe0",
+"crc": "c31bd318",
+"refs": [
+"0x3546ac"
+],
+"pt": "anteriores. "
+},
+{
+"addr": "0x2febf0",
+"crc": "60f920fa",
+"refs": [
+"0x3546a8"
+],
+"pt": "obtidos nas corridas "
+},
+{
+"addr": "0x2fec10",
+"crc": "41016b55",
+"refs": [
+"0x3546a4"
+],
+"pt": "Aqui você pode ver os resultados "
+},
+{
+"addr": "0x2fec34",
+"crc": "6a14d6b9",
+"refs": [
+"0x35469c"
+],
+"pt": "circuitos, entre outros. "
+},
+{
+"addr": "0x2fec4c",
+"crc": "8b66c594",
+"refs": [
+"0x354698"
+],
+"pt": "montanhosos e prestigiados "
+},
+{
+"addr": "0x2fec68",
+"crc": "b78cbc8a",
+"refs": [
+"0x354694"
+],
+"pt": "tipo de cenário: urbanos, "
+},
+{
+"addr": "0x2fec88",
+"crc": "976b7da8",
+"refs": [
+"0x354690"
+],
+"pt": "Participe de competições de todo "
+},
+{
+"addr": "0x2fecac",
+"crc": "b4c99ec4",
+"refs": [
+"0x354688"
+],
+"pt": "remover carros estacionados."
+},
+{
+"addr": "0x2fecc8",
+"crc": "f58e0a32",
+"refs": [
+"0x354684"
+],
+"pt": "Estacionar um carro no depósito ou"
+},
+{
+"addr": "0x2fece8",
+"crc": "b62b90b9",
+"refs": [
+"0x35467c"
+],
+"pt": "a disposição da sua garagem. "
+},
+{
+"addr": "0x2fed08",
+"crc": "3a4d77c7",
+"refs": [
+"0x354678"
+],
+"pt": "Você pode mudar o nome e "
+},
+{
+"addr": "0x2fed24",
+"crc": "49f3fa33",
+"refs": [
+"0x354670"
+],
+"pt": "ajustadas antes de uma corrida.) "
+},
+{
+"addr": "0x2fed48",
+"crc": "a45aac6a",
+"refs": [
+"0x35466c"
+],
+"pt": "(Algumas peças não podem ser "
+},
+{
+"addr": "0x2fed64",
+"crc": "a9e5d090",
+"refs": [
+"0x354660",
+"0x354668"
+],
+"pt": "Você pode preparar seu carro. "
+},
+{
+"addr": "0x2fed84",
+"crc": "66438782",
+"refs": [
+"0x354658"
+],
+"pt": "na garagem principal. "
+},
+{
+"addr": "0x2feda0",
+"crc": "95e90496",
+"refs": [
+"0x354654"
+],
+"pt": "Você pode trocar o carro guardado "
+},
+{
+"addr": "0x2fedc4",
+"crc": "8f73b492",
+"refs": [
+"0x35464c"
+],
+"pt": "para criar vídeos originais. "
+},
+{
+"addr": "0x2fede4",
+"crc": "0108a861",
+"refs": [
+"0x354648"
+],
+"pt": "Edita os dados do replay "
+},
+{
+"addr": "0x2fee08",
+"crc": "c6babd42",
+"refs": [
+"0x354640"
+],
+"pt": "Ver o replay. "
+},
+{
+"addr": "0x2fee20",
+"crc": "5086efd3",
+"refs": [
+"0x3545e4"
+],
+"pt": "or any other item changes. "
+},
+{
+"addr": "0x2fee3c",
+"crc": "5040b279",
+"refs": [
+"0x3545d4"
+],
+"pt": "or contact customer support. "
+},
+{
+"addr": "0x2fee5c",
+"crc": "94469c11",
+"refs": [
+"0x3545d0"
+],
+"pt": "existing account, change password "
+},
+{
+"addr": "0x2fee80",
+"crc": "f1749442",
+"refs": [
+"0x3545cc"
+],
+"pt": "Create a new account or edit an "
+},
+{
+"addr": "0x2feea4",
+"crc": "6a3eff75",
+"refs": [
+"0x3545b0"
+],
+"pt": "Pise no freio. "
+},
+{
+"addr": "0x2feeb4",
+"crc": "74beea26",
+"refs": [
+"0x3545a0"
+],
+"pt": "Pise no acelerador. "
+},
+{
+"addr": "0x2feecc",
+"crc": "8ca1811a",
+"refs": [
+"0x354590"
+],
+"pt": "Define o centro do volante. "
+},
+{
+"addr": "0x2feeec",
+"crc": "e344e783",
+"refs": [
+"0x354588",
+"0x354598",
+"0x3545a8",
+"0x3545b8"
+],
+"pt": "Botão B: cancelar "
+},
+{
+"addr": "0x2fef00",
+"crc": "2dae5ea9",
+"refs": [
+"0x354584",
+"0x354594",
+"0x3545a4",
+"0x3545b4"
+],
+"pt": "Botão A: aceitar "
+},
+{
+"addr": "0x2fef14",
+"crc": "9d67660b",
+"refs": [
+"0x354580"
+],
+"pt": "     direita. "
+},
+{
+"addr": "0x2fef24",
+"crc": "6aa09a0c",
+"refs": [
+"0x35457c"
+],
+"pt": "Gire o volante para a esquerda ou "
+},
+{
+"addr": "0x2fef44",
+"crc": "ac3a96b0",
+"refs": [
+"0x354574"
+],
+"pt": "ao menu de calibração. "
+},
+{
+"addr": "0x2fef5c",
+"crc": "8f44deec",
+"refs": [
+"0x354570"
+],
+"pt": "Salva a configuração e volta "
+},
+{
+"addr": "0x2fef80",
+"crc": "c8a60809",
+"refs": [
+"0x35455c"
+],
+"pt": "Calibra o freio. "
+},
+{
+"addr": "0x2fef94",
+"crc": "3c1cfed5",
+"refs": [
+"0x354554"
+],
+"pt": "Calibra o acelerador. "
+},
+{
+"addr": "0x2fefac",
+"crc": "f791cc05",
+"refs": [
+"0x35454c"
+],
+"pt": "Calibra o centro do volante. "
+},
+{
+"addr": "0x2fefd0",
+"crc": "d31ab792",
+"refs": [
+"0x354544"
+],
+"pt": "Ajusta a sensibilidade do volante. "
+},
+{
+"addr": "0x2feff8",
+"crc": "6433547f",
+"refs": [
+"0x35453c"
+],
+"pt": "para 2J. "
+},
+{
+"addr": "0x2ff004",
+"crc": "7686fb91",
+"refs": [
+"0x354530"
+],
+"pt": "para 1J. "
+},
+{
+"addr": "0x2ff010",
+"crc": "090e6ab9",
+"refs": [
+"0x35452c",
+"0x354538"
+],
+"pt": "Calibra o volante e os pedais "
+},
+{
+"addr": "0x2ff034",
+"crc": "85f56a2a",
+"refs": [
+"0x354520"
+],
+"pt": "de retorno do volante "
+},
+{
+"addr": "0x2ff050",
+"crc": "c3120dfa",
+"refs": [
+"0x35451c"
+],
+"pt": "Ativa ou desativa a força "
+},
+{
+"addr": "0x2ff070",
+"crc": "c55be789",
+"refs": [
+"0x354514"
+],
+"pt": "Calibra o volante e os pedais. "
+},
+{
+"addr": "0x2ff094",
+"crc": "8dfbcd69",
+"refs": [
+"0x35450c"
+],
+"pt": "dos botões. "
+},
+{
+"addr": "0x2ff0a8",
+"crc": "b8dd312d",
+"refs": [
+"0x3544e4"
+],
+"pt": "Volta ao menu principal. "
+},
+{
+"addr": "0x2ff0c4",
+"crc": "b6f9e798",
+"refs": [
+"0x3544cc"
+],
+"pt": "voltar à tela anterior. "
+},
+{
+"addr": "0x2ff0e4",
+"crc": "006c86ad",
+"refs": [
+"0x3544c8"
+],
+"pt": "Você pode sair do modo arcade e "
+},
+{
+"addr": "0x2ff104",
+"crc": "5bb9b51d",
+"refs": [
+"0x3544c0"
+],
+"pt": "da corrida anterior. "
+},
+{
+"addr": "0x2ff120",
+"crc": "19511df2",
+"refs": [
+"0x3544bc"
+],
+"pt": "Você pode ver o replay "
+},
+{
+"addr": "0x2ff13c",
+"crc": "f4dcc510",
+"refs": [
+"0x3544b4"
+],
+"pt": "Mostra o replay na tela. "
+},
+{
+"addr": "0x2ff164",
+"crc": "58b7f988",
+"refs": [
+"0x3544ac",
+"0x3551d8"
+],
+"pt": "(Este registro será perdido.) "
+},
+{
+"addr": "0x2ff184",
+"crc": "d1d6cc4a",
+"refs": [
+"0x3544a8",
+"0x3551d4"
+],
+"pt": "com a mesma configuração. "
+},
+{
+"addr": "0x2ff1a4",
+"crc": "5aa1bdf9",
+"refs": [
+"0x3544a4",
+"0x3551d0"
+],
+"pt": "Você pode repetir a corrida "
+},
+{
+"addr": "0x2ff1c8",
+"crc": "57c6dc99",
+"refs": [
+"0x354490"
+],
+"pt": "em Auto Modellista. "
+},
+{
+"addr": "0x2ff1e0",
+"crc": "96ff58af",
+"refs": [
+"0x35448c"
+],
+"pt": "Você pode ouvir as músicas usadas "
+},
+{
+"addr": "0x2ff208",
+"crc": "b3e7b7d5",
+"refs": [
+"0x354484"
+],
+"pt": "da música de fundo. "
+},
+{
+"addr": "0x2ff224",
+"crc": "bc46ea4f",
+"refs": [
+"0x354478"
+],
+"pt": "dos efeitos sonoros. "
+},
+{
+"addr": "0x2ff240",
+"crc": "bdb8e6ec",
+"refs": [
+"0x354474",
+"0x354480"
+],
+"pt": "Você pode ajustar o volume "
+},
+{
+"addr": "0x2ff25c",
+"crc": "40817673",
+"refs": [
+"0x35446c"
+],
+"pt": "e MONO. "
+},
+{
+"addr": "0x2ff268",
+"crc": "c8e05fb5",
+"refs": [
+"0x354468"
+],
+"pt": "Pode escolher entre STEREO (estéreo) "
+},
+{
+"addr": "0x2ff290",
+"crc": "654b76ad",
+"refs": [
+"0x354460"
+],
+"pt": "calotas durante a corrida. "
+},
+{
+"addr": "0x2ff2b0",
+"crc": "f2344323",
+"refs": [
+"0x35445c"
+],
+"pt": "de animação que saem das "
+},
+{
+"addr": "0x2ff2d4",
+"crc": "de51ca10",
+"refs": [
+"0x354458"
+],
+"pt": "Ativa ou desativa as linhas "
+},
+{
+"addr": "0x2ff2f4",
+"crc": "6f5b5973",
+"refs": [
+"0x354450"
+],
+"pt": "2. Longe   3. Visão do piloto"
+},
+{
+"addr": "0x2ff314",
+"crc": "df8f2c79",
+"refs": [
+"0x35444c"
+],
+"pt": "durante a corrida.   1. Perto "
+},
+{
+"addr": "0x2ff338",
+"crc": "55fda354",
+"refs": [
+"0x354448"
+],
+"pt": "Define a posição da câmera "
+},
+{
+"addr": "0x2ff360",
+"crc": "ae5c688c",
+"refs": [
+"0x354440",
+"0x35449c",
+"0x354568"
+],
+"pt": "original do jogo. "
+},
+{
+"addr": "0x2ff378",
+"crc": "eb0151a6",
+"refs": [
+"0x35443c",
+"0x354498",
+"0x354564"
+],
+"pt": "Você pode voltar à configuração "
+},
+{
+"addr": "0x2ff39c",
+"crc": "f041b87f",
+"refs": [
+"0x354434"
+],
+"pt": "(Time Attack). "
+},
+{
+"addr": "0x2ff3ac",
+"crc": "7d49a53d",
+"refs": [
+"0x354430"
+],
+"pt": "no modo contra o relógio "
+},
+{
+"addr": "0x2ff3c8",
+"crc": "78818c81",
+"refs": [
+"0x35442c"
+],
+"pt": "a presença do carro fantasma "
+},
+{
+"addr": "0x2ff3ec",
+"crc": "f55b9b13",
+"refs": [
+"0x354420"
+],
+"pt": "B: fundo de preto a branco "
+},
+{
+"addr": "0x2ff408",
+"crc": "a4f397cd",
+"refs": [
+"0x35441c"
+],
+"pt": "W: fundo de branco a preto "
+},
+{
+"addr": "0x2ff424",
+"crc": "5df1b90a",
+"refs": [
+"0x354418"
+],
+"pt": "indicadores do painel do piloto. "
+},
+{
+"addr": "0x2ff44c",
+"crc": "827a1e82",
+"refs": [
+"0x354414"
+],
+"pt": "Muda as cores dos "
+},
+{
+"addr": "0x2ff468",
+"crc": "3a9bed83",
+"refs": [
+"0x35440c"
+],
+"pt": "do circuito. "
+},
+{
+"addr": "0x2ff478",
+"crc": "2e5a8cee",
+"refs": [
+"0x354408"
+],
+"pt": "a função de navegação "
+},
+{
+"addr": "0x2ff494",
+"crc": "b51f479f",
+"refs": [
+"0x3543fc"
+],
+"pt": "das corridas contra o relógio. "
+},
+{
+"addr": "0x2ff4b4",
+"crc": "1f701be1",
+"refs": [
+"0x3543f0"
+],
+"pt": "das corridas individuais. "
+},
+{
+"addr": "0x2ff4d4",
+"crc": "c96f2459",
+"refs": [
+"0x3543ec",
+"0x3543f8"
+],
+"pt": "Mostra a classificação "
+},
+{
+"addr": "0x2ff4f0",
+"crc": "55a91a11",
+"refs": [
+"0x3543e4"
+],
+"pt": "Ver o final do jogo."
+},
+{
+"addr": "0x2ff50c",
+"crc": "1cdee1fe",
+"refs": [
+"0x3543dc"
+],
+"pt": "Escolha um idioma. "
+},
+{
+"addr": "0x2ff520",
+"crc": "f41e8975",
+"refs": [
+"0x3543d4"
+],
+"pt": "Configura o idioma. "
+},
+{
+"addr": "0x2ff538",
+"crc": "659164bf",
+"refs": [
+"0x3543cc"
+],
+"pt": "Mostra a classificação. "
+},
+{
+"addr": "0x2ff554",
+"crc": "0f8d9623",
+"refs": [
+"0x3543c4"
+],
+"pt": "do jogo. "
+},
+{
+"addr": "0x2ff560",
+"crc": "c9f14918",
+"refs": [
+"0x3543c0"
+],
+"pt": "Você pode salvar ou carregar dados "
+},
+{
+"addr": "0x2ff580",
+"crc": "ebc515c5",
+"refs": [
+"0x3543b8"
+],
+"pt": "da tela. "
+},
+{
+"addr": "0x2ff594",
+"crc": "9404d777",
+"refs": [
+"0x3543b4"
+],
+"pt": "Você pode ajustar a posição "
+},
+{
+"addr": "0x2ff5b4",
+"crc": "2464a210",
+"refs": [
+"0x3543ac"
+],
+"pt": "de fundo. "
+},
+{
+"addr": "0x2ff5c0",
+"crc": "67bbcc01",
+"refs": [
+"0x3543a8"
+],
+"pt": "do som ou ouvir uma música "
+},
+{
+"addr": "0x2ff5e4",
+"crc": "6963370c",
+"refs": [
+"0x3543a4",
+"0x3544f8",
+"0x354508"
+],
+"pt": "Você pode mudar a configuração "
+},
+{
+"addr": "0x2ff608",
+"crc": "0b6e7ab1",
+"refs": [
+"0x35439c",
+"0x3544f0"
+],
+"pt": "controle."
+},
+{
+"addr": "0x2ff610",
+"crc": "a1b761a4",
+"refs": [
+"0x354398",
+"0x3544ec"
+],
+"pt": "Você pode mudar a configuração do"
+},
+{
+"addr": "0x2ff638",
+"crc": "47b0088f",
+"refs": [
+"0x354390"
+],
+"pt": "Muda a configuração do jogo. "
+},
+{
+"addr": "0x2ff660",
+"crc": "98af9939",
+"refs": [
+"0x354388",
+"0x3544dc"
+],
+"pt": "no carro fantasma. "
+},
+{
+"addr": "0x2ff678",
+"crc": "e4334b32",
+"refs": [
+"0x354384",
+"0x3544d8"
+],
+"pt": "do replay para usá-los "
+},
+{
+"addr": "0x2ff698",
+"crc": "fa366821",
+"refs": [
+"0x354380",
+"0x3544d4"
+],
+"pt": "Você pode carregar os dados "
+},
+{
+"addr": "0x2ff6b4",
+"crc": "590d620c",
+"refs": [
+"0x354378"
+],
+"pt": "Define o número de voltas. "
+},
+{
+"addr": "0x2ff6d8",
+"crc": "97cfcf4a",
+"refs": [
+"0x354370"
+],
+"pt": "pelo computador. "
+},
+{
+"addr": "0x2ff6ec",
+"crc": "d074e46b",
+"refs": [
+"0x35436c"
+],
+"pt": "que os carros controlados fazem "
+},
+{
+"addr": "0x2ff714",
+"crc": "79d70887",
+"refs": [
+"0x354368"
+],
+"pt": "de dificuldade dos movimentos "
+},
+{
+"addr": "0x2ff738",
+"crc": "2034b749",
+"refs": [
+"0x354364"
+],
+"pt": "Você pode mudar o nível "
+},
+{
+"addr": "0x2ff754",
+"crc": "8f41448f",
+"refs": [
+"0x35435c"
+],
+"pt": "carros que não estão na liderança. "
+},
+{
+"addr": "0x2ff778",
+"crc": "38536421",
+"refs": [
+"0x354358"
+],
+"pt": "a função de impulso dos "
+},
+{
+"addr": "0x2ff79c",
+"crc": "6e45ecee",
+"refs": [
+"0x354354",
+"0x354404",
+"0x354428"
+],
+"pt": "Você pode ativar ou desativar "
+},
+{
+"addr": "0x2ff7bc",
+"crc": "e0857363",
+"refs": [
+"0x35434c"
+],
+"pt": "que quer dar. "
+},
+{
+"addr": "0x2ff7d0",
+"crc": "3ae2bd3c",
+"refs": [
+"0x354348"
+],
+"pt": "Você pode escolher o número de voltas "
+},
+{
+"addr": "0x2ff7f8",
+"crc": "2e9d9c3c",
+"refs": [
+"0x354340"
+],
+"pt": "Começar a corrida."
+},
+{
+"addr": "0x2ff810",
+"crc": "fcfd2cee",
+"refs": [
+"0x354338"
+],
+"pt": "na curva fechada. "
+},
+{
+"addr": "0x2ff828",
+"crc": "8e38530b",
+"refs": [
+"0x354334"
+],
+"pt": "- é essencial aprender a passar "
+},
+{
+"addr": "0x2ff848",
+"crc": "9ad109bd",
+"refs": [
+"0x354330"
+],
+"pt": "destaca-se pelo formato oval "
+},
+{
+"addr": "0x2ff868",
+"crc": "f86f5983",
+"refs": [
+"0x35432c"
+],
+"pt": "Este circuito de 1,5 milha "
+},
+{
+"addr": "0x2ff888",
+"crc": "fe8a5789",
+"refs": [
+"0x354320"
+],
+"pt": "Cuidado ao acelerar! "
+},
+{
+"addr": "0x2ff8a0",
+"crc": "e16d5437",
+"refs": [
+"0x35431c"
+],
+"pt": "rodar. "
+},
+{
+"addr": "0x2ff8b4",
+"crc": "ab0ae8a7",
+"refs": [
+"0x354318"
+],
+"pt": "muito escorregadio, e é muito fácil "
+},
+{
+"addr": "0x2ff8d8",
+"crc": "428da998",
+"refs": [
+"0x354314"
+],
+"pt": "Este circuito oval de terra é "
+},
+{
+"addr": "0x2ff8fc",
+"crc": "d5700985",
+"refs": [
+"0x354308"
+],
+"pt": "retos. "
+},
+{
+"addr": "0x2ff908",
+"crc": "513d0e39",
+"refs": [
+"0x354304"
+],
+"pt": "Tem curvas fechadas e trechos "
+},
+{
+"addr": "0x2ff930",
+"crc": "07478d87",
+"refs": [
+"0x354300"
+],
+"pt": "da Rt. 20 até a Oume Road. "
+},
+{
+"addr": "0x2ff954",
+"crc": "7d036717",
+"refs": [
+"0x3542fc"
+],
+"pt": "Este circuito metropolitano vai "
+},
+{
+"addr": "0x2ff974",
+"crc": "391d07e1",
+"refs": [
+"0x3542f0"
+],
+"pt": "com os modelos da Tamiya. "
+},
+{
+"addr": "0x2ff990",
+"crc": "8f49cc39",
+"refs": [
+"0x3542ec"
+],
+"pt": "mas não têm nada a ver "
+},
+{
+"addr": "0x2ff9b0",
+"crc": "dd068ea7",
+"refs": [
+"0x3542e8"
+],
+"pt": "são de controle remoto, "
+},
+{
+"addr": "0x2ff9c8",
+"crc": "dbbaa562",
+"refs": [
+"0x3542e4"
+],
+"pt": "Todos os carros deste circuito "
+},
+{
+"addr": "0x2ff9ec",
+"crc": "d40d2e1d",
+"refs": [
+"0x3542d8"
+],
+"pt": "na configuração dos carros. "
+},
+{
+"addr": "0x2ffa14",
+"crc": "115e6c41",
+"refs": [
+"0x3542d4"
+],
+"pt": "circuito, é preciso fazer ajustes "
+},
+{
+"addr": "0x2ffa38",
+"crc": "636036c8",
+"refs": [
+"0x3542d0"
+],
+"pt": "a muita chuva neste "
+},
+{
+"addr": "0x2ffa58",
+"crc": "a845bb2b",
+"refs": [
+"0x3542cc"
+],
+"pt": "Por causa das curvas fechadas e "
+},
+{
+"addr": "0x2ffa78",
+"crc": "5083a1a4",
+"refs": [
+"0x3542c0"
+],
+"pt": "tem pouca aderência. "
+},
+{
+"addr": "0x2ffa8c",
+"crc": "6eac3c52",
+"refs": [
+"0x3542bc"
+],
+"pt": "curtos. Além disso, sua superfície "
+},
+{
+"addr": "0x2ffaac",
+"crc": "eb845eb3",
+"refs": [
+"0x3542b8"
+],
+"pt": "é cheio de curvas e trechos "
+},
+{
+"addr": "0x2ffacc",
+"crc": "628b0aa8",
+"refs": [
+"0x3542b4"
+],
+"pt": "Este circuito de velocidade média "
+},
+{
+"addr": "0x2ffaf0",
+"crc": "bd469a21",
+"refs": [
+"0x3542b0",
+"0x3542e0",
+"0x3542f8",
+"0x354310"
+],
+"pt": "Circuito Nv. ★★ "
+},
+{
+"addr": "0x2ffb08",
+"crc": "608c6607",
+"refs": [
+"0x3542a8"
+],
+"pt": "largas. "
+},
+{
+"addr": "0x2ffb14",
+"crc": "dcf44d9b",
+"refs": [
+"0x3542a4"
+],
+"pt": "grande quantidade de retas longas e "
+},
+{
+"addr": "0x2ffb38",
+"crc": "421bb944",
+"refs": [
+"0x3542a0"
+],
+"pt": "da via 1 de Hanshin, por causa da sua "
+},
+{
+"addr": "0x2ffb60",
+"crc": "9b82ddbe",
+"refs": [
+"0x35429c"
+],
+"pt": "essencial no primeiro anel "
+},
+{
+"addr": "0x2ffb80",
+"crc": "28febdb7",
+"refs": [
+"0x354298"
+],
+"pt": "A força de derrapagem é "
+},
+{
+"addr": "0x2ffba0",
+"crc": "3e8dbacb",
+"refs": [
+"0x354294",
+"0x354328"
+],
+"pt": "Circuito Nv. ★ "
+},
+{
+"addr": "0x2ffbb4",
+"crc": "a167d4ed",
+"refs": [
+"0x35428c"
+],
+"pt": "o 1º cruzamento elevado do mundo. "
+},
+{
+"addr": "0x2ffbd8",
+"crc": "85728771",
+"refs": [
+"0x354288"
+],
+"pt": "a curva Degner, um S e "
+},
+{
+"addr": "0x2ffbf4",
+"crc": "b03fa1c5",
+"refs": [
+"0x354284"
+],
+"pt": "de Fórmula 1 se caracteriza pela "
+},
+{
+"addr": "0x2ffc18",
+"crc": "9d673515",
+"refs": [
+"0x354280"
+],
+"pt": "Este circuito internacional "
+},
+{
+"addr": "0x2ffc38",
+"crc": "8001f04e",
+"refs": [
+"0x35427c",
+"0x3542c8"
+],
+"pt": "Circuito Nv. ★★★ "
+},
+{
+"addr": "0x2ffc50",
+"crc": "7aa36643",
+"refs": [
+"0x354274"
+],
+"pt": "Então não se distraia! "
+},
+{
+"addr": "0x2ffc70",
+"crc": "71d2abbb",
+"refs": [
+"0x354270"
+],
+"pt": "com vários trechos curtos. "
+},
+{
+"addr": "0x2ffc8c",
+"crc": "3c1a5f37",
+"refs": [
+"0x35426c"
+],
+"pt": "de Maebashi Akagi também tem "
+},
+{
+"addr": "0x2ffcb0",
+"crc": "4f7e5f3c",
+"refs": [
+"0x354268"
+],
+"pt": "Este longo e sinuoso circuito "
+},
+{
+"addr": "0x2ffcd0",
+"crc": "b470ef54",
+"refs": [
+"0x354264"
+],
+"pt": "Circuito Nv. ★★★★★ "
+},
+{
+"addr": "0x2ffcf0",
+"crc": "83416220",
+"refs": [
+"0x35425c"
+],
+"pt": "do freio. "
+},
+{
+"addr": "0x2ffcfc",
+"crc": "bf1bcb46",
+"refs": [
+"0x354258"
+],
+"pt": "Exige domínio do pedal "
+},
+{
+"addr": "0x2ffd20",
+"crc": "61e70e83",
+"refs": [
+"0x354254"
+],
+"pt": "em Hyogo, cheio de curvas fechadas. "
+},
+{
+"addr": "0x2ffd48",
+"crc": "ca5ab389",
+"refs": [
+"0x354250"
+],
+"pt": "Ura Rokko é um circuito sinuoso "
+},
+{
+"addr": "0x2ffd6c",
+"crc": "b4202b70",
+"refs": [
+"0x35424c"
+],
+"pt": "Circuito Nv. ★★★★ "
+},
+{
+"addr": "0x2ffd88",
+"crc": "17005c47",
+"refs": [
+"0x354244"
+],
+"pt": "é feita automaticamente. "
+},
+{
+"addr": "0x2ffda8",
+"crc": "f8107cf0",
+"refs": [
+"0x354240"
+],
+"pt": "A preparação recomendada "
+},
+{
+"addr": "0x2ffdc8",
+"crc": "8c96c0e0",
+"refs": [
+"0x354238"
+],
+"pt": "Confirma a configuração. "
+},
+{
+"addr": "0x2ffde8",
+"crc": "cf4cafef",
+"refs": [
+"0x354230"
+],
+"pt": "Selecione o tipo de transmissão."
+},
+{
+"addr": "0x2ffe0c",
+"crc": "fca25c06",
+"refs": [
+"0x354228"
+],
+"pt": "Selecione a cor do carro. "
+},
+{
+"addr": "0x2ffe2c",
+"crc": "e1c32d3d",
+"refs": [
+"0x354220"
+],
+"pt": "melhor que o de outros carros. "
+},
+{
+"addr": "0x2ffe4c",
+"crc": "c892ef57",
+"refs": [
+"0x35421c"
+],
+"pt": "por isso seu desempenho é "
+},
+{
+"addr": "0x2ffe6c",
+"crc": "7b8bd1f8",
+"refs": [
+"0x354218"
+],
+"pt": "entre outros componentes, "
+},
+{
+"addr": "0x2ffe88",
+"crc": "a6cc81f1",
+"refs": [
+"0x354214"
+],
+"pt": "aerodinâmicos e um silencioso "
+},
+{
+"addr": "0x2ffeac",
+"crc": "56df62fe",
+"refs": [
+"0x354210"
+],
+"pt": "Este modelo tem itens "
+},
+{
+"addr": "0x2ffed0",
+"crc": "efe7a832",
+"refs": [
+"0x354204"
+],
+"pt": "com as cores de "
+},
+{
+"addr": "0x2ffee4",
+"crc": "6ad47366",
+"refs": [
+"0x354200"
+],
+"pt": "O carro está pintado "
+},
+{
+"addr": "0x2ffefc",
+"crc": "550a05c1",
+"refs": [
+"0x3541f8"
+],
+"pt": "padrão. "
+},
+{
+"addr": "0x2fff08",
+"crc": "d815e61a",
+"refs": [
+"0x3541f4"
+],
+"pt": "A cor e o equipamento do carro são "
+},
+{
+"addr": "0x2fff28",
+"crc": "e047d02b",
+"refs": [
+"0x3541ec"
+],
+"pt": "Selecione um carro da montadora. "
+},
+{
+"addr": "0x2fff50",
+"crc": "5806a922",
+"refs": [
+"0x3541e4"
+],
+"pt": "Selecione uma música de fundo. "
+},
+{
+"addr": "0x2fff74",
+"crc": "1270caca",
+"refs": [
+"0x3541dc"
+],
+"pt": "com o objetivo de bater o recorde. "
+},
+{
+"addr": "0x2fff9c",
+"crc": "d7ca87c9",
+"refs": [
+"0x3541d8"
+],
+"pt": "contra um carro fantasma, "
+},
+{
+"addr": "0x2fffb8",
+"crc": "28333e7d",
+"refs": [
+"0x3541d4"
+],
+"pt": "Neste modo, o jogador compete "
+},
+{
+"addr": "0x2fffdc",
+"crc": "7528da75",
+"refs": [
+"0x3541cc"
+],
+"pt": "dividida. "
+},
+{
+"addr": "0x2fffe8",
+"crc": "5cbc4500",
+"refs": [
+"0x3541c8"
+],
+"pt": "entre dois jogadores em tela "
+},
+{
+"addr": "0x30000c",
+"crc": "60777945",
+"refs": [
+"0x3541c4"
+],
+"pt": "Este modo é para competições "
+},
+{
+"addr": "0x300030",
+"crc": "0c42019c",
+"refs": [
+"0x3541bc",
+"0x3b17f8",
+"0x3b17fc",
+"0x3b1800",
+"0x3b1804"
+],
+"pt": "contra carros guiados pela IA. "
+},
+{
+"addr": "0x300050",
+"crc": "b971cd19",
+"refs": [
+"0x3541b8"
+],
+"pt": "Neste modo, um jogador compete "
+},
+{
+"addr": "0x300074",
+"crc": "5003c674",
+"refs": [
+"0x3541a0"
+],
+"pt": "opções do jogo. "
+},
+{
+"addr": "0x30008c",
+"crc": "afedc809",
+"refs": [
+"0x35419c"
+],
+"pt": "Aqui você pode mudar várias "
+},
+{
+"addr": "0x3000ac",
+"crc": "1c454964",
+"refs": [
+"0x354194"
+],
+"pt": "pelo Xbox Communicator. "
+},
+{
+"addr": "0x3000cc",
+"crc": "36e55545",
+"refs": [
+"0x354190"
+],
+"pt": "este jogo online e conversar "
+},
+{
+"addr": "0x3000ec",
+"crc": "ff8e45c9",
+"refs": [
+"0x35418c"
+],
+"pt": "Com o Xbox Live, você pode jogar "
+},
+{
+"addr": "0x30010c",
+"crc": "f8702b1c",
+"refs": [
+"0x354184"
+],
+"pt": "com eles neste modo. "
+},
+{
+"addr": "0x300128",
+"crc": "8805d144",
+"refs": [
+"0x354180"
+],
+"pt": "os replays e fazer vídeos "
+},
+{
+"addr": "0x300150",
+"crc": "8774bd8c",
+"refs": [
+"0x35417c"
+],
+"pt": "Os jogadores podem ver "
+},
+{
+"addr": "0x30016c",
+"crc": "42f0763b",
+"refs": [
+"0x354174"
+],
+"pt": "circuito que escolherem. "
+},
+{
+"addr": "0x300184",
+"crc": "0bcf6967",
+"refs": [
+"0x354170"
+],
+"pt": "ou dois jogadores em qualquer "
+},
+{
+"addr": "0x3001a4",
+"crc": "6e8bd42d",
+"refs": [
+"0x35416c"
+],
+"pt": "(single race), podem competir um "
+},
+{
+"addr": "0x3001c8",
+"crc": "759199ab",
+"refs": [
+"0x354168"
+],
+"pt": "Neste modo de corrida individual "
+},
+{
+"addr": "0x3001ec",
+"crc": "058a2fa6",
+"refs": [
+"0x354160"
+],
+"pt": "vários circuitos do modo 1J (1P). "
+},
+{
+"addr": "0x300210",
+"crc": "278e7615",
+"refs": [
+"0x35415c"
+],
+"pt": "carros e competir com eles em "
+},
+{
+"addr": "0x300230",
+"crc": "7eed4118",
+"refs": [
+"0x354158"
+],
+"pt": "Os jogadores podem ajustar os "
+}
+],
+"live": [
+{
+"table": 0,
+"record": 3,
+"pt": "Selecione um nome de jogador."
+},
+{
+"table": 0,
+"record": 4,
+"pt": "Você já aceitou um convite para outro jogo."
+},
+{
+"table": 0,
+"record": 6,
+"pt": "Para criar um novo nome de jogador<BR>é preciso iniciar o painel do Xbox.<BR>Depois de criar um novo nome de jogador,<BR>você terá que reiniciar o jogo.<BR>Continuar?<BR><BR><BR>"
+},
+{
+"table": 0,
+"record": 9,
+"pt": "Digite seu código de acesso."
+},
+{
+"table": 0,
+"record": 18,
+"pt": "Código de acesso incorreto."
+},
+{
+"table": 0,
+"record": 19,
+"pt": "Entrando."
+},
+{
+"table": 0,
+"record": 21,
+"pt": "Conexão estabelecida."
+},
+{
+"table": 0,
+"record": 25,
+"pt": "Cadastrar-se"
+},
+{
+"table": 3,
+"record": 42,
+"pt": "Procurando..."
+},
+{
+"table": 3,
+"record": 43,
+"pt": "Procurando..."
+},
+{
+"table": 3,
+"record": 46,
+"pt": "Boas condições de rede."
+},
+{
+"table": 3,
+"record": 47,
+"pt": "Más condições de rede.<BR>O jogo pode ser afetado<BR>pelas condições da rede."
+},
+{
+"table": 3,
+"record": 54,
+"pt": "O jogador já está conectado com outro jogador."
+},
+{
+"table": 3,
+"record": 72,
+"pt": "Saindo da sala."
+},
+{
+"table": 3,
+"record": 73,
+"pt": "Não é possível conectar<BR><BR>com outros jogadores."
+},
+{
+"table": 3,
+"record": 74,
+"pt": "Esta partida não está mais disponível.<BR><BR>Pressione <IA> para continuar."
+},
+{
+"table": 3,
+"record": 75,
+"pt": "Nenhum adversário encontrado.<BR><BR>Deseja criar uma partida?"
+},
+{
+"table": 3,
+"record": 79,
+"pt": "Saindo da sala."
+},
+{
+"table": 3,
+"record": 81,
+"pt": "Um adversário foi encontrado."
+},
+{
+"table": 3,
+"record": 83,
+"pt": "Obtendo informações...<BR><BR>Aguarde um momento."
+},
+{
+"table": 3,
+"record": 84,
+"pt": "Senha incorreta.<BR><BR>Entrada negada."
+},
+{
+"table": 3,
+"record": 89,
+"pt": "Ver a classificação mundial."
+},
+{
+"table": 3,
+"record": 90,
+"pt": "Ver a classificação do Japão."
+},
+{
+"table": 3,
+"record": 91,
+"pt": "Ver a classificação dos EUA."
+},
+{
+"table": 3,
+"record": 92,
+"pt": "Ver a classificação da Europa."
+},
+{
+"table": 3,
+"record": 93,
+"pt": "Começar a corrida."
+},
+{
+"table": 3,
+"record": 94,
+"pt": "Começar a reunião do clube."
+},
+{
+"table": 5,
+"record": 1,
+"pt": "Não foi possível encontrar uma<BR>conexão de rede. Verifique<BR>seu cabo de rede.<BR>Você será desconectado."
+},
+{
+"table": 5,
+"record": 2,
+"pt": "Não foi possível encontrar uma<BR>conexão de rede. Verifique<BR>seu cabo de rede."
+},
+{
+"table": 5,
+"record": 3,
+"pt": "Erro ao inicializar."
+},
+{
+"table": 5,
+"record": 4,
+"pt": "Erro ao inicializar."
+},
+{
+"table": 5,
+"record": 5,
+"pt": "Você foi desconectado do<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada.<BR><BR><BR>Pressione <IA>."
+},
+{
+"table": 5,
+"record": 6,
+"pt": "Erro ao criar a conta."
+},
+{
+"table": 5,
+"record": 7,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 8,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 9,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 10,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 11,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 12,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 13,
+"pt": "Pressione <IA>."
+},
+{
+"table": 5,
+"record": 14,
+"pt": "Pressione <IA> ou <IB>."
+},
+{
+"table": 5,
+"record": 15,
+"pt": "Erro na conexão."
+},
+{
+"table": 5,
+"record": 16,
+"pt": "Não foi possível sincronizar com os outros jogadores."
+},
+{
+"table": 5,
+"record": 17,
+"pt": "Tempo esgotado. O serviço não está respondendo."
+},
+{
+"table": 5,
+"record": 18,
+"pt": "Não é possível conectar com outros jogadores."
+},
+{
+"table": 5,
+"record": 19,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada."
+},
+{
+"table": 5,
+"record": 21,
+"pt": "Erro na conexão com o<BR>Xbox Live. Sua sessão de jogo<BR>atual será encerrada.<BR><BR><BR>Pressione <IA>."
+},
+{
+"table": 5,
+"record": 23,
+"pt": "Pressione <IA> para iniciar<BR>a solução de problemas<BR>ou <IB> para cancelar."
+},
+{
+"table": 6,
+"record": 1,
+"pt": "Sua sessão do Xbox Live terminou<BR>porque outra pessoa entrou<BR>com esta conta."
+},
+{
+"table": 6,
+"record": 2,
+"pt": "Esta partida não está mais disponível."
+},
+{
+"table": 7,
+"record": 0,
+"pt": "O console Xbox não consegue se conectar ao Xbox Live.<BR><BR>Pressione <IA> para iniciar a solução<BR>de problemas ou <IB> para cancelar."
+},
+{
+"table": 7,
+"record": 1,
+"pt": "O console Xbox não consegue se conectar ao Xbox Live.<BR><BR>Pressione <IA> para iniciar a solução<BR>de problemas ou <IB> para cancelar."
+},
+{
+"table": 7,
+"record": 2,
+"pt": "O serviço Xbox Live está ocupado.<BR><BR>Pressione <IA> para tentar novamente<BR>ou pressione <IB> para cancelar."
+},
+{
+"table": 7,
+"record": 3,
+"pt": "Há uma atualização necessária<BR>para o serviço Xbox Live.<BR><BR>Pressione <IA> para atualizar ou <IB> para cancelar.<BR>Não será possível conectar ao Xbox Live<BR>até a atualização ser instalada."
+},
+{
+"table": 7,
+"record": 4,
+"pt": "Sua sessão do Xbox Live terminou<BR>porque outra pessoa entrou<BR>com esta conta.<BR><BR>Pressione <IA> para continuar."
+},
+{
+"table": 7,
+"record": 5,
+"pt": "O console Xbox não consegue se conectar ao Xbox Live.<BR><BR>Pressione <IA> para iniciar a solução<BR>de problemas ou <IB> para cancelar."
+},
+{
+"table": 7,
+"record": 6,
+"pt": "Você tem uma mensagem importante do Xbox Live.<BR><BR>Pressione <IA> para lê-la."
+},
+{
+"table": 7,
+"record": 7,
+"pt": "Você tem uma nova mensagem do Xbox Live.<BR><BR>Pressione <IA> para lê-la agora ou <IB><BR>para ler mais tarde."
+},
+{
+"table": 7,
+"record": 8,
+"pt": "Esta conta não está atualizada.<BR><BR>Pressione <IA> para atualizá-la em<BR>Recuperação de conta ou <BR><IB> para cancelar."
+},
+{
+"table": 7,
+"record": 9,
+"pt": "O usuário não tem autorização para acessar o serviço.<BR><BR>Pressione <IB> para cancelar."
+},
+{
+"table": 7,
+"record": 10,
+"pt": "O serviço não está disponível no momento.<BR><BR>Pressione <IB> para cancelar."
+}
+]
+}

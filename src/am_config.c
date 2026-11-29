@@ -23,10 +23,10 @@ static const char *const ON1_INI[] = { "1", "0" };
 static const char *const ONOFF_TXT[] = { "on", "off" };
 static const char *const FILTER_INI[] = { "linear", "nearest" };
 static const char *const FILTER_TXT[] = { "smooth", "sharp pixels" };
-static const char *const LANG_INI[] = { "en", "es", "fr", "de", "it", "ja" };
+static const char *const LANG_INI[] = { "en", "es", "fr", "de", "it", "ja", "pt" };
 static const char *const LANG_TXT[] = { "English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Deutsch", "Italiano",
-                                        "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E" };   /* UTF-8 */
-static const int LANG_XC[] = { 1, 5, 4, 3, 6, 2 };   /* the Xbox dashboard's numbers */
+                                        "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", "Portugu\xC3\xAAs" };   /* UTF-8 */
+static const int LANG_XC[] = { 1, 5, 4, 3, 6, 2, 5 };   /* the Xbox dashboard's numbers (Portuguese: Spanish) */
 static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 

@@ -257,14 +257,84 @@ def lit(s):
     return QUOTE + out + QUOTE
 
 
+# Portuguese (Brazil), the language the game never had (src/am_lang_game.c): en -> pt
+PT = {
+    "video": "vídeo", "controls": "controles", "ok": "ok", "back": "voltar", "play": "jogar",
+    "close": "fechar", "back to game": "voltar ao jogo", "quit game": "sair do jogo",
+    "restore defaults": "teclas padrão", "DRIVING": "PILOTAGEM", "CAR & CAMERA": "CARRO E CÂMERA",
+    "MENUS": "MENUS",
+    "render scale": "escala de render", "screen shape": "formato da tela", "race display": "painel de corrida",
+    "anti-aliasing": "antisserrilhado", "texture filtering": "filtro de texturas", "hi-res textures": "texturas HD",
+    "picture scaling": "escala da imagem", "display": "tela", "vsync": "vsync", "language": "idioma",
+    "keyboard play": "jogar no teclado",
+    "auto  desktop": "auto  monitor", "4:3  original": "4:3  original", "screen edges": "bordas",
+    "centered": "centralizado", "off": "não", "on": "sim", "smooth": "suave", "sharp pixels": "pixels nítidos",
+    "window": "janela", "fullscreen": "tela cheia",
+    "accelerator": "acelerador", "brake": "freio", "emergency brake": "freio de mão",
+    "steer left": "virar à esquerda", "steer right": "virar à direita", "up shift": "subir marcha",
+    "down shift": "reduzir marcha", "rear view": "visão traseira", "change view": "mudar visão",
+    "hazard lights": "pisca-alerta", "horn": "buzina", "start / pause": "início / pausa",
+    "menu up": "menu acima", "menu down": "menu abaixo", "menu left, steer": "menu ←, virar",
+    "menu right, steer": "menu →, virar",
+    "Draws the 3D at this multiple of the Xbox's 640x480. Sharper; costs GPU only.":
+        "Desenha o 3D neste múltiplo dos 640x480 do Xbox. Mais nítido; só usa a GPU.",
+    "Auto matches your desktop. Widescreen shows more track at the sides (Hor+); 4:3 is the original.":
+        "Auto segue sua área de trabalho. Em widescreen você vê mais pista nas laterais (Hor+); 4:3 é o original.",
+    "Where a wide screen puts position, times, laps and the course map.":
+        "Onde uma tela larga mostra a posição, os tempos, as voltas e o mapa.",
+    "SMAA smooths jagged edges on cars, road lines and poles. Ultra catches the most.":
+        "O SMAA suaviza as bordas serrilhadas de carros, faixas e postes. Ultra corrige mais.",
+    "Anisotropic filtering: a sharper road and walls at a slant.":
+        "Filtro anisotrópico: pista e muros mais nítidos em ângulo.",
+    "Uses the texture pack in the textures folder next to the game, if there is one.":
+        "Usa o pacote de texturas da pasta textures ao lado do jogo, se houver.",
+    "How the picture is fitted to the screen: smooth, or sharp square pixels.":
+        "Como a imagem se ajusta à tela: suave ou pixels quadrados nítidos.",
+    "Borderless fullscreen on the monitor the window is on. Alt+Enter or F11 also switch.":
+        "Tela cheia sem bordas no monitor da janela. Alt+Enter ou F11 também alternam.",
+    "Shows each frame on the monitor's refresh: no tearing. Off shows frames as they are ready.":
+        "Mostra cada quadro na atualização do monitor: sem cortes. Com não, assim que ficam prontos.",
+    "The game's text: messages, help and Xbox Live screens. The menus' picture labels stay English.":
+        "O texto do jogo: mensagens, ajuda e telas do Xbox Live. Os rótulos em imagem dos menus continuam em inglês.",
+    "Drive with the keys below. A controller works alongside it either way.":
+        "Dirija com as teclas abaixo. Um controle funciona junto em qualquer caso.",
+    "Left and right switch pages. Down picks a setting.":
+        "Esquerda e direita trocam de página. Para baixo escolhe um ajuste.",
+    " (Next start.)": " (Próximo início.)",
+    "Close the menu and carry on. F1 or Esc also closes it.":
+        "Fecha o menu e continua o jogo. F1 ou Esc também fecham.",
+    "Save and start Auto Modellista.": "Salva e inicia o Auto Modellista.",
+    "Leave Auto Modellista. Asks once more.": "Sai do Auto Modellista. Pede confirmação.",
+    "Close this window. Everything is saved already.": "Fecha esta janela. Tudo já está salvo.",
+    "Put every key back the way it came.": "Volta todas as teclas ao padrão.",
+    "Every key is back to its default.": "Todas as teclas voltaram ao padrão.",
+    "Cleared.": "Apagado.", "Saved.": "Salvo.",
+    "Could not save automodellista.ini.": "Não foi possível salvar automodellista.ini.",
+    "Saved. The %s changes the next time you start the game.":
+        "Salvo. %s muda na próxima vez que você iniciar o jogo.",
+    "%s. Enter or a click: press the new key. Right-click or Delete clears it.":
+        "%s. Enter ou um clique: pressione a nova tecla. Clique direito ou Delete a apaga.",
+    "Press the key for %s. Esc cancels, Delete clears.": "Pressione a tecla para %s. Esc cancela, Delete apaga.",
+    "%s now does %s.": "%s agora faz %s.",
+    "%s now does this. It no longer does %s.": "%s agora faz isto. Não faz mais %s.",
+    "That key stays with the menu (Esc, F1, F11, Delete). Pick another.":
+        "Essa tecla é do menu (Esc, F1, F11, Delete). Escolha outra.",
+    "quit": "sair", "no": "não", "yes": "sim", "Quit Auto Modellista?": "Sair do Auto Modellista?",
+    "Restart now for the new language?": "Reiniciar agora no novo idioma?",
+    "No: it changes the next time you start.": "Não: muda na próxima vez que iniciar.",
+}
+
+
 def main():
     seen = set()
     lines = ['/* Generated by tools/lang/make_lang_table.py: edit that, not this. UTF-8.',
-             ' * { English, { Spanish, French, German, Italian, Japanese } } */']
+             ' * { English, { Spanish, French, German, Italian, Japanese, Portuguese } } */']
     for en, tr in ROWS:
         assert en not in seen, en
         seen.add(en)
         assert len(tr) == 5, en
+        assert en in PT, ('no Portuguese', en)
+        tr = tuple(tr) + (PT[en],)
         for t in tr:
             assert t is None or t.count('%s') == en.count('%s'), (en, t)
         lines.append('{ %s,' % lit(en))

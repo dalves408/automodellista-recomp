@@ -10,7 +10,7 @@
 
 typedef struct {
     const char *en;
-    const char *tr[5];                  /* Spanish, French, German, Italian, Japanese */
+    const char *tr[6];                  /* Spanish, French, German, Italian, Japanese, Portuguese */
 } Row;
 
 static const Row k_rows[] = {
@@ -21,7 +21,7 @@ static volatile int s_lang;             /* am_config.h's AM_LANG_* */
 
 void am_tr_set(int lang)
 {
-    s_lang = (lang >= 0 && lang <= 5) ? lang : 0;
+    s_lang = (lang >= 0 && lang <= 6) ? lang : 0;
 }
 
 int am_tr_lang(void) { return s_lang; }

@@ -85,6 +85,7 @@ set(GAME_SOURCES
     src/am_ui.c             # drawing in the game's menu style (shared with Config.exe)
     src/am_config.c         # settings and key bindings in automodellista.ini (shared)
     src/am_lang.c           # the menus' text in the picked language (shared)
+    src/am_lang_game.c      # the game's text in Portuguese (tools/lang/pt-BR.json)
     src/am_texdump.c        # AM_TEX_DUMP: every texture as a PNG, for a hi-res pack
     src/am_texpack.c        # hi-res texture packs (textures next to the exe)
 )

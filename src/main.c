@@ -1019,6 +1019,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
      * does nothing while appearing to be set. */
     xbox_WatchdogStart();
 
+    /* Portuguese: the game's Spanish text pointed at ours (am_lang_game.c) */
+    if (am_language() == AM_LANG_PT) {
+        extern void am_lang_game_install(void);
+        am_lang_game_install();
+    }
+
     /* Step 7: Call the recompiled entry point */
     printf("\nStarting game...\n");
     fflush(stdout);

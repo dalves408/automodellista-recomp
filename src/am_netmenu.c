@@ -140,6 +140,14 @@ static const char *const k_help[AM_LANG_COUNT][3][2] = {
         { "Xbox Live\x82\xC5\x83I\x83\x93\x83\x89\x83" "C\x83\x93\x91\xCE\x90\xED\x81" "A\x82\xDC\x82\xBD\x82\xCD",
           "System Link\x82\xC5\x83\x8D\x81[\x83J\x83\x8B\x91\xCE\x90\xED\x82\xB5\x82\xDC\x82\xB7\x81" "B" },
     },
+    {   /* pt */
+        { "Corra e converse com jogadores do",
+          "mundo todo no Xbox Live." },
+        { "Corra contra outros jogadores na",
+          "rede local com System Link." },
+        { "Corra online no Xbox Live ou na",
+          "rede local com System Link." },
+    },
 };
 
 /* The language's table, copied once per table with our two entries after the

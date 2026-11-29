@@ -48,7 +48,8 @@ int  am_opt_set(int opt, int index);
  * The game holds its text in six languages (the European and Japanese
  * releases' translations); it reads the console's language setting, which the
  * toolkit answers from RECOMP_XC_LANGUAGE. The option's index: */
-enum { AM_LANG_EN, AM_LANG_ES, AM_LANG_FR, AM_LANG_DE, AM_LANG_IT, AM_LANG_JA, AM_LANG_COUNT };
+/* Portuguese (Brazil) the game never had: it runs in Spanish with our text (am_lang_game.c). */
+enum { AM_LANG_EN, AM_LANG_ES, AM_LANG_FR, AM_LANG_DE, AM_LANG_IT, AM_LANG_JA, AM_LANG_PT, AM_LANG_COUNT };
 /* Set AM_LANGUAGE and RECOMP_XC_LANGUAGE for this language (start, or a change in the menu). */
 void am_language_env(int index);
 /* The language now (AM_LANGUAGE), as the index above. */
