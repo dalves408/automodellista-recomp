@@ -25,14 +25,14 @@
 #define TexturePartCount 1
 #endif
 #ifndef TextureDownloadBytes
-#define TextureDownloadBytes 746083490
+#define TextureDownloadBytes 758884523
 #endif
 #ifndef TextureURL1
 #define TextureURL1 "https://github.com/dalves408/automodellista-recomp/releases/download/textures-1/texture-01.bin"
 #endif
 #ifndef TextureSHA2561
-#define TextureSHA2561 "a83a85027d574618466f47cdec175d999b2ccf585975dfe452c3bc2ef17b9bd9"
+#define TextureSHA2561 "0914ca62601aa1a9684d80faf05c1c379d1caa00d9f9a450a6ce4d96970b326f"
 #endif
 #ifndef TextureBytes1
-#define TextureBytes1 746083490
+#define TextureBytes1 758884523
 #endif

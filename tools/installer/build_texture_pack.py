@@ -49,7 +49,9 @@ HASH_NAME = re.compile(r'^[0-9a-fA-F]{16}_\d+x\d+')   # what src/am_texpack.c ca
 # as white blocks.
 EXCLUDE = {'27f753a4e4dbce5b', 'c4e91c06de60b41d'}
 PACK_DIR = 'textures'               # the folder beside the game that src/am_texpack.c loads
-SEVENZIP_ARGS = ['-t7z', '-m0=LZMA2', '-mx=7', '-md=64m', '-ms=on', '-mmt=on',
+# Solid blocks of at most 64 MB: Inno Setup's ExtractArchive decodes a whole solid block in memory, and one block
+# of the full pack (about 2 GB) failed in the 32-bit Setup with "cannot allocate memory".
+SEVENZIP_ARGS = ['-t7z', '-m0=LZMA2', '-mx=7', '-md=64m', '-ms=64m', '-mmt=on',
                  '-mtc=off', '-mta=off', '-mtm=off', '-bsp0', '-bso0']
 
 
