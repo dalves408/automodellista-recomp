@@ -28,17 +28,6 @@ A native Windows x64 build of Capcom's *Auto Modellista* (Xbox, 2003, title
 0x4343000E), recompiled from the original `default.xbe` with the
 [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) toolkit.
 
-This combines two earlier projects:
-
-- **Project B**, `Auto-Modellista-Recompilation-main`, is the base: upstream
-  toolkit + patch, D3D11 renderer, cli/sti IRQL fix, CRT sqrt override,
-  profiler, .ini config and save folder, and tuned runtime defaults.
-- **Project A**, `automodellista-recomp-main`, contributes the seed
-  annotations (the `observed` flags), the root-cause notes (the narrow
-  mul/div lifter bug, CRI ADX scheduling, the Xbox Live exit) and the
-  widescreen/HUD research. That research is in `docs/reference/`, waiting to
-  be ported.
-
 `docs/NOTES.md` covers what was learned and why each setting exists.
 No game data is in this repo: you supply your own disc.
 
@@ -433,6 +422,6 @@ external/SDL3            SDL3 3.4.20 SDK (headers, x64 import lib, DLL; zlib lic
 external/smaa            SMAA shader and lookup textures (iryoku/smaa; MIT license, LICENSE.txt)
 docs/NOTES.md            engineering notes
 docs/ROADMAP.md          what's next
-docs/reference/          Project A's widescreen/HUD work, for porting
+docs/reference/          widescreen/HUD research notes
 game_files/ work/        your disc / analysis output (gitignored)
 ```
