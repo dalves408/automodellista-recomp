@@ -99,9 +99,9 @@ Logs go to `work\run_out.log` and `work\run_err.log`. Useful flags:
 - Keyboard, mouse (point, click, right-click to step back, wheel) and
   controller (d-pad, A, B) all work in the menus.
 - Changes are saved at once to `automodellista.ini` (`[settings]` and
-  `[keyboard]`). Anti-aliasing, picture scaling, fullscreen and keyboard play
-  change at once. The render scale, screen shape, race display and filtering
-  change the next time you start the game (marked `*`). Mipmaps stay on;
+  `[keyboard]`), and every setting changes at once, with no restart: the
+  render scale and screen shape remake the picture's render targets (a short
+  hitch), the race display and filtering apply from the next frame. Mipmaps stay on;
   `AM_MIPMAPS=0` in the ini still turns them off.
 - The game is paused while a menu is open: its display clock is held and the
   sound muted. Not on Xbox Live or in a system link game (traffic with Xbox
@@ -162,7 +162,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_FULLSCREEN` | 1 (default), 0 | Start in borderless fullscreen (0: a window). **Alt+Enter** or **F11** toggles. |
 | `AM_VSYNC` | 1 (default), 0 | Present on the monitor's refresh, no tearing; 0 presents at once, tearing allowed. |
 | `AM_WIDE_CULL` | 1 (default), 0 | Widescreen: the game culls for the whole wide view (0: its 4:3 view, so objects pop in and out at the sides). |
-| `AM_FILL` | 1 (default), 0 | Widescreen (16:10 and wider): menus, the title and races fill the screen's height (the game's 448-line picture, zoomed; the race HUD stays on screen). Movies always do. 0: the bands at the top and bottom stay. |
+| `AM_FILL` | 1 (default), 0 | Every screen shape: menus, the title and races fill the screen's height (the game's 448-line picture, zoomed; the race HUD stays on screen). At 4:3 this trims about 3% from each side, as a TV's overscan did. Movies always fill. 0: the black bands at the top and bottom stay. |
 | `AM_TEXT_SHARP` | 1 (default), 0 | Menu, help and pause text drawn crisp (the game's 16-pixel letters sharpened); 0: as the game draws them. |
 | `AM_HELP_CENTER` | 1 (default), 0 | Widescreen: the menus' help box and its text centred on the background's TV picture (the game puts them right of centre); 0: where the game puts them. |
 | `AM_GPU` | high-performance (default), default | Laptops with two GPUs: run on the dedicated one (`default`: let Windows choose). |

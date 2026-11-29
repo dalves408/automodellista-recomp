@@ -49,6 +49,10 @@ extern DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
 extern void am_d3d11_pump(void);
 extern void am_d3d11_set_present_filter(int index);
 extern void am_d3d11_set_vsync(int on);
+extern void am_d3d11_set_render_scale(unsigned scale);
+extern void am_d3d11_set_aniso(unsigned aniso);
+extern void am_d3d11_set_aspect(const char *shape);
+extern void am_hud_set_edges(int on);
 extern void am_log_drain(void);              /* main.c */
 
 #define WM_AM_FULLSCREEN (WM_APP + 41)       /* posted to the game's window: AM_FULLSCREEN changed */
@@ -128,6 +132,10 @@ static void pause_set(int on)
 static void host_apply(int opt, int index)
 {
     switch (opt) {
+    case OPT_SCALE: am_d3d11_set_render_scale((unsigned)atoi(am_options[OPT_SCALE].ini[index])); break;
+    case OPT_ASPECT: am_d3d11_set_aspect(am_options[OPT_ASPECT].ini[index]); break;
+    case OPT_HUD: am_hud_set_edges(index == 0); break;
+    case OPT_ANISO: am_d3d11_set_aniso((unsigned)atoi(am_options[OPT_ANISO].ini[index])); break;
     case OPT_AA: am_smaa_request_mode(index == 0 ? 0 : index == 1 ? 2 : 1); break;
     case OPT_FILTER: am_d3d11_set_present_filter(index); break;
     case OPT_VSYNC: am_d3d11_set_vsync(index == 0); break;

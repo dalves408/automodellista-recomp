@@ -239,7 +239,7 @@ int am_vsh_pos_consts(const uint32_t (*prog)[4], uint32_t count, int idx[3])
             uint32_t c = field(ins, 1, 13, 8);
             int which = omask == 8 ? 0 : omask == 4 ? 1 : omask == 1 ? 2 : -1;
             if (which >= 0 && c < 192 && v == 0 &&
-                ((mux_a == 2 && mux_b == 0) || (mux_a == 0 && mux_b == 2)))
+                ((mux_a == 2 && (mux_b == 0 || mux_b == 3)) || ((mux_a == 0 || mux_a == 3) && mux_b == 2)))   /* v0 with a constant: mux 3 (or 0), as src_expr reads it */
                 idx[which] = (int)c;
         }
         if (field(ins, 3, 0, 1)) break;

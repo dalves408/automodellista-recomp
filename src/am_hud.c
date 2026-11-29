@@ -83,21 +83,32 @@ static __declspec(thread) int t_site;
 static __thread int t_site;
 #endif
 
+/* AM_HUD, or the F1 menu's race display as it is changed (am_overlay.c). */
+static volatile int s_hud_on = -1;
+
+void am_hud_set_edges(int on) { s_hud_on = on ? 1 : 0; }
+
 static float hud_shift(void)
 {
-    static int on = -1;
+    static int read;
     static float margin;
-    float pad;
-    if (on < 0) {
+    float pad, in;
+    if (!read) {
         const char *e = getenv("AM_HUD");
         const char *m = getenv("AM_HUD_MARGIN");
-        on = !(e && e[0] == '0');
+        read = 1;
+        if (s_hud_on < 0) s_hud_on = !(e && e[0] == '0');
         margin = m ? (float)atof(m) : 0.0f;
         if (margin < 0) margin = 0;
     }
-    if (!on) return 0.0f;
-    pad = am_hor_pad() - am_hor_crop() - margin;   /* to the edge of what the race zoom shows */
-    return pad > 0.0f ? pad : 0.0f;
+    /* To the edge of what the zoom shows. On a 4:3 screen the zoom cuts into
+     * the game's own 640 columns: there the HUD moves in by what it cuts,
+     * either setting (both are the original layout at 4:3). */
+    pad = am_hor_pad() - am_hor_crop();
+    in = pad < 0.0f ? pad : 0.0f;
+    if (!s_hud_on) return in;
+    pad -= margin;
+    return pad > in ? pad : in;
 }
 
 static int site_side(uint32_t ret)

@@ -820,6 +820,33 @@ void am_d3d11_set_vsync(int on)
     InterlockedExchange(&s_vsync, on ? 1 : 0);
 }
 
+/* The menu's render scale, screen shape and texture filtering, from the next
+ * flip (live_apply): the menu runs on its own thread, the renderer on the
+ * game's. */
+static void hp_config(void);
+static float shape_k(const char *e);
+static volatile LONG s_want_scale, s_want_aniso = -1, s_want_shape;
+static float s_want_k = 1.0f;
+
+void am_d3d11_set_render_scale(unsigned scale)
+{
+    hp_config();
+    if (scale >= 1 && scale <= 4) InterlockedExchange(&s_want_scale, (LONG)scale);
+}
+
+void am_d3d11_set_aniso(unsigned aniso)
+{
+    hp_config();
+    InterlockedExchange(&s_want_aniso, (LONG)(aniso > 16 ? 16 : aniso));
+}
+
+void am_d3d11_set_aspect(const char *shape)
+{
+    hp_config();
+    s_want_k = shape_k(shape);
+    InterlockedExchange(&s_want_shape, 1);
+}
+
 static unsigned opt_uint(const char *name, unsigned def, unsigned lo, unsigned hi)
 {
     const char *e = getenv(name);
@@ -827,11 +854,39 @@ static unsigned opt_uint(const char *name, unsigned def, unsigned lo, unsigned h
     return v < lo ? lo : v > hi ? hi : v;
 }
 
+/* A screen shape (AM_ASPECT: auto, 4:3, 16:9, a ratio) as Hor+'s k: 1 for
+ * 4:3 and narrower. auto (the default) is the desktop's shape, the primary
+ * monitor's, where the window opens. */
+static float shape_k(const char *e)
+{
+    float a = 4.0f / 3.0f;
+    if (!e || !*e || !_stricmp(e, "auto")) {
+        MONITORINFO mi = { sizeof mi };
+        POINT origin = { 0, 0 };
+        if (GetMonitorInfoA(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+            LONG w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            if (w > 0 && h > 0) a = (float)w / (float)h;
+            fprintf(stderr, "[D3D11] screen shape: auto, the desktop's %ldx%ld (%.4f)\n", w, h, a);
+        }
+        e = "auto";
+    } else {
+        float n = 0, d = 0;
+        if (sscanf(e, "%f:%f", &n, &d) == 2 && n > 0 && d > 0) a = n / d;
+        else if (sscanf(e, "%f", &n) == 1 && n > 0) a = n;
+    }
+    if (a > 4.0f / 3.0f + 0.01f && a < 4.0f) {
+        fprintf(stderr, "[D3D11] Hor+ widescreen: aspect %.4f (AM_ASPECT=%s), "
+                        "4:3 frame targets %.3fx wider\n", a, e, a / (4.0f / 3.0f));
+        return (4.0f / 3.0f) / a;
+    }
+    fprintf(stderr, "[D3D11] screen shape %s: 4:3, the original picture\n", e);
+    return 1.0f;
+}
+
 static void hp_config(void)
 {
     static int done;
     const char *e;
-    float a = 4.0f / 3.0f;
     if (done) return;   /* before any getenv: this runs per draw */
     done = 1;
     e = getenv("AM_ASPECT");
@@ -848,28 +903,7 @@ static void hp_config(void)
             s_scale, s_mips ? "on" : "off", s_aniso,
             s_present_filter == 0 ? "nearest" : "linear",
             s_fullscreen ? ", fullscreen" : "", s_vsync ? ", vsync" : "");
-    if (!e || !*e || !_stricmp(e, "auto")) {
-        /* auto (the default): the desktop's shape, the primary monitor's,
-         * where the window opens. 4:3 and narrower monitors keep the
-         * original picture. */
-        MONITORINFO mi = { sizeof mi };
-        POINT origin = { 0, 0 };
-        if (GetMonitorInfoA(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi)) {
-            LONG w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top;
-            if (w > 0 && h > 0) a = (float)w / (float)h;
-            fprintf(stderr, "[D3D11] screen shape: auto, the desktop's %ldx%ld (%.4f)\n", w, h, a);
-        }
-        e = "auto";
-    } else {
-        float n = 0, d = 0;
-        if (sscanf(e, "%f:%f", &n, &d) == 2 && n > 0 && d > 0) a = n / d;
-        else if (sscanf(e, "%f", &n) == 1 && n > 0) a = n;
-    }
-    if (a > 4.0f / 3.0f + 0.01f && a < 4.0f) {
-        s_hp_k = (4.0f / 3.0f) / a;
-        fprintf(stderr, "[D3D11] Hor+ widescreen: aspect %.4f (AM_ASPECT=%s), "
-                        "4:3 frame targets %.3fx wider\n", a, e, 1.0f / s_hp_k);
-    }
+    s_hp_k = shape_k(e);
 }
 
 /* For am_hud.c: the side padding of a 640-wide frame in guest pixels (the
@@ -914,10 +948,10 @@ float am_d3d11_wide_aspect(void)
 
 /* A program draw's projection: s_hp_k when it was built at the wide aspect
  * (am_d3d11_wide_aspect), else 1. The position's x and y rows, less their
- * part along w (the viewport's centre folded in), have lengths in the ratio
- * (viewport width / height) / aspect for any camera that only turns and
- * scales evenly; so aspect = (surface width / height) * |y| / |x|. Rows not
- * made by one dp4 each, or any other aspect: 1 (drawn as before). */
+ * part along w, have lengths in the ratio 1 / aspect for any camera that
+ * only turns and scales evenly: the game's programs write clip space (the
+ * viewport is applied after), so aspect = |y| / |x|. Rows not made by one dp4
+ * of v0 with a constant each, or any other aspect: 1 (squeezed as a 4:3 draw). */
 static const Nv2aBatch *s_proj_b;   /* the batch s_proj_k belongs to */
 static float s_proj_k = 1.0f;
 
@@ -937,7 +971,7 @@ static float draw_proj_k(const Nv2aSurface *s, const Nv2aProgramDraw *p)
         lx += x * x; ly += y * y;
     }
     if (lx < 1e-20f || ly < 1e-20f) return 1.0f;
-    a = (float)s->width / (float)s->height * sqrtf(ly / lx);
+    a = sqrtf(ly / lx);   /* clip space: the rows hold no viewport */
     return fabsf(a - wide) < wide * 0.01f ? s_hp_k : 1.0f;
 }
 
@@ -2153,10 +2187,11 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
  * TV's overscan hid them). That copy is zoomed 480/448 about the centre (and
  * one guest pixel more), so the picture fills the screen's height with its
  * aspect kept:
- *  - every frame on a screen wide enough that the zoom cuts nothing but Hor+
- *    side (1.43:1 and wider: 16:10, 16:9): menus, the title, races. The race
- *    HUD moves in by what the zoom cuts (am_hor_crop, am_hud.c). AM_FILL=0
- *    leaves them as the game copies them;
+ *  - every frame at every screen shape: menus, the title, races. From 1.43:1
+ *    (16:10, 16:9) the zoom cuts only Hor+ side; narrower (4:3) it cuts
+ *    about 21 of the game's 640 columns a side, as a TV's overscan did. The
+ *    race HUD moves in by what the zoom cuts (am_hor_crop, am_hud.c).
+ *    AM_FILL=0 leaves them as the game copies them (black bands);
  *  - a movie's at any aspect (the intro, VJ & theater): a 320x448 texture
  *    drawn over the whole 640x448 picture.
  * Positions are the guest's. */
@@ -2168,7 +2203,7 @@ static int screen_fill(void)
     static int on = -1;
     if (on < 0) { const char *e = getenv("AM_FILL"); on = !(e && e[0] == '0'); }
     hp_config();
-    return on && s_hp_k < 0.999f && 1.0f / s_hp_k >= FILL_ZOOM;
+    return on;
 }
 
 /* For am_hud.c: what the zoom cuts from each side, in guest pixels of the
@@ -2659,9 +2694,14 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     rows = p->vertex_count * nin;
     if (!rows || rows > VIN_ROWS || p->index_count > VIB_IDX) return 0;
     /* Hor+: a flat full-width pass is drawn unsqueezed (draw_setup), which
-     * needs its positions; a pass that small is cheap on the CPU. */
+     * needs its positions; a pass that small is cheap on the CPU. So is the
+     * game's final copy to the 480-line screen, which frame_zoom zooms (a
+     * 4:3 screen has no widened target to send it there). */
     t = target_get(s);
     if (!t || (t->hw != t->w && p->index_count <= 24)) return 0;
+    if (p->index_count <= 24 && s->height == 480 && b->texture && b->texture->width == 640 &&
+        b->texture->height == 480 && screen_fill())
+        return 0;
     if (!(vs = vsh_for(p))) return 0;
 
     if (rs->cull_enable && rs->cull_face == 0x408) return 1;   /* FRONT_AND_BACK: nothing */
@@ -2864,6 +2904,57 @@ static void pace_log(void)
     memset(hist, 0, sizeof hist);
 }
 
+/* Render scale and Hor+ set every render target's host size: each is made
+ * again at its new size, its picture stretched across (the blit the flip
+ * uses), so what the game drew once and keeps sampling (menu art) stays.
+ * Texture filtering is in the samplers: they are made again as used. */
+static void live_apply(void)
+{
+    LONG want_scale = InterlockedExchange(&s_want_scale, 0), want_aniso = InterlockedExchange(&s_want_aniso, -1);
+    int shape = InterlockedExchange(&s_want_shape, 0) != 0, i;
+    if (want_aniso >= 0 && (unsigned)want_aniso != s_aniso) {
+        for (i = 0; i < s_nsamps; i++) if (s_samps[i].st) ID3D11SamplerState_Release(s_samps[i].st);
+        s_nsamps = 0;
+        s_aniso = (unsigned)want_aniso;
+        fprintf(stderr, "[D3D11] texture filtering: anisotropic %ux\n", s_aniso);
+    }
+    if ((!want_scale || (unsigned)want_scale == s_scale) && (!shape || s_want_k == s_hp_k)) return;
+    if (want_scale) s_scale = (unsigned)want_scale;
+    if (shape) s_hp_k = s_want_k;
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
+    s_bound = NULL;
+    for (i = 0; i < MAX_TARGETS; i++) {
+        Target *t = &s_targets[i], old = *t;
+        D3D11_VIEWPORT vp;
+        ID3D11ShaderResourceView *none = NULL;
+        if (!old.tex) continue;
+        memset(t, 0, sizeof *t);
+        if (!target_alloc(t, old.w, old.h)) { memset(t, 0, sizeof *t); target_free(&old); continue; }
+        t->color_va = old.color_va; t->last_used = old.last_used;
+        t->gpu_frame = old.gpu_frame; t->cpu_frame = old.cpu_frame;
+        t->guest_hash = old.guest_hash; t->hash_frame = old.hash_frame; t->hash_init = old.hash_init;
+        t->draws_since_flip = old.draws_since_flip; t->sampled = old.sampled;
+        ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &t->rtv, NULL);
+        memset(&vp, 0, sizeof vp);
+        vp.Width = (float)t->hw; vp.Height = (float)t->hh; vp.MaxDepth = 1.0f;
+        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+        ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
+        ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+        ID3D11DeviceContext_PSSetShader(s_ctx, s_blit_ps, NULL, 0);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &old.srv);
+        ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, &s_blit_sampler);
+        ID3D11DeviceContext_RSSetState(s_ctx, s_rs);
+        ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
+        ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
+        ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
+        ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
+        target_free(&old);
+    }
+    fprintf(stderr, "[D3D11] render scale %ux, Hor+ %.3f: the render targets made again\n", s_scale, 1.0f / s_hp_k);
+}
+
 static void be_flip(void)
 {
     static DWORD fps_t0;
@@ -2879,6 +2970,7 @@ static void be_flip(void)
         am_hitch_flip_thread();
     }
     pump();
+    live_apply();
     if (s_resize_pending) {
         s_resize_pending = 0;
         ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
