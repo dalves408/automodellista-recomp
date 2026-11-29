@@ -1,6 +1,27 @@
-# Auto Modellista: static recompilation for Windows
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="Auto Modellista Recomp" width="100%">
+</p>
 
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<h1 align="center">Auto Modellista: static recompilation for Windows</h1>
+
+<p align="center">
+  Capcom's cel-shaded racer from 2003, recompiled to run natively on Windows:<br>
+  widescreen, up to 4x resolution, System Link on your network, Xbox Live through Insignia, seven languages.
+</p>
+
+<p align="center">
+  <a href="https://github.com/dalves408/automodellista-recomp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dalves408/automodellista-recomp?label=release&color=2a5aa8"></a>
+  <a href="https://github.com/dalves408/automodellista-recomp/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dalves408/automodellista-recomp/total?color=f2b01e"></a>
+  <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-5a3ea0">
+</p>
+
+<p align="center">
+  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
+<p align="center">
+  <img src="docs/images/race-speed.jpg" alt="Suzuka at 16:9, render scale 3 and SMAA" width="100%">
+</p>
 
 ## How to play
 
@@ -23,6 +44,17 @@ Problems: the game writes a log of every run to `SaveData\logs` in its folder (t
 newest one to a bug report.
 
 ## Features
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/race-straight.jpg" alt="A race at 16:9"></td>
+    <td width="50%"><img src="docs/images/race-start.jpg" alt="The countdown on the grid"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/menu-main.jpg" alt="The main menu"></td>
+    <td><img src="docs/images/quick-match.jpg" alt="System Link quick match"></td>
+  </tr>
+</table>
 
 - **Widescreen** at any shape (Hor+: more track at the sides, original proportions), or a full-screen 4:3.
 - **Render scale** up to 4x, SMAA, anisotropic filtering, vsync, borderless fullscreen: every video setting
@@ -127,6 +159,13 @@ Logs go to `work\run_out.log` and `work\run_err.log`. Useful flags:
   game.
 - The menus, the Esc box and Config.exe are in the language picked in them
   (see Languages).
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/f1-video.jpg" alt="F1 menu: video"><p align="center"><b>video</b></p></td>
+    <td width="50%"><img src="docs/images/f1-controls.jpg" alt="F1 menu: controls"><p align="center"><b>controls</b></p></td>
+  </tr>
+</table>
 
 The look follows the game's own options screens (purple frame, capsule rows,
 the gold hose couplings on the selected row, the navy info box), with the
@@ -239,6 +278,8 @@ For checking smoothness at 60 fps (`docs/PERFORMANCE.md`, "Frame pacing"):
 | `AM_LOG_ASYNC=0` | Writes the log file from the thread that logs again (a slow disk write stalls that thread). |
 
 ### Languages
+
+<p align="center"><img src="docs/images/menu-japanese.jpg" alt="The main menu in Japanese" width="70%"></p>
 
 **language** in F1 or Config.exe (`AM_LANGUAGE`): English, Español, Français, Deutsch, Italiano, 日本語 or
 Português.
@@ -382,6 +423,13 @@ bring your own console's. Nothing is built in or invented. Run
   another port's Insignia Setup and imported here works too.
 - Saves made before your title keys were added won't load afterwards ("Unable
   to load"): they were signed with the default key.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/menu-network.jpg" alt="The network menu: Xbox Live or system link"></td>
+    <td width="50%"><img src="docs/images/quick-match.jpg" alt="Quick match searching, X to create a game"></td>
+  </tr>
+</table>
 
 **System Link.** The game had none (its multiplayer is split screen and Xbox
 Live); this port runs its Xbox Live races over your network instead, between
