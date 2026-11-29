@@ -224,14 +224,21 @@ static const char s_hlsl[] =
 "    o = float4(D + C * (1.0 - A) + B * A, rdA(R, f1 >> 8));\n"
 "  } else o = R[12];\n"
 "  return saturate(o); }\n"
+/* A glyph sheet (hpPad.x, s_tex_text): its 16-pixel letters drawn large.
+ * The colour without the transparent black it was blended with, and the
+ * blurred edge tightened, so the letters are crisp at any size. */
+"float4 TS(float2 uv) {\n"
+"  float4 t = T.Sample(S, uv);\n"
+"  if (hpPad.x > 0.5) { t.rgb = saturate(t.rgb / max(t.a, 0.004)); t.a = smoothstep(0.3, 0.7, t.a); }\n"
+"  return t; }\n"
 "float4 ps_main(PI i) : SV_Target {\n"
 "  float4 col;\n"
 "  if (rcOn.x) {\n"
-"    float4 t0 = (textured > 0.5) ? T.Sample(S, i.uv) : float4(0, 0, 0, 1);\n"
+"    float4 t0 = (textured > 0.5) ? TS(i.uv) : float4(0, 0, 0, 1);\n"
 "    col = rcEval(i.c, t0, i.fog);\n"
 "  } else {\n"
 "    col = i.c;\n"
-"    if (textured > 0.5) col *= T.Sample(S, i.uv);\n"
+"    if (textured > 0.5) col *= TS(i.uv);\n"
 "  }\n"
 "  if (alphaFunc >= 0.0) {\n"
 "    float a = round(col.a * 255.0); int f = (int)alphaFunc; bool ok = true;\n"
@@ -867,6 +874,24 @@ float am_hor_pad(void)
 /* The aspect the game's 4:3 projections are built at under Hor+ (the
  * screen's), or 0 when Hor+ is off or AM_WIDE_CULL=0. Called by
  * am_overrides.c's sub_001075D0 wrapper, maybe before the first draw. */
+/* The menus' help box and text under Hor+: moved left this many guest pixels
+ * to the centre of the background's TV picture. The game puts them 54 right
+ * of centre, the box running off a 4:3 TV's right edge. They are 3D pieces
+ * from the UI atlas (HELP_ATLAS) and a glyph sheet; be_draw_program sends
+ * those to the CPU, and be_draw moves the ones that land in the panel's rows
+ * (HELP_TOP..HELP_BOTTOM: not the cables or arrows from the same atlas, nor
+ * the "main menu" label above). AM_HELP_CENTER=0 leaves them. */
+#define HELP_ATLAS  0x47a411a810a348baull   /* the menus' UI parts: cables, arrows, the help panel */
+#define HELP_TOP    350.0f                  /* the help panel's rows on the 448-line picture */
+#define HELP_BOTTOM 430.0f
+float am_d3d11_help_shift(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("AM_HELP_CENTER"); on = !(e && e[0] == '0'); }
+    hp_config();
+    return on && s_hp_k < 0.999f ? 54.0f : 0.0f;
+}
+
 float am_d3d11_wide_aspect(void)
 {
     static int off = -1;
@@ -1111,6 +1136,20 @@ static int title_tile(uint64_t h)
     return 0;
 }
 static int s_tex_title;           /* the texture tex_get just returned is a title tile */
+static uint64_t s_tex_hash;       /* ... its exact hash */
+static int s_tex_text;            /* ... is a glyph sheet: a 256x256 P8 texture the game keeps rewriting */
+
+/* The game builds its menu, help and pause text from glyph sheets it fills at
+ * run time with 16-pixel letters, so drawn large they were blurred and grey.
+ * A sheet (glyph_sheet) is uploaded at 4x (Scale2x twice) and the pixel
+ * shader's TS tightens its letters' edges; AM_TEXT_SHARP=0 leaves them as
+ * they were. */
+static int text_sharp(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("AM_TEXT_SHARP"); on = !(e && e[0] == '0'); }
+    return on;
+}
 
 typedef struct {
     int      used;
@@ -1124,6 +1163,8 @@ typedef struct {
     int      pack;                    /* am_texpack request, -1: no replacement */
     ID3D11ShaderResourceView *pack_srv;   /* the replacement, once loaded */
     int      title_edge;              /* a title-screen backdrop tile (title_tile) */
+    int      text_sheet;              /* a glyph sheet (glyph_sheet) */
+    uint64_t exact_hash;              /* the pack's exact hash (0: not taken) */
 } TexEntry;
 
 #define MAX_TEX 512
@@ -1307,6 +1348,45 @@ static int fast_decode(const Nv2aTexture *t, uint32_t *out)
     return 0;
 }
 
+/* A glyph sheet (s_tex_text): 256x256 P8 like much of the 2D art, but its
+ * letters are a few colours (fill, outline, shade) on clear black, and most
+ * of it is clear. Art has many colours. */
+static int glyph_sheet(const uint32_t *px, size_t n)
+{
+    uint32_t cols[9];
+    size_t i, clear = 0;
+    int nc = 0, k;
+    for (i = 0; i < n; i++) {
+        uint32_t c = px[i];
+        if (!(c >> 24)) { if (c) return 0; clear++; continue; }
+        for (k = 0; k < nc && cols[k] != c; k++) ;
+        if (k == nc) { if (nc == 9) return 0; cols[nc++] = c; }
+    }
+    return clear * 2 > n && nc > 0;
+}
+
+/* Scale2x (EPX): twice the size, a pixel's corners taking a neighbour's
+ * colour where two neighbours agree, so few-colour letters keep hard edges
+ * and their diagonals round off instead of stair-stepping. */
+static void scale2x(const uint32_t *src, uint32_t *dst, int w, int h)
+{
+    int x, y;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) {
+            uint32_t E = src[y * w + x];
+            uint32_t B = y > 0 ? src[(y - 1) * w + x] : E, H = y < h - 1 ? src[(y + 1) * w + x] : E;
+            uint32_t D = x > 0 ? src[y * w + x - 1] : E, F = x < w - 1 ? src[y * w + x + 1] : E;
+            uint32_t *o = dst + (size_t)(2 * y) * (2 * w) + 2 * x;
+            if (B != H && D != F) {
+                o[0]         = D == B ? D : E;
+                o[1]         = B == F ? F : E;
+                o[2 * w]     = D == H ? D : E;
+                o[2 * w + 1] = H == F ? F : E;
+            } else
+                o[0] = o[1] = o[2 * w] = o[2 * w + 1] = E;
+        }
+}
+
 static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t);
 static void tex_upload(TexEntry *e, const Nv2aTexture *t)
 {
@@ -1348,6 +1428,9 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
         return;
     }
 
+    e->text_sheet = t->width == 256 && t->height == 256 && t->color == 0x0B &&
+                    glyph_sheet(s_decode_buf, need);
+
     /* The texture's pack hashes: exact (texels + palette) and, for a
      * palettised one, image-only (texels). AM_TEX_DUMP saves a new texture
      * once (not one the game keeps rewriting: glyph sheets, CPU-fed frames);
@@ -1364,6 +1447,7 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
             if (am_texpack_installed())
                 e->pack = am_texpack_request(h, hi, t->width, t->height, pal ? mem + t->palette : NULL);
             e->title_edge = title_tile(h);
+            e->exact_hash = h;
         }
     }
 
@@ -1396,6 +1480,14 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
     sd.pSysMem = s_decode_buf;
     sd.SysMemPitch = t->width * 4;
     sd.SysMemSlicePitch = 0;
+    if (e->text_sheet && text_sharp()) {       /* a glyph sheet: its letters at 4x (Scale2x twice) */
+        static uint32_t s2[512 * 512], s4[1024 * 1024];
+        scale2x(s_decode_buf, s2, 256, 256);
+        scale2x(s2, s4, 512, 512);
+        td.Width = td.Height = 1024;
+        sd.pSysMem = s4;
+        sd.SysMemPitch = 1024 * 4;
+    }
     if (SUCCEEDED(ID3D11Device_CreateTexture2D(s_dev, &td, &sd, &e->tex)))
         ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)e->tex, NULL, &e->srv);
 }
@@ -1406,6 +1498,8 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
     int i, free_slot = -1, lru = 0;
 
     s_tex_title = 0;
+    s_tex_text = 0;
+    s_tex_hash = 0;
 
     if (!t->width || !t->height || t->width > 4096 || t->height > 4096)
         return NULL;
@@ -1462,6 +1556,8 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
         }
         e->last_used = s_frame;
         s_tex_title = e->title_edge;
+        s_tex_text = e->text_sheet;
+        s_tex_hash = e->exact_hash;
         return tex_srv(e);
     }
     e = &s_tex[free_slot >= 0 ? free_slot : lru];
@@ -1476,6 +1572,8 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
     e->checked_frame = e->last_used = s_frame;
     tex_upload(e, t);
     s_tex_title = e->title_edge;
+    s_tex_text = e->text_sheet;
+    s_tex_hash = e->exact_hash;
     return tex_srv(e);
 }
 
@@ -1771,6 +1869,8 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     Target *t;
     s_tex_title = 0;
+    s_tex_text = 0;
+    s_tex_hash = 0;
     const Nv2aRenderState *rs = b->state;
     ID3D11ShaderResourceView *srv = NULL;
     ID3D11SamplerState *samp = s_blit_sampler;
@@ -1836,6 +1936,7 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
         if (srv) s_st_texok++;
         if (srv) {
             c.textured = 1.0f;
+            c.hp_pad0 = s_tex_text && text_sharp() ? 1.0f : 0.0f;   /* a glyph sheet: crisp letters (TS) */
             c.tex_w = (float)(b->texture->width ? b->texture->width : 1);
             c.tex_h = (float)(b->texture->height ? b->texture->height : 1);
             samp = sampler(b->texture);
@@ -2034,38 +2135,35 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
     }
 }
 
-/* Movies and races as large as the screen allows. The game's picture is 448
- * lines: it draws a frame off-screen, then copies rows 0..448 of it to rows
- * 16..464 of the 480-line front buffer, so every screen has a 16-line band at
- * the top and bottom (a TV's overscan hid them). In three kinds of frame that
- * copy is zoomed 480/448 about the centre, so the picture fills the screen's
- * height with its aspect kept:
- *  - a movie's (the intro, VJ & theater): a 320x448 texture drawn over the
- *    whole 640x448 picture;
- *  - a race's (am_overrides.c marks them, be_flip keeps the mark a second),
- *    only on a screen wide enough that the zoom cuts nothing but Hor+ side
- *    (1.43:1 and wider, 16:10, 16:9); the race HUD moves in by what the zoom
- *    cuts (am_hor_crop, am_hud.c). AM_RACE_FILL=0 leaves races as they were;
- *  - the title screen's under Hor+ (a title_tile drawn: its backdrop, drawn
- *    out to the sides by title_extend, fills the screen).
- * Menus and every other frame are copied as the game copies them.
+/* The whole screen. The game's picture is 448 lines: it draws a frame
+ * off-screen, then copies rows 0..448 of it to rows 16..464 of the 480-line
+ * front buffer, so every screen has a 16-line band at the top and bottom (a
+ * TV's overscan hid them). That copy is zoomed 480/448 about the centre (and
+ * one guest pixel more), so the picture fills the screen's height with its
+ * aspect kept:
+ *  - every frame on a screen wide enough that the zoom cuts nothing but Hor+
+ *    side (1.43:1 and wider: 16:10, 16:9): menus, the title, races. The race
+ *    HUD moves in by what the zoom cuts (am_hor_crop, am_hud.c). AM_FILL=0
+ *    leaves them as the game copies them;
+ *  - a movie's at any aspect (the intro, VJ & theater): a 320x448 texture
+ *    drawn over the whole 640x448 picture.
  * Positions are the guest's. */
-static uint32_t s_movie_frame, s_race_until, s_title_frame;
-#define FILL_ZOOM (480.0f / 448.0f)
+static uint32_t s_movie_frame;
+#define FILL_ZOOM (480.0f / 448.0f * (1.0f + 1.0f / 240.0f))
 
-static int race_fill(void)
+static int screen_fill(void)
 {
     static int on = -1;
-    if (on < 0) { const char *e = getenv("AM_RACE_FILL"); on = !(e && e[0] == '0'); }
+    if (on < 0) { const char *e = getenv("AM_FILL"); on = !(e && e[0] == '0'); }
     hp_config();
     return on && s_hp_k < 0.999f && 1.0f / s_hp_k >= FILL_ZOOM;
 }
 
-/* For am_hud.c: what the race zoom cuts from each side, in guest pixels of
- * the 640-wide frame's measure (0 when races are not zoomed). */
+/* For am_hud.c: what the zoom cuts from each side, in guest pixels of the
+ * 640-wide frame's measure (0 when frames are not zoomed). */
 float am_hor_crop(void)
 {
-    return race_fill() ? (320.0f / s_hp_k) * (1.0f - 1.0f / (FILL_ZOOM * (1.0f + 1.0f / 240.0f))) : 0.0f;
+    return screen_fill() ? (320.0f / s_hp_k) * (1.0f - 1.0f / FILL_ZOOM) : 0.0f;
 }
 
 static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
@@ -2086,13 +2184,13 @@ static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
         if (xlo <= 0.5f && xhi >= 638.0f && ylo <= 0.5f && yhi >= 446.0f) s_movie_frame = s_frame;
         return 0;
     }
-    if ((s_movie_frame == s_frame || (s_title_frame && s_frame - s_title_frame <= 2 && s_hp_k < 0.999f) || (s_frame < s_race_until && race_fill())) && b->texture->width == 640 && b->texture->height == 480 &&
+    if ((s_movie_frame == s_frame || screen_fill()) && b->texture->width == 640 && b->texture->height == 480 &&
         s->height == 480 && xlo <= 1.0f && xhi >= 639.0f && ylo > 15.0f && ylo < 17.0f && yhi > 463.0f && yhi < 465.0f) {
         Nv2aVertex v[24];
         Nv2aBatch q = *b;
-        /* one guest pixel more at each edge: the picture's outer rows can be
-         * ragged (a sliver of black at the top or bottom) */
-        const float z = FILL_ZOOM * (1.0f + 1.0f / 240.0f), cx = 320.0f, cy = 240.0f;
+        /* FILL_ZOOM goes a guest pixel past each edge: the picture's outer
+         * rows can be ragged (a sliver of black at the top or bottom) */
+        const float z = FILL_ZOOM, cx = 320.0f, cy = 240.0f;
         for (i = 0; i < b->count; i++) {
             v[i] = b->vertices[i];
             v[i].x = cx + (v[i].x - cx) * z;
@@ -2113,12 +2211,22 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     D3D11_MAPPED_SUBRESOURCE m;
     uint32_t i;
     int title;
+    float help = 0.0f;
 
     if (!init() || !b->count || !s->color_va || !s->width || !s->height) return;
     if (frame_zoom(s, b)) return;
     if (!draw_setup(s, b)) return;
     title = s_tex_title;
-    if (title) s_title_frame = s_frame;
+    if ((s_tex_text || s_tex_hash == HELP_ATLAS) && b->vertices && s->height == 448) {   /* help_piece */
+        float xlo = b->vertices[0].x, xhi = xlo, lo = b->vertices[0].y, hi = lo;
+        for (i = 1; i < b->count; i++) {
+            if (b->vertices[i].x < xlo) xlo = b->vertices[i].x;
+            if (b->vertices[i].x > xhi) xhi = b->vertices[i].x;
+            if (b->vertices[i].y < lo) lo = b->vertices[i].y;
+            if (b->vertices[i].y > hi) hi = b->vertices[i].y;
+        }
+        help = lo >= HELP_TOP && hi <= HELP_BOTTOM ? am_d3d11_help_shift() : 0.0f;
+    }
 
     /* Copy surviving triangles into the ring buffer and draw, in chunks.
      * Each pass consumes at least one triangle, so this always ends. */
@@ -2138,6 +2246,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
         for (; i + 2 < b->count && n + 3 <= room; i += 3) {
             if (culled(&b->vertices[i], rs)) continue;
             memcpy(dst + n, &b->vertices[i], 3 * sizeof(Nv2aVertex));
+            if (help != 0.0f) { dst[n].x -= help; dst[n + 1].x -= help; dst[n + 2].x -= help; }
             if (title && b->texture) {   /* a title tile's outer column, half a texel in: no wrap from its far side */
                 float tw = (float)b->texture->width; int q;
                 for (q = 0; q < 3; q++) {
@@ -2289,6 +2398,13 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
      * on the GPU here or on the CPU if this returns 0. */
     s_proj_k = s->width ? draw_proj_k(s, p) : 1.0f;
     s_proj_b = s_proj_k != 1.0f ? b : NULL;
+    /* the menus' help panel (help_piece): its few-vertex pieces go to the CPU,
+     * where be_draw sees where they land */
+    if (b->texture && b->texture->width == 256 && b->texture->height == 256 && b->texture->color == 0x0B &&
+        s->height == 448 && p->vertex_count <= 64 && am_d3d11_help_shift() != 0.0f && init()) {
+        tex_get(b->texture);
+        if (s_tex_text || s_tex_hash == HELP_ATLAS) return 0;
+    }
     if (!init() || !s->color_va || !s->width || !s->height || !vsh_init()) return 0;
     for (k = 0; k < 16; k++) nin += (p->input_mask >> k) & 1;
     rows = p->vertex_count * nin;
@@ -2585,10 +2701,6 @@ static void be_flip(void)
         IDXGISwapChain_Present(s_swap, 1, 0);
     else
         IDXGISwapChain_Present(s_swap, 0, s_tearing ? 0x200u /* DXGI_PRESENT_ALLOW_TEARING */ : 0u);
-    {   /* a race on screen (am_overrides.c): frame_zoom zooms its frames until a second after the last sign */
-        extern volatile int am_race_seen;
-        if (am_race_seen) { am_race_seen = 0; s_race_until = s_frame + 60; }
-    }
     pace_log();
     am_texpack_frame();                       /* hi-res pack: a new frame's upload budget */
     {

@@ -107,19 +107,14 @@ void sub_0017F4F8(void)
  * screen's aspect, so the sides keep their objects and the picture is the
  * same; the others place their pieces by 4:3 sums, and built wide they came
  * out narrow (the help box off its text, a small tachometer), so they stay
- * 4:3. AM_WIDE_CULL=0 keeps every one 4:3.
- *
- * 0x1C3A7 also tells the back end a race is on screen (am_race_seen): races
- * are zoomed to fill the screen's height (d3d11_backend.c, frame_zoom). */
+ * 4:3. AM_WIDE_CULL=0 keeps every one 4:3. */
 extern void sub_001075D0_gen(void);
 extern float am_d3d11_wide_aspect(void);
-volatile int am_race_seen;
 void sub_001075D0(void)
 {
     float a, wide = am_d3d11_wide_aspect();
     uint32_t u = MEM32(g_esp + 0x14), ret = MEM32(g_esp);
     memcpy(&a, &u, 4);
-    if (ret == 0x1C3A7u) am_race_seen = 1;
     if (wide > 0.0f && a > 1.333f && a < 1.334f && (ret == 0x1C225u || ret == 0x124762u)) {
         memcpy(&u, &wide, 4);
         MEM32(g_esp + 0x14) = u;        /* the caller's argument: cdecl, it pops it */
