@@ -2037,7 +2037,7 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
 /* Movies and races as large as the screen allows. The game's picture is 448
  * lines: it draws a frame off-screen, then copies rows 0..448 of it to rows
  * 16..464 of the 480-line front buffer, so every screen has a 16-line band at
- * the top and bottom (a TV's overscan hid them). In two kinds of frame that
+ * the top and bottom (a TV's overscan hid them). In three kinds of frame that
  * copy is zoomed 480/448 about the centre, so the picture fills the screen's
  * height with its aspect kept:
  *  - a movie's (the intro, VJ & theater): a 320x448 texture drawn over the
@@ -2045,10 +2045,12 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
  *  - a race's (am_overrides.c marks them, be_flip keeps the mark a second),
  *    only on a screen wide enough that the zoom cuts nothing but Hor+ side
  *    (1.43:1 and wider, 16:10, 16:9); the race HUD moves in by what the zoom
- *    cuts (am_hor_crop, am_hud.c). AM_RACE_FILL=0 leaves races as they were.
+ *    cuts (am_hor_crop, am_hud.c). AM_RACE_FILL=0 leaves races as they were;
+ *  - the title screen's under Hor+ (a title_tile drawn: its backdrop, drawn
+ *    out to the sides by title_extend, fills the screen).
  * Menus and every other frame are copied as the game copies them.
  * Positions are the guest's. */
-static uint32_t s_movie_frame, s_race_until;
+static uint32_t s_movie_frame, s_race_until, s_title_frame;
 #define FILL_ZOOM (480.0f / 448.0f)
 
 static int race_fill(void)
@@ -2063,7 +2065,7 @@ static int race_fill(void)
  * the 640-wide frame's measure (0 when races are not zoomed). */
 float am_hor_crop(void)
 {
-    return race_fill() ? (320.0f / s_hp_k) * (1.0f - 1.0f / FILL_ZOOM) : 0.0f;
+    return race_fill() ? (320.0f / s_hp_k) * (1.0f - 1.0f / (FILL_ZOOM * (1.0f + 1.0f / 240.0f))) : 0.0f;
 }
 
 static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
@@ -2084,11 +2086,13 @@ static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
         if (xlo <= 0.5f && xhi >= 638.0f && ylo <= 0.5f && yhi >= 446.0f) s_movie_frame = s_frame;
         return 0;
     }
-    if ((s_movie_frame == s_frame || (s_frame < s_race_until && race_fill())) && b->texture->width == 640 && b->texture->height == 480 &&
+    if ((s_movie_frame == s_frame || (s_title_frame && s_frame - s_title_frame <= 2 && s_hp_k < 0.999f) || (s_frame < s_race_until && race_fill())) && b->texture->width == 640 && b->texture->height == 480 &&
         s->height == 480 && xlo <= 1.0f && xhi >= 639.0f && ylo > 15.0f && ylo < 17.0f && yhi > 463.0f && yhi < 465.0f) {
         Nv2aVertex v[24];
         Nv2aBatch q = *b;
-        const float z = FILL_ZOOM, cx = 320.0f, cy = 240.0f;
+        /* one guest pixel more at each edge: the picture's outer rows can be
+         * ragged (a sliver of black at the top or bottom) */
+        const float z = FILL_ZOOM * (1.0f + 1.0f / 240.0f), cx = 320.0f, cy = 240.0f;
         for (i = 0; i < b->count; i++) {
             v[i] = b->vertices[i];
             v[i].x = cx + (v[i].x - cx) * z;
@@ -2114,6 +2118,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     if (frame_zoom(s, b)) return;
     if (!draw_setup(s, b)) return;
     title = s_tex_title;
+    if (title) s_title_frame = s_frame;
 
     /* Copy surviving triangles into the ring buffer and draw, in chunks.
      * Each pass consumes at least one triangle, so this always ends. */
