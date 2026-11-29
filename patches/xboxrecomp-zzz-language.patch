@@ -1,0 +1,19 @@
+# The console language setting (XC_LANGUAGE) from RECOMP_XC_LANGUAGE, the dashboard's numbers (1 English,
+# 2 Japanese, 3 German, 4 French, 5 Spanish, 6 Italian): the game's language, AM_LANGUAGE in automodellista.ini.
+--- a/src/kernel/kernel_xbox.c
++++ b/src/kernel/kernel_xbox.c
+@@ -217,9 +217,12 @@
+ 
+     switch (ValueIndex) {
+     case XC_LANGUAGE:
+-        /* English = 1 */
++        /* English = 1; RECOMP_XC_LANGUAGE picks another (the dashboard's
++         * numbers: 2 Japanese, 3 German, 4 French, 5 Spanish, 6 Italian) */
+         if (ValueLength >= sizeof(ULONG)) {
+-            *(PULONG)Value = 1;
++            const char *lang = getenv("RECOMP_XC_LANGUAGE");
++            int n = (lang && *lang) ? atoi(lang) : 1;
++            *(PULONG)Value = (n >= 1 && n <= 9) ? (ULONG)n : 1;
+             if (Type) *Type = 4; /* REG_DWORD */
+             if (ResultLength) *ResultLength = sizeof(ULONG);
+         }

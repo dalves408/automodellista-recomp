@@ -99,9 +99,11 @@ Logs go to `work\run_out.log` and `work\run_err.log`. Useful flags:
 - Keyboard, mouse (point, click, right-click to step back, wheel) and
   controller (d-pad, A, B) all work in the menus.
 - Changes are saved at once to `automodellista.ini` (`[settings]` and
-  `[keyboard]`), and every setting changes at once, with no restart: the
-  render scale and screen shape remake the picture's render targets (a short
-  hitch), the race display and filtering apply from the next frame. Mipmaps stay on;
+  `[keyboard]`), and every video setting changes at once, with no restart:
+  the render scale and screen shape remake the picture's render targets (a
+  short hitch), the race display and filtering apply from the next frame. The
+  language applies at the next start: leaving the menu after changing it asks
+  whether to restart now. Mipmaps stay on;
   `AM_MIPMAPS=0` in the ini still turns them off.
 - The game is paused while a menu is open: its display clock is held and the
   sound muted. Not on Xbox Live or in a system link game (traffic with Xbox
@@ -161,6 +163,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_PRESENT_FILTER` | linear (default), nearest | How the picture is scaled to the screen: smooth, or sharp square pixels. |
 | `AM_FULLSCREEN` | 1 (default), 0 | Start in borderless fullscreen (0: a window). **Alt+Enter** or **F11** toggles. |
 | `AM_VSYNC` | 1 (default), 0 | Present on the monitor's refresh, no tearing; 0 presents at once, tearing allowed. |
+| `AM_LANGUAGE` | en (default), es, fr, de, it, ja | The game's language: English, Spanish, French, German, Italian or Japanese (the European and Japanese releases' text, which this disc holds). Messages, help and the Xbox Live screens change; the menus' picture labels stay English, as in the European release. Applies at the next start: the F1 menu offers to restart. The F1 menu, the Esc box and Config.exe change to it at once (their text: `tools/lang/make_lang_table.py`). |
 | `AM_WIDE_CULL` | 1 (default), 0 | Widescreen: the game culls for the whole wide view (0: its 4:3 view, so objects pop in and out at the sides). |
 | `AM_FILL` | 1 (default), 0 | Every screen shape: menus, the title and races fill the screen's height (the game's 448-line picture, zoomed; the race HUD stays on screen). At 4:3 this trims about 3% from each side, as a TV's overscan did. Movies always fill. 0: the black bands at the top and bottom stay. |
 | `AM_SIGNUP` | 0 (default), 1 | The sign-in list (Xbox Live and System Link) has no "Sign up" row: accounts are made or recovered with Setup Insignia. 1 keeps the game's row. |

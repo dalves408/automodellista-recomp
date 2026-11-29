@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "am_menu.h"
+#include "am_lang.h"
 #include "am_ui.h"
 
 enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_COUNT };
@@ -48,6 +49,7 @@ void am_menu_reload(void)
     int i;
     for (i = 0; i < OPT_COUNT; i++)
         s_val[i] = am_opt_get(i, s_host.in_game);
+    am_tr_set(s_val[OPT_LANGUAGE]);
     am_keys_load(&s_map);
     s_listen = 0;
     s_status[0] = 0;
@@ -58,7 +60,7 @@ int am_menu_listening(void) { return s_listen; }
 
 static void status(int warn, const char *fmt, const char *a, const char *b)
 {
-    snprintf(s_status, sizeof s_status, fmt, a ? a : "", b ? b : "");
+    snprintf(s_status, sizeof s_status, T(fmt), a ? T(a) : "", b ? T(b) : "");
     s_status_warn = warn;
 }
 
@@ -68,6 +70,7 @@ static void nudge(int opt, int dir)
 {
     const AmOption *o = &am_options[opt];
     s_val[opt] = (s_val[opt] + dir + o->n) % o->n;
+    if (opt == OPT_LANGUAGE) am_tr_set(s_val[opt]);      /* the menus change at once */
     if (!am_opt_set(opt, s_val[opt])) {
         status(1, "Could not save automodellista.ini.", NULL, NULL);
         return;
@@ -271,30 +274,30 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
 static void help_for(char *out, size_t n)
 {
     if (s_status[0]) { snprintf(out, n, "%s", s_status); return; }
-    if (s_sel < 0) { snprintf(out, n, "Left and right switch pages. Down picks a setting."); return; }
+    if (s_sel < 0) { snprintf(out, n, "%s", T("Left and right switch pages. Down picks a setting.")); return; }
     if (s_page == PAGE_VIDEO) {
         if (s_sel < OPT_VIDEO_COUNT)
-            snprintf(out, n, "%s%s", am_options[s_sel].help,
-                     am_options[s_sel].when == AM_NEXT_START && s_host.in_game ? " (Next start.)" : "");
+            snprintf(out, n, "%s%s", T(am_options[s_sel].help),
+                     am_options[s_sel].when == AM_NEXT_START && s_host.in_game ? T(" (Next start.)") : "");
         else if (s_sel == V_BTN1)
-            snprintf(out, n, s_host.in_game ? "Close the menu and carry on. F1 or Esc also closes it."
-                                             : "Save and start Auto Modellista.");
+            snprintf(out, n, "%s", T(s_host.in_game ? "Close the menu and carry on. F1 or Esc also closes it."
+                                                     : "Save and start Auto Modellista."));
         else
-            snprintf(out, n, s_host.in_game ? "Leave Auto Modellista. Asks once more."
-                                             : "Close this window. Everything is saved already.");
+            snprintf(out, n, "%s", T(s_host.in_game ? "Leave Auto Modellista. Asks once more."
+                                                     : "Close this window. Everything is saved already."));
         return;
     }
-    if (s_sel == C_KEYBOARD) snprintf(out, n, "%s", am_options[OPT_KEYBOARD].help);
-    else if (s_sel == C_DEFAULTS) snprintf(out, n, "Put every key back the way it came.");
+    if (s_sel == C_KEYBOARD) snprintf(out, n, "%s", T(am_options[OPT_KEYBOARD].help));
+    else if (s_sel == C_DEFAULTS) snprintf(out, n, "%s", T("Put every key back the way it came."));
     else
-        snprintf(out, n, "%s. Enter or a click: press the new key. Right-click or Delete clears it.",
-                 am_actions[s_sel - C_ACTION0].label);
+        snprintf(out, n, T("%s. Enter or a click: press the new key. Right-click or Delete clears it."),
+                 T(am_actions[s_sel - C_ACTION0].label));
 }
 
 static void draw_video(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
 {
     int i, x0 = s->left + am_px(f, 74), x1 = x0 + am_px(f, 470);
-    int top = s->top + am_px(f, 54), pitch = am_px(f, 35), rh = am_px(f, 31);
+    int top = s->top + am_px(f, 54), pitch = am_px(f, 32), rh = am_px(f, 29);   /* 10 rows and 2 buttons */
     for (i = 0; i < V_COUNT; i++) {
         RECT row;
         int y = top + i * pitch + (i >= V_BTN1 ? am_px(f, 8) : 0);
@@ -305,14 +308,14 @@ static void draw_video(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int 
         if (i < OPT_VIDEO_COUNT) {
             const AmOption *o = &am_options[i];
             char v[64];
-            snprintf(v, sizeof v, "%s%s", o->text[s_val[i]],
+            snprintf(v, sizeof v, "%s%s", T(o->text[s_val[i]]),
                      s_host.in_game && o->when == AM_NEXT_START && s_val[i] != s_start_val[i] ? "*" : "");
-            am_ui_row(dc, f, &row, o->label, v, i == s_sel, i == s_hover && i != s_sel,
+            am_ui_row(dc, f, &row, T(o->label), v, i == s_sel, i == s_hover && i != s_sel,
                       i == s_sel ? rail_l : 0, rail_r, &s_prev_r[i], &s_next_r[i]);
         } else {
             const char *t = i == V_BTN1 ? (s_host.in_game ? "back to game" : "play")
                                         : (s_host.in_game ? "quit game" : "close");
-            am_ui_button(dc, f, &row, t, i == s_sel, i == s_hover && i != s_sel, i == s_sel ? rail_l : 0, rail_r);
+            am_ui_button(dc, f, &row, T(t), i == s_sel, i == s_hover && i != s_sel, i == s_sel ? rail_l : 0, rail_r);
         }
     }
 }
@@ -332,8 +335,8 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
         char v[32];
         SetRect(&row, xl, y[0], xl + cw, y[0] + rh);
         s_item_r[C_KEYBOARD] = row;
-        snprintf(v, sizeof v, "%s", am_options[OPT_KEYBOARD].text[s_val[OPT_KEYBOARD]]);
-        am_ui_row(dc, f, &row, am_options[OPT_KEYBOARD].label, v, s_sel == C_KEYBOARD,
+        snprintf(v, sizeof v, "%s", T(am_options[OPT_KEYBOARD].text[s_val[OPT_KEYBOARD]]));
+        am_ui_row(dc, f, &row, T(am_options[OPT_KEYBOARD].label), v, s_sel == C_KEYBOARD,
                   s_hover == C_KEYBOARD && s_sel != C_KEYBOARD, 0, 0, &s_prev_r[C_KEYBOARD], &s_next_r[C_KEYBOARD]);
         y[0] += pitch + am_px(f, 4);
     }
@@ -346,7 +349,7 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
         if (!sec_done[a->section]) {
             RECT h;
             SetRect(&h, x, y[col], x + cw, y[col] + pitch);
-            am_ui_section(dc, f, &h, SEC[a->section]);
+            am_ui_section(dc, f, &h, T(SEC[a->section]));
             y[col] += pitch;
             sec_done[a->section] = 1;
         }
@@ -372,8 +375,8 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
         {
             RECT sh = lab;
             OffsetRect(&sh, 1, 1);
-            am_ui_text(dc, f->key, RGB(64, 70, 118), &sh, a->label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-            am_ui_text(dc, f->key, AM_C_WHITE, &lab, a->label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            am_ui_text(dc, f->key, RGB(64, 70, 118), &sh, T(a->label), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            am_ui_text(dc, f->key, AM_C_WHITE, &lab, T(a->label), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         }
         for (k = 0; k < AM_KEY_SLOTS; k++) {
             RECT sr;
@@ -392,7 +395,7 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
         y[1] += am_px(f, 4);
         SetRect(&b, x + cw / 4, y[1], x + cw - cw / 4, y[1] + rh);
         s_item_r[C_DEFAULTS] = b;
-        am_ui_button(dc, f, &b, "restore defaults", s_sel == C_DEFAULTS, s_hover == C_DEFAULTS && s_sel != C_DEFAULTS, 0, 0);
+        am_ui_button(dc, f, &b, T("restore defaults"), s_sel == C_DEFAULTS, s_hover == C_DEFAULTS && s_sel != C_DEFAULTS, 0, 0);
     }
 }
 
@@ -414,9 +417,9 @@ void am_menu_draw(HDC dc, int w, int h)
     for (i = 0; i < PAGE_COUNT; i++) {
         int big = i == s_page;
         int y = s.top - am_px(&f, big ? 30 : 12);
-        x += am_ui_tag(dc, &f, x, y, TAB_NAME[i], big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
+        x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[i]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
     }
-    am_ui_legend(dc, &f, s.right - am_px(&f, 60), s.top + am_px(&f, 12), "ok", s_host.in_game ? "back" : NULL);
+    am_ui_legend(dc, &f, s.right - am_px(&f, 60), s.top + am_px(&f, 12), T("ok"), s_host.in_game ? T("back") : NULL);
 
     if (s_page == PAGE_VIDEO) draw_video(dc, &f, &s, all.left, all.right);
     else draw_controls(dc, &f, &s);

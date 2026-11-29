@@ -42,6 +42,7 @@
 
 /* xboxrecomp runtime headers */
 #include <xbox/xboxrecomp.h>
+#include "am_config.h"
 
 /* From the generated recomp_types.h (not included here). MSVC accepted the
  * implicit declaration with a warning; clang (C99 rules) rejects it. */
@@ -865,6 +866,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     resolve_game_dir();          /* also applies automodellista.ini [settings] */
     apply_default_settings();
+    am_language_env(am_opt_get(OPT_LANGUAGE, 1));   /* the game's language: the console setting it reads */
     log_settings_line();
     {   /* AM_ACCT=recover (Setup Insignia): read the gamertag and number off the
          * pipe now, before anything else (am_account.c) */

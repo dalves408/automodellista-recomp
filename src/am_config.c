@@ -23,6 +23,10 @@ static const char *const ON1_INI[] = { "1", "0" };
 static const char *const ONOFF_TXT[] = { "on", "off" };
 static const char *const FILTER_INI[] = { "linear", "nearest" };
 static const char *const FILTER_TXT[] = { "smooth", "sharp pixels" };
+static const char *const LANG_INI[] = { "en", "es", "fr", "de", "it", "ja" };
+static const char *const LANG_TXT[] = { "English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Deutsch", "Italiano",
+                                        "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E" };   /* UTF-8 */
+static const int LANG_XC[] = { 1, 5, 4, 3, 6, 2 };   /* the Xbox dashboard's numbers */
 static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 
@@ -45,9 +49,29 @@ const AmOption am_options[OPT_COUNT] = {
       "Borderless fullscreen on the monitor the window is on. Alt+Enter or F11 also switch." },
     { "AM_VSYNC", "vsync", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Shows each frame on the monitor's refresh: no tearing. Off shows frames as they are ready." },
+    { "AM_LANGUAGE", "language", AM_LANG_COUNT, 0, LANG_INI, LANG_TXT, AM_NEXT_START,
+      "The game's text: messages, help and Xbox Live screens. The menus' picture labels stay English." },
     { "AM_KEYBOARD", "keyboard play", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Drive with the keys below. A controller works alongside it either way." },
 };
+
+void am_language_env(int index)
+{
+    char n[8];
+    if (index < 0 || index >= AM_LANG_COUNT) index = AM_LANG_EN;
+    snprintf(n, sizeof n, "%d", LANG_XC[index]);
+    _putenv_s("AM_LANGUAGE", LANG_INI[index]);
+    _putenv_s("RECOMP_XC_LANGUAGE", n);
+}
+
+int am_language(void)
+{
+    const char *e = getenv("AM_LANGUAGE");
+    int i;
+    for (i = 0; e && i < AM_LANG_COUNT; i++)
+        if (!_stricmp(e, LANG_INI[i])) return i;
+    return AM_LANG_EN;
+}
 
 const char *am_ini_path(void)
 {

@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "am_config.h"
 #include "recomp/gen/recomp_types.h"
 
 uint32_t xbox_HeapAlloc(uint32_t size, uint32_t alignment);
@@ -119,7 +120,11 @@ static int task_ours(uint32_t h)
 #define ID_FILE      "syslink_id.bin"
 #define NAMES_MAX    7u             /* the sign-in list holds 8; the last is "New name" */
 #define NAME_MAX     15u            /* a gamertag's length */
-#define NEW_NAME     "New name"
+/* "New name" in the game's language (am_config.h's order): a gamertag's room
+ * and letters, so plain ASCII; Japanese keeps the English. */
+static const char *const k_new_name[AM_LANG_COUNT] = {
+    "New name", "Nombre nuevo", "Nouveau nom", "Neuer Name", "Nuovo nome", "New name" };
+#define NEW_NAME     (k_new_name[am_language()])
 #define VA_KBD_OPEN  0x000272B0u    /* (0, 0, buffer, max length, 3): the Xbox Live team name's call */
 #define VA_KBD_RUN   0x00028610u    /* a frame of the keyboard: nonzero once it closes */
 #define MENU_BLOCK   0x918DA0u      /* the menus' state block; +0x3A the item */
@@ -251,14 +256,14 @@ size_t xbox_GetMappedSize(void);
 
 static unsigned rename_copies(const uint8_t xuid[8], const char *name)
 {
-    static const char nn[] = NEW_NAME;
+    const char *nn = NEW_NAME;
     uint8_t *ram = (uint8_t *)xbox_GetMemoryOffset();
-    size_t size = xbox_GetMappedSize(), i, k, len = strlen(name), nl = sizeof nn - 1;
+    size_t size = xbox_GetMappedSize(), i, k, len = strlen(name), nl = strlen(nn);
     unsigned n = 0;
     if (size > 0x4000000u) size = 0x4000000u;    /* the console's 64 MB */
     for (i = 0x10000; i + 2 * NAME_MAX + 2 < size; i++) {
         uint8_t *p = ram + i;
-        if (p[0] != 'N') continue;
+        if (p[0] != (uint8_t)nn[0]) continue;
         if (!memcmp(p, nn, nl) && p[nl] == 0) {                     /* 8-bit */
             if (i >= USER_TAG && !memcmp(p - USER_TAG, k_new_xuid, 8))
                 memcpy(p - USER_TAG, xuid, 8);

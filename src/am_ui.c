@@ -52,13 +52,24 @@ void am_fonts_free(AmFonts *f)
     memset(f, 0, sizeof *f);
 }
 
+/* Labels and values are UTF-8 (the language names are not ASCII):
+ * drawn as UTF-16, whatever the PC's code page. */
+static int utf16(const char *s, WCHAR *w, int cap)
+{
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, w, cap);
+    if (n <= 0) { w[0] = 0; return 0; }
+    return n - 1;
+}
+
 void am_ui_text(HDC dc, HFONT font, COLORREF c, const RECT *r, const char *s, UINT fmt)
 {
     RECT t = *r;
+    WCHAR w[256];
+    int n = utf16(s, w, 256);
     HGDIOBJ o = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, c);
-    DrawTextA(dc, s, -1, &t, fmt | DT_NOPREFIX);
+    DrawTextW(dc, w, n, &t, fmt | DT_NOPREFIX);
     SelectObject(dc, o);
 }
 
@@ -75,8 +86,10 @@ static void shadow_text(HDC dc, const AmFonts *f, HFONT font, COLORREF c, const 
 static int text_w(HDC dc, HFONT font, const char *s)
 {
     SIZE sz;
+    WCHAR w[256];
+    int n = utf16(s, w, 256);
     HGDIOBJ o = SelectObject(dc, font);
-    GetTextExtentPoint32A(dc, s, (int)strlen(s), &sz);
+    GetTextExtentPoint32W(dc, w, n, &sz);
     SelectObject(dc, o);
     return sz.cx;
 }
@@ -347,8 +360,10 @@ void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, in
     /* Three typed lines, each on its own band between the rules, as in the
      * game; the text is wrapped by hand to keep it on them. */
     int lh = (r->bottom - r->top) / 3, k, line = 0, maxw = r->right - r->left - am_px(f, 48);
-    const char *p = text;
+    WCHAR wt[512];
+    const WCHAR *p = wt;
     HGDIOBJ o;
+    utf16(text, wt, 512);
     round_rect(dc, r, am_px(f, 10), C_INFO, RGB(90, 100, 170), am_px(f, 3));
     for (k = 1; k < 3; k++)
         fill(dc, r->left + am_px(f, 8), r->top + lh * k, r->right - am_px(f, 8), r->top + lh * k + am_px(f, 2),
@@ -357,19 +372,20 @@ void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, in
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, warn ? AM_C_GOLD : AM_C_WHITE);
     while (*p && line < 3) {
-        int n = (int)strlen(p), fit = 0, cut;
+        int n = (int)wcslen(p), fit = 0, cut;
         SIZE sz;
         RECT t;
-        GetTextExtentExPointA(dc, p, n, maxw, &fit, NULL, &sz);
+        GetTextExtentExPointW(dc, p, n, maxw, &fit, NULL, &sz);
         cut = fit;
-        if (fit < n) {                          /* back to the last space */
-            while (cut > 0 && p[cut] != ' ') cut--;
+        if (fit < n) {                          /* back to the last space (Japanese has none: where it fills) */
+            while (cut > 0 && p[cut] != L' ') cut--;
             if (cut == 0) cut = fit;
         }
+        if (cut <= 0) cut = 1;
         SetRect(&t, r->left + am_px(f, 24), r->top + lh * line, r->right - am_px(f, 24), r->top + lh * (line + 1));
-        DrawTextA(dc, p, cut, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, p, cut, &t, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         p += cut;
-        while (*p == ' ') p++;
+        while (*p == L' ') p++;
         line++;
     }
     SelectObject(dc, o);

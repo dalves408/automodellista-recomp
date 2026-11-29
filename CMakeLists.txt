@@ -84,6 +84,7 @@ set(GAME_SOURCES
     src/am_menu.c           # the settings pages (shared with Config.exe)
     src/am_ui.c             # drawing in the game's menu style (shared with Config.exe)
     src/am_config.c         # settings and key bindings in automodellista.ini (shared)
+    src/am_lang.c           # the menus' text in the picked language (shared)
     src/am_texdump.c        # AM_TEX_DUMP: every texture as a PNG, for a hi-res pack
     src/am_texpack.c        # hi-res texture packs (textures next to the exe)
 )
@@ -156,7 +157,7 @@ endif()
 # ── Config.exe ───────────────────────────────────────────────────────
 # The in-game F1 menu's pages (VIDEO, CONTROLS) in a window of their own,
 # for setting things up before starting the game; same automodellista.ini.
-add_executable(am_config WIN32 src/config_main.c src/am_menu.c src/am_ui.c src/am_config.c src/config.rc)
+add_executable(am_config WIN32 src/config_main.c src/am_menu.c src/am_ui.c src/am_config.c src/am_lang.c src/config.rc)
 set_target_properties(am_config PROPERTIES OUTPUT_NAME "Config")
 target_include_directories(am_config PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(am_config PRIVATE user32 gdi32)

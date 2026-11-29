@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "am_menu.h"
+#include "am_lang.h"
 #include "am_ui.h"
 #include "am_smaa.h"
 #include "am_texpack.h"
@@ -63,6 +64,7 @@ static CRITICAL_SECTION s_lock;
 static HWND s_game, s_hwnd;
 static volatile LONG s_mode, s_dirty, s_paused;
 static int s_quit_yes;
+static int s_restart;                         /* the quit prompt asks to restart (a new language) */
 static RECT s_quit_r[2];
 static int s_inited;
 
@@ -147,9 +149,24 @@ static void host_apply(int opt, int index)
 
 static void host_keys(const AmKeyMap *m) { s_keys = *m; }
 
+static void open_mode(int mode);
+
+/* The language saved in the menu differs from the one this run started with
+ * (the game reads it at start only). */
+static int language_pending(void)
+{
+    return am_opt_get(OPT_LANGUAGE, 0) != am_language();
+}
+
 static void close_menu(void)
 {
     if (s_mode == MODE_NONE) return;
+    if (s_mode == MODE_SET && language_pending()) {   /* ask once, on the way out */
+        s_restart = 1;
+        open_mode(MODE_QUIT);
+        return;
+    }
+    s_restart = 0;
     InterlockedExchange(&s_mode, MODE_NONE);   /* the overlay's timer hides the window */
     pause_set(0);
     fprintf(stderr, "[MENU] closed\n");
@@ -162,15 +179,48 @@ static void quit_now(void)
     TerminateProcess(GetCurrentProcess(), 0);
 }
 
+/* Start the game again (the same exe and command line, in this folder), then
+ * quit. The new run inherits this one's environment, where each setting is
+ * still its value at start and wins over the ini: every option is set to
+ * what the ini holds now, the language with it. */
+static void restart_now(void)
+{
+    WCHAR exe[MAX_PATH];
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    int i;
+    for (i = 0; i < OPT_COUNT; i++) {
+        int v = am_opt_get(i, 0);
+        _putenv_s(am_options[i].key, am_options[i].ini[v]);
+    }
+    am_language_env(am_opt_get(OPT_LANGUAGE, 0));
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    if (GetModuleFileNameW(NULL, exe, MAX_PATH) &&
+        CreateProcessW(exe, GetCommandLineW(), NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        fprintf(stderr, "[EXIT] restart for the language (%s)\n", getenv("AM_LANGUAGE"));
+    } else
+        fprintf(stderr, "[EXIT] restart failed (%lu): quitting\n", GetLastError());
+    quit_now();
+}
+
+/* The prompt's yes: quit, or restart. */
+static void prompt_yes(void)
+{
+    if (s_restart) restart_now(); else quit_now();
+}
+
 static void open_mode(int mode)
 {
     if (mode == MODE_SET && s_mode != MODE_SET) am_menu_reload();
-    if (mode == MODE_QUIT) s_quit_yes = 0;
+    if (mode == MODE_QUIT) s_quit_yes = s_restart;   /* restart: yes first */
     InterlockedExchange(&s_mode, mode);
     keys_release_all();                       /* nothing stays held under the menu */
     pause_set(1);
     InterlockedExchange(&s_dirty, 1);
-    fprintf(stderr, "[MENU] %s\n", mode == MODE_SET ? "settings" : "quit prompt");
+    fprintf(stderr, "[MENU] %s\n", mode == MODE_SET ? "settings" : s_restart ? "restart prompt" : "quit prompt");
 }
 
 static void host_quit(void) { open_mode(MODE_QUIT); }
@@ -190,15 +240,22 @@ static void draw_quit(HDC dc, int w, int h, RECT *box)
     RECT scr, msg, b;
     float sc = (float)w / 960.0f;
     int bw, bh, i;
-    static const char *const BTN[2] = { "no", "yes" };
+    const char *const BTN[2] = { T("no"), T("yes") };
     if ((float)h / 640.0f < sc) sc = (float)h / 640.0f;
     am_fonts_make(&f, sc);
     bw = am_px(&f, 520); bh = am_px(&f, 260);
     SetRect(box, (w - bw) / 2, (h - bh) / 2, (w + bw) / 2, (h + bh) / 2);
     am_ui_backdrop(dc, &f, box, &scr);
-    am_ui_tag(dc, &f, scr.left + am_px(&f, 20), scr.top - am_px(&f, 26), "quit", 1, 1, 0, NULL);
+    am_ui_tag(dc, &f, scr.left + am_px(&f, 20), scr.top - am_px(&f, 26), T(s_restart ? "language" : "quit"), 1, 1, 0, NULL);
     SetRect(&msg, scr.left, scr.top + am_px(&f, 30), scr.right, scr.top + am_px(&f, 80));
-    am_ui_text(dc, f.tag, AM_C_NAVY, &msg, "Quit Auto Modellista?", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    am_ui_text(dc, f.tag, AM_C_NAVY, &msg, T(s_restart ? "Restart now for the new language?" : "Quit Auto Modellista?"),
+               DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (s_restart) {
+        RECT sub;
+        SetRect(&sub, scr.left, msg.bottom, scr.right, msg.bottom + am_px(&f, 40));
+        am_ui_text(dc, f.info, AM_C_NAVY, &sub, T("No: it changes the next time you start."),
+                   DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    }
     for (i = 0; i < 2; i++) {
         int cx = (scr.left + scr.right) / 2 + (i ? am_px(&f, 14) : -am_px(&f, 14) - am_px(&f, 140));
         SetRect(&b, cx, scr.bottom - am_px(&f, 78), cx + am_px(&f, 140), scr.bottom - am_px(&f, 44));
@@ -285,9 +342,9 @@ static void layout(void)
 static void quit_key(int vk)
 {
     if (vk == VK_LEFT || vk == VK_RIGHT || vk == VK_TAB) s_quit_yes = !s_quit_yes;
-    else if (vk == 'Y') quit_now();
+    else if (vk == 'Y') prompt_yes();
     else if (vk == 'N') close_menu();
-    else if (vk == VK_RETURN || vk == VK_SPACE) { if (s_quit_yes) quit_now(); close_menu(); }
+    else if (vk == VK_RETURN || vk == VK_SPACE) { if (s_quit_yes) prompt_yes(); close_menu(); }
 }
 
 int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
@@ -341,7 +398,7 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
             for (i = 0; i < 2; i++)
                 if (PtInRect(&s_quit_r[i], p)) {
                     s_quit_yes = i;
-                    if (m == WM_LBUTTONDOWN) { if (i) quit_now(); close_menu(); }
+                    if (m == WM_LBUTTONDOWN) { if (i) prompt_yes(); close_menu(); }
                     InterlockedExchange(&s_dirty, 1);
                 }
         } else if (am_menu_mouse(m == WM_LBUTTONDBLCLK ? WM_LBUTTONDOWN : m, p.x, p.y,
@@ -385,7 +442,7 @@ static void poll_pad(void)
         unblock = 1;
     } else if (s_mode == MODE_QUIT) {
         if (press & 0x000C) s_quit_yes = !s_quit_yes;
-        if (press & XINPUT_GAMEPAD_A) { if (s_quit_yes) quit_now(); close_menu(); unblock = 1; }
+        if (press & XINPUT_GAMEPAD_A) { if (s_quit_yes) prompt_yes(); close_menu(); unblock = 1; }
         if (press & XINPUT_GAMEPAD_B) { close_menu(); unblock = 1; }
     } else if (s_mode == MODE_SET) {
         am_menu_pad(press, b);

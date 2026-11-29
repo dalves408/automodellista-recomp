@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "am_config.h"            /* first: it brings windows.h */
 #include "recomp/gen/recomp_types.h"
 
 uint32_t xbox_HeapAlloc(uint32_t size, uint32_t alignment);
@@ -87,25 +88,78 @@ static uint32_t help_entry(const char *l1, const char *l2)
     return e;
 }
 
+/* Our help, in each of the game's languages (am_config.h's order), encoded as
+ * the game's own text is: UTF-8, Shift-JIS for Japanese. Xbox Live, System
+ * Link, then the main menu's "network". */
+static const char *const k_help[AM_LANG_COUNT][3][2] = {
+    {   /* en */
+        { "Race and talk with players around",
+          "the world on Xbox Live." },
+        { "Race other players on your local",
+          "network with System Link." },
+        { "Race online with Xbox Live, or on",
+          "your local network with System Link." },
+    },
+    {   /* es */
+        { "Compite y habla con jugadores de",
+          "todo el mundo en Xbox Live." },
+        { "Compite con otros jugadores en la",
+          "red local con System Link." },
+        { "Compite en l\xC3\xADnea con Xbox Live o en",
+          "la red local con System Link." },
+    },
+    {   /* fr */
+        { "Courez et discutez avec des joueurs",
+          "du monde entier sur Xbox Live." },
+        { "Affrontez d'autres joueurs sur votre",
+          "r\xC3\xA9seau local avec System Link." },
+        { "Jouez en ligne sur Xbox Live, ou sur",
+          "votre r\xC3\xA9seau local avec System Link." },
+    },
+    {   /* de */
+        { "Fahren und sprechen Sie mit Spielern",
+          "aus aller Welt auf Xbox Live." },
+        { "Fahren Sie gegen andere Spieler in",
+          "Ihrem lokalen Netzwerk (System Link)." },
+        { "Online auf Xbox Live fahren oder im",
+          "lokalen Netzwerk mit System Link." },
+    },
+    {   /* it */
+        { "Gareggia e parla con giocatori di",
+          "tutto il mondo su Xbox Live." },
+        { "Sfida altri giocatori sulla tua",
+          "rete locale con System Link." },
+        { "Gareggia online su Xbox Live o sulla",
+          "tua rete locale con System Link." },
+    },
+    {   /* ja */
+        { "Xbox Live\x82\xC5\x90\xA2\x8A" "E\x92\x86\x82\xCC\x83v\x83\x8C\x83" "C\x83\x84\x81[\x82\xC6",
+          "\x83\x8C\x81[\x83X\x82\xE2\x83{\x83" "C\x83X\x83`\x83\x83\x83" "b\x83g\x82\xAA\x82\xC5\x82\xAB\x82\xDC\x82\xB7\x81" "B" },
+        { "\x83\x8D\x81[\x83J\x83\x8B\x83l\x83" "b\x83g\x83\x8F\x81[\x83N\x82\xC5",
+          "\x91\xBC\x82\xCC\x83v\x83\x8C\x83" "C\x83\x84\x81[\x82\xC6\x83\x8C\x81[\x83X\x82\xB5\x82\xDC\x82\xB7\x81" "B" },
+        { "Xbox Live\x82\xC5\x83I\x83\x93\x83\x89\x83" "C\x83\x93\x91\xCE\x90\xED\x81" "A\x82\xDC\x82\xBD\x82\xCD",
+          "System Link\x82\xC5\x83\x8D\x81[\x83J\x83\x8B\x91\xCE\x90\xED\x82\xB5\x82\xDC\x82\xB7\x81" "B" },
+    },
+};
+
 /* The language's table, copied once per table with our two entries after the
- * game's; the game sets its own again when the language changes. */
+ * game's; the game sets its own again when the language changes (a table of
+ * its own each), and our entries follow the language. */
 static void help_install(void)
 {
-    static uint32_t orig, copy, live, link, net;
-    uint32_t cur = MEM32(HELP_TABLE), i;
+    static uint32_t copy, entries[AM_LANG_COUNT][3];
+    uint32_t cur = MEM32(HELP_TABLE), i, *e;
+    int lang = am_language();
     if (!cur || cur == copy) return;
-    if (!live) {
-        live = help_entry("Race and talk with players around", "the world on Xbox Live.");
-        link = help_entry("Race other players on your local", "network with System Link.");
-        net = help_entry("Race online with Xbox Live, or on", "your local network with System Link.");
-    }
+    e = entries[lang];
+    for (i = 0; i < 3; i++)
+        if (!e[i]) e[i] = help_entry(k_help[lang][i][0], k_help[lang][i][1]);
     copy = galloc(4 * (HELP_ENTRIES + 2));
-    if (!copy || !live || !link || !net) return;
-    orig = cur;
-    for (i = 0; i < HELP_ENTRIES; i++) MEM32(copy + 4 * i) = MEM32(orig + 4 * i);
-    MEM32(copy + 4 * (ITEM_LIVE + 1)) = net;        /* the main menu's "network" (its help is the item + 1) */
-    MEM32(copy + 4 * HELP_LIVE) = live;
-    MEM32(copy + 4 * (HELP_LIVE + 1)) = link;
+    if (!copy || !e[0] || !e[1] || !e[2]) return;
+    for (i = 0; i < HELP_ENTRIES; i++) MEM32(copy + 4 * i) = MEM32(cur + 4 * i);
+    MEM32(copy + 4 * (ITEM_LIVE + 1)) = e[2];       /* the main menu's "network" (its help is the item + 1) */
+    MEM32(copy + 4 * HELP_LIVE) = e[0];
+    MEM32(copy + 4 * (HELP_LIVE + 1)) = e[1];
     MEM32(HELP_TABLE) = copy;
 }
 

@@ -14,6 +14,7 @@
 
 enum {
     OPT_SCALE, OPT_ASPECT, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS, OPT_VSYNC,
+    OPT_LANGUAGE,
     OPT_VIDEO_COUNT,
     OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
     OPT_COUNT
@@ -42,6 +43,16 @@ const char *am_ini_path(void);
 int  am_opt_get(int opt, int use_env);
 /* Write it to the ini. Returns 0 when the ini could not be written. */
 int  am_opt_set(int opt, int index);
+
+/* ---- language -------------------------------------------------------------
+ * The game holds its text in six languages (the European and Japanese
+ * releases' translations); it reads the console's language setting, which the
+ * toolkit answers from RECOMP_XC_LANGUAGE. The option's index: */
+enum { AM_LANG_EN, AM_LANG_ES, AM_LANG_FR, AM_LANG_DE, AM_LANG_IT, AM_LANG_JA, AM_LANG_COUNT };
+/* Set AM_LANGUAGE and RECOMP_XC_LANGUAGE for this language (start, or a change in the menu). */
+void am_language_env(int index);
+/* The language now (AM_LANGUAGE), as the index above. */
+int  am_language(void);
 
 /* ---- keyboard bindings -------------------------------------------------- */
 
