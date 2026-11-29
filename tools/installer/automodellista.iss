@@ -22,6 +22,7 @@
 #endif
 
 [Setup]
+SetupLogging=yes
 AppId={{3F6B2C8E-71A4-4D59-9E2B-8C40A7D1F5B6}
 AppName=Auto Modellista Recomp
 AppVersion={#AppVersion}
@@ -104,7 +105,7 @@ Filename: "{app}\automodellista_recomp.exe"; Description: "Play Auto Modellista 
 var
   SrcPage, UpdatePage: TWizardPage;
   SrcEdit: TNewEdit;
-  UpdateOnly, UpdateMode: Boolean;
+  UpdateOnly, UpdateMode, TasksShown: Boolean;
   OldDir, OldVer, NewVer: String;
   VerRel: Integer;          { -1: the installed version is older, 0: same, 1: newer than this Setup }
   RepairRadio, QuitRadio: TNewRadioButton;
@@ -362,6 +363,16 @@ begin
   if (CurPageID = wpFinished) and WantTexturePack and TexturePackInstalled then
     WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10#13#10 +
       'The hi-res texture pack is installed in the textures folder and loads when the game starts.';
+#ifdef HasTextures
+  { The pack's parts are beside Setup (nothing to download) and the game folder has no current pack: the
+    texture task starts ticked. It stays unticked when the pack would be downloaded. }
+  if (CurPageID = wpSelectTasks) and not TasksShown then
+  begin
+    TasksShown := True;
+    if TexturePackNeedsInstall and TextureAllPartsLocal then
+      WizardSelectTasks('hires');
+  end;
+#endif
 end;
 
 { The "Ready to install" page says what is about to happen. }
