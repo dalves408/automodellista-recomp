@@ -36,6 +36,7 @@
 #include "recomp/gen/recomp_types.h"
 
 extern float am_hor_pad(void);        /* d3d11_backend.c: 0 when Hor+ is off */
+extern float am_hor_crop(void);       /* d3d11_backend.c: what the race zoom cuts per side, 0 when off */
 
 enum { SIDE_NONE = 0, SIDE_LEFT = 1, SIDE_RIGHT = 2, SIDE_SPLIT = 3 };
 
@@ -95,7 +96,7 @@ static float hud_shift(void)
         if (margin < 0) margin = 0;
     }
     if (!on) return 0.0f;
-    pad = am_hor_pad() - margin;
+    pad = am_hor_pad() - am_hor_crop() - margin;   /* to the edge of what the race zoom shows */
     return pad > 0.0f ? pad : 0.0f;
 }
 

@@ -93,25 +93,34 @@ void sub_0017F4F8(void)
  *
  * sub_001075D0(index, far, near, fov radians, aspect) builds a perspective
  * matrix into the table at 0x4453F0 (64 bytes an entry) and makes it current.
- * The race camera (sub_0001C050) passes its own aspect (camera +0x34, 4/3 from
- * the cameras' set-up), the others a 4/3 constant. The game culls by this
- * projection: with Hor+ a 4:3 one dropped what only the screen's sides show,
- * so objects popped in and out there. Under Hor+ every 4:3 projection is built
- * at the screen's aspect instead; the back end draws those draws unsqueezed
- * (d3d11_backend.c, draw_proj_k), so the picture is the same and the sides
- * keep their objects. AM_WIDE_CULL=0 turns this off. */
+ * The game culls by these projections: with Hor+ a 4:3 one dropped what only
+ * the screen's sides show, so objects popped in and out there.
+ *
+ * Its callers (the call's return address):
+ *   0x1C225  the race camera (sub_0001C050, aspect from camera +0x34)
+ *   0x124762 the scene's projection, every frame
+ *   0x1C959  3D menu pieces (sub_0001C890: the main menu's help box)
+ *   0x1C458  the HUD's 3D tachometer (sub_0001C3B0)
+ *   0x1C3A7  only in races (the fly-over and the race)
+ *   0xE723F, 0x1C4E2  other menus
+ * Under Hor+ only the scene's two (0x1C225, 0x124762) are built at the
+ * screen's aspect, so the sides keep their objects and the picture is the
+ * same; the others place their pieces by 4:3 sums, and built wide they came
+ * out narrow (the help box off its text, a small tachometer), so they stay
+ * 4:3. AM_WIDE_CULL=0 keeps every one 4:3.
+ *
+ * 0x1C3A7 also tells the back end a race is on screen (am_race_seen): races
+ * are zoomed to fill the screen's height (d3d11_backend.c, frame_zoom). */
 extern void sub_001075D0_gen(void);
 extern float am_d3d11_wide_aspect(void);
+volatile int am_race_seen;
 void sub_001075D0(void)
 {
     float a, wide = am_d3d11_wide_aspect();
-    uint32_t u = MEM32(g_esp + 0x14);
+    uint32_t u = MEM32(g_esp + 0x14), ret = MEM32(g_esp);
     memcpy(&a, &u, 4);
-    /* Not the one sub_0001C890 builds (its call returns to 0x1C959): the
-     * camera of 3D menu and HUD pieces, which the game places by 4:3 sums
-     * (built wide, the main menu's help box slid off its text). It culls no
-     * scenery, so it keeps its 4:3 projection and is squeezed like 2D. */
-    if (wide > 0.0f && a > 1.333f && a < 1.334f && MEM32(g_esp) != 0x0001C959u) {
+    if (ret == 0x1C3A7u) am_race_seen = 1;
+    if (wide > 0.0f && a > 1.333f && a < 1.334f && (ret == 0x1C225u || ret == 0x124762u)) {
         memcpy(&u, &wide, 4);
         MEM32(g_esp + 0x14) = u;        /* the caller's argument: cdecl, it pops it */
     }

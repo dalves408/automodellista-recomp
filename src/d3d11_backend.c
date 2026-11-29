@@ -2034,17 +2034,39 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
     }
 }
 
-/* The movies (the intro, VJ & theater) as large as the screen allows. The
- * game's picture is 448 lines: it draws a frame off-screen, then copies rows
- * 0..448 of it to rows 16..464 of the 480-line front buffer, so every screen
- * has a 16-line band at the top and bottom (a TV's overscan hid them). A
- * movie is a 320x448 texture drawn over the whole 640x448 picture; in a frame
- * that has one, the copy is zoomed 480/448 about the centre, so the movie
- * fills the screen's height with its aspect kept. Every other frame (menus,
- * races) is copied as the game copies it. Positions are the guest's. */
-static uint32_t s_movie_frame;
+/* Movies and races as large as the screen allows. The game's picture is 448
+ * lines: it draws a frame off-screen, then copies rows 0..448 of it to rows
+ * 16..464 of the 480-line front buffer, so every screen has a 16-line band at
+ * the top and bottom (a TV's overscan hid them). In two kinds of frame that
+ * copy is zoomed 480/448 about the centre, so the picture fills the screen's
+ * height with its aspect kept:
+ *  - a movie's (the intro, VJ & theater): a 320x448 texture drawn over the
+ *    whole 640x448 picture;
+ *  - a race's (am_overrides.c marks them, be_flip keeps the mark a second),
+ *    only on a screen wide enough that the zoom cuts nothing but Hor+ side
+ *    (1.43:1 and wider, 16:10, 16:9); the race HUD moves in by what the zoom
+ *    cuts (am_hor_crop, am_hud.c). AM_RACE_FILL=0 leaves races as they were.
+ * Menus and every other frame are copied as the game copies them.
+ * Positions are the guest's. */
+static uint32_t s_movie_frame, s_race_until;
+#define FILL_ZOOM (480.0f / 448.0f)
 
-static int movie_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
+static int race_fill(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("AM_RACE_FILL"); on = !(e && e[0] == '0'); }
+    hp_config();
+    return on && s_hp_k < 0.999f && 1.0f / s_hp_k >= FILL_ZOOM;
+}
+
+/* For am_hud.c: what the race zoom cuts from each side, in guest pixels of
+ * the 640-wide frame's measure (0 when races are not zoomed). */
+float am_hor_crop(void)
+{
+    return race_fill() ? (320.0f / s_hp_k) * (1.0f - 1.0f / FILL_ZOOM) : 0.0f;
+}
+
+static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     static int busy;
     float xlo, xhi, ylo, yhi;
@@ -2062,11 +2084,11 @@ static int movie_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
         if (xlo <= 0.5f && xhi >= 638.0f && ylo <= 0.5f && yhi >= 446.0f) s_movie_frame = s_frame;
         return 0;
     }
-    if (s_movie_frame == s_frame && b->texture->width == 640 && b->texture->height == 480 &&
+    if ((s_movie_frame == s_frame || (s_frame < s_race_until && race_fill())) && b->texture->width == 640 && b->texture->height == 480 &&
         s->height == 480 && xlo <= 1.0f && xhi >= 639.0f && ylo > 15.0f && ylo < 17.0f && yhi > 463.0f && yhi < 465.0f) {
         Nv2aVertex v[24];
         Nv2aBatch q = *b;
-        const float z = 480.0f / 448.0f, cx = 320.0f, cy = 240.0f;
+        const float z = FILL_ZOOM, cx = 320.0f, cy = 240.0f;
         for (i = 0; i < b->count; i++) {
             v[i] = b->vertices[i];
             v[i].x = cx + (v[i].x - cx) * z;
@@ -2089,7 +2111,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     int title;
 
     if (!init() || !b->count || !s->color_va || !s->width || !s->height) return;
-    if (movie_zoom(s, b)) return;
+    if (frame_zoom(s, b)) return;
     if (!draw_setup(s, b)) return;
     title = s_tex_title;
 
@@ -2558,6 +2580,10 @@ static void be_flip(void)
         IDXGISwapChain_Present(s_swap, 1, 0);
     else
         IDXGISwapChain_Present(s_swap, 0, s_tearing ? 0x200u /* DXGI_PRESENT_ALLOW_TEARING */ : 0u);
+    {   /* a race on screen (am_overrides.c): frame_zoom zooms its frames until a second after the last sign */
+        extern volatile int am_race_seen;
+        if (am_race_seen) { am_race_seen = 0; s_race_until = s_frame + 60; }
+    }
     pace_log();
     am_texpack_frame();                       /* hi-res pack: a new frame's upload budget */
     {
