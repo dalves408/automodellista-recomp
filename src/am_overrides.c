@@ -122,6 +122,31 @@ void sub_001075D0(void)
     sub_001075D0_gen();
 }
 
+/* ── The sign-in list without "Sign up" ────────────────────────────────
+ *
+ * The Xbox Live sign-in screen (Xbox Live and System Link alike) lists the
+ * accounts, then a "Sign up" row: the input handler sub_0016DC10 builds the
+ * rows each frame (0x16DD4A: ebx = the accounts, a flag byte a row at
+ * edi + row + 0x87; under 8 rows the next gets flag 4, "Sign up", and ebx
+ * one more), the list draw (sub_0016D560) draws message 25 for that row.
+ * This port has no sign-up (an Insignia account is made or recovered with
+ * Setup Insignia), so right after (its call to sub_0016CBC0, return
+ * 0x16DDA2) the row is taken back: flag cleared, ebx one less, so the cursor
+ * never reaches it and it is not drawn. With no account at all it stays (the
+ * list's only row: the cursor needs one). AM_SIGNUP=1 keeps it. */
+extern void sub_0016CBC0_gen(void);
+void sub_0016CBC0(void)
+{
+    static int keep = -1;
+    if (keep < 0) { const char *e = getenv("AM_SIGNUP"); keep = e && e[0] == '1'; }
+    if (!keep && MEM32(g_esp) == 0x0016DDA2u && (int32_t)g_ebx >= 2 &&
+        (MEM8(g_edi + g_ebx - 1 + 0x87) & 4)) {
+        MEM8(g_edi + g_ebx - 1 + 0x87) &= (uint8_t)~4u;
+        g_ebx--;
+    }
+    sub_0016CBC0_gen();
+}
+
 /* ── System Link: the XOnline API stubs am_lan.c answers ────────────────
  *
  * The game calls Xbox Live through the library's public stubs (each: ecx =

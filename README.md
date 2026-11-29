@@ -163,6 +163,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_VSYNC` | 1 (default), 0 | Present on the monitor's refresh, no tearing; 0 presents at once, tearing allowed. |
 | `AM_WIDE_CULL` | 1 (default), 0 | Widescreen: the game culls for the whole wide view (0: its 4:3 view, so objects pop in and out at the sides). |
 | `AM_FILL` | 1 (default), 0 | Every screen shape: menus, the title and races fill the screen's height (the game's 448-line picture, zoomed; the race HUD stays on screen). At 4:3 this trims about 3% from each side, as a TV's overscan did. Movies always fill. 0: the black bands at the top and bottom stay. |
+| `AM_SIGNUP` | 0 (default), 1 | The sign-in list (Xbox Live and System Link) has no "Sign up" row: accounts are made or recovered with Setup Insignia. 1 keeps the game's row. |
 | `AM_TEXT_SHARP` | 1 (default), 0 | Menu, help and pause text drawn crisp (the game's 16-pixel letters sharpened); 0: as the game draws them. |
 | `AM_HELP_CENTER` | 1 (default), 0 | Widescreen: the menus' help box and its text centred on the background's TV picture (the game puts them right of centre); 0: where the game puts them. |
 | `AM_GPU` | high-performance (default), default | Laptops with two GPUs: run on the dedicated one (`default`: let Windows choose). |
