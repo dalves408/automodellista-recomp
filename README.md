@@ -13,6 +13,7 @@
   <a href="https://github.com/dalves408/automodellista-recomp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dalves408/automodellista-recomp?label=release&color=2a5aa8"></a>
   <a href="https://github.com/dalves408/automodellista-recomp/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dalves408/automodellista-recomp/total?color=f2b01e"></a>
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-5a3ea0">
+  <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-2e8b57"></a>
 </p>
 
 <p align="center">
@@ -501,6 +502,20 @@ under 2 GB, in `out\texture-release`); they go on the `textures-<n>` release, an
 placed beside them. `tools\media\make_icon.py` draws the icon (`assets\icon.ico`) and
 `tools\media\make_store_assets.py` the release's image pack (logo, covers, backdrop, screenshots). The version is in
 `src\am_version.h`. The game never updates itself; RecompLauncher or the next Setup does.
+
+## License
+
+Auto Modellista Recomp is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License v3](LICENSE) as published by the Free Software Foundation. It is distributed in the hope
+that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE.
+
+Copyright (C) 2026 dalves408 and contributors.
+
+The license covers this project's own work: its source, patches, tools, translations and images. *Auto Modellista*
+itself, its code and its data, belong to Capcom; none of it is in this repository, and you supply them from your own
+disc. The project builds on MIT- and zlib-licensed work (the xboxrecomp toolkit, apexJCL's widescreen work, SDL3,
+SMAA), whose notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Layout
 

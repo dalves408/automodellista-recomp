@@ -71,6 +71,9 @@ Source: "{#BuildDir}\Setup Insignia.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; controllers (SDL3, zlib license): the game needs it beside automodellista_recomp.exe
 Source: "{#BuildDir}\SDL3.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\external\SDL3\LICENSE.txt"; DestDir: "{app}"; DestName: "SDL3-LICENSE.txt"; Flags: ignoreversion skipifsourcedoesntexist
+; the license (GPL v3) and the third-party notices go with the program
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
 ; the import tool only runs during setup; it is not installed
 Source: "{#BuildDir}\am_import.exe"; DestDir: "{tmp}"; Flags: ignoreversion deleteafterinstall
 #ifdef HasTextures

@@ -235,6 +235,8 @@ def release_zip(version):
         sdl_license = ROOT / 'external' / 'SDL3' / 'LICENSE.txt'
         if sdl_license.is_file():
             package.write(sdl_license, 'SDL3-LICENSE.txt')
+        package.write(ROOT / 'LICENSE', 'LICENSE.txt')                          # GPL v3
+        package.write(ROOT / 'THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-NOTICES.txt')
         package.writestr('recomplauncher.json', text)
     print(f'RecompLauncher ZIP: {archive}\nSHA-256: {write_sha256(archive)}')
 
