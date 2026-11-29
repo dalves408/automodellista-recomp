@@ -131,13 +131,14 @@ The bindings drive pad 1. A controller works alongside them.
 
 ### Widescreen
 
-The game runs at **16:9 by default**. For another aspect:
+The game matches **your desktop's shape by default** (`auto`: the primary
+monitor's resolution, so 16:9, 16:10, 21:9 or 4:3 without setting anything). To pick one:
 
 ```powershell
 .\scripts\run.ps1 -Aspect 4:3
 ```
 
-or put `AM_ASPECT=4:3` (or `16:10`, `21:9`, a ratio) under `[settings]` in
+or put `AM_ASPECT=4:3` (or `16:10`, `16:9`, `21:9`, a ratio; `auto` again for the desktop's) under `[settings]` in
 `automodellista.ini` next to the exe. `4:3` is the original Xbox picture. This is Hor+: the game keeps its height
 of view and shows more track at the sides instead of stretching. Menus,
 movies and other 2D stay 4:3 in the middle, and the race HUD (position,
@@ -165,7 +166,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_TEXT_SHARP` | 1 (default), 0 | Menu, help and pause text drawn crisp (the game's 16-pixel letters sharpened); 0: as the game draws them. |
 | `AM_HELP_CENTER` | 1 (default), 0 | Widescreen: the menus' help box and its text centred on the background's TV picture (the game puts them right of centre); 0: where the game puts them. |
 | `AM_GPU` | high-performance (default), default | Laptops with two GPUs: run on the dedicated one (`default`: let Windows choose). |
-| `AM_ASPECT` | 16:9 (default), 16:10, 21:9, 4:3 | Hor+ widescreen (see above). |
+| `AM_ASPECT` | auto (default: the desktop's shape), 16:9, 16:10, 21:9, 4:3 | Hor+ widescreen (see above). |
 | `AM_AA` | off (default), smaa, smaa_high | Anti-aliasing: [SMAA](https://github.com/iryoku/smaa) 1x on each finished frame, before it is scaled to the window. `smaa` is the Ultra preset; `smaa_high` is cheaper. HUD and text stay sharp. |
 
 The game itself has no anti-aliasing (the Xbox drew it at one sample per
@@ -305,8 +306,12 @@ menu text) have their own hashes: take those from the runtime dump.
 ### Xbox Live (Insignia) and system link
 
 The game's own Xbox Live code runs against an emulated network card, so it
-can sign in to [Insignia](https://insignia.live), the Xbox Live revival, and
-play system link over your LAN. Insignia lists Auto Modellista (CC-014).
+can sign in to [Insignia](https://insignia.live), the Xbox Live revival.
+Insignia lists Auto Modellista (CC-014). The port adds **System Link** on top
+of it: races between PCs on your network, with no account (below).
+
+The main menu's **network** (the game's "Xbox Live") opens a choice:
+**Xbox Live** or **system link**.
 
 **Setting up Xbox Live.** Insignia knows a console by its own identity, so you
 bring your own console's. Nothing is built in or invented. Run
@@ -335,7 +340,20 @@ bring your own console's. Nothing is built in or invented. Run
 - Saves made before your title keys were added won't load afterwards ("Unable
   to load"): they were signed with the default key.
 
-**System link** works between copies of this port on your LAN with no setup.
+**System Link.** The game had none (its multiplayer is split screen and Xbox
+Live); this port runs its Xbox Live races over your network instead, between
+copies of this port, with no setup and nothing sent to the internet:
+1. main menu, **network**, **system link**
+2. pick your name, or **New name** for the keyboard. System Link names are
+   their own (`SaveData\syslink_names.txt`, up to seven a PC), so each
+   player on a PC has one.
+3. quick match starts and keeps searching for a game on the network. **X**
+   (create game) hosts one: "Will you create a game session?", A, then A on
+   *finish* opens the race lobby, and the other PCs' quick match finds it.
+4. **B** while searching, or a game over, signs out to the name list.
+
+How it works is in [docs/system-link.md](docs/system-link.md).
+
 Other options go under `[network]` in `automodellista.ini`:
 - `peers=host1,host2` for partners the LAN broadcast doesn't reach (another
   subnet, Tailscale; Tailscale peers are found by themselves)

@@ -121,3 +121,169 @@ void sub_001075D0(void)
     }
     sub_001075D0_gen();
 }
+
+/* ── System Link: the XOnline API stubs am_lan.c answers ────────────────
+ *
+ * The game calls Xbox Live through the library's public stubs (each: ecx =
+ * CXo, jmp method; docs/system-link.md). With System Link on, am_lan.c
+ * answers these instead of Xbox Live; otherwise, and for calls that are not
+ * its own, the generated stub runs as before. */
+extern int  am_lan_on(void);
+extern void am_lan_get_users_after(uint32_t users, uint32_t pcount);
+extern int  am_lan_logon(void);
+extern int  am_lan_task_continue(void);
+extern int  am_lan_task_close(void);
+extern int  am_lan_logon_result(void);
+extern int  am_lan_get_logon_users(void);
+extern int  am_lan_get_service_info(void);
+extern void sub_0027FA16_gen(void);
+extern void sub_0027FA21_gen(void);
+extern void sub_0027FA00_gen(void);
+extern void sub_0027FA0B_gen(void);
+extern void sub_0027FA30_gen(void);
+extern void sub_0027FA51_gen(void);
+extern void sub_0027FA5C_gen(void);
+
+void sub_0027FA16(void)                 /* XOnlineGetUsers(pUsers, pdwUsers) */
+{
+    uint32_t users = MEM32(g_esp + 4), pcount = MEM32(g_esp + 8);
+    sub_0027FA16_gen();
+    am_lan_get_users_after(users, pcount);
+}
+void sub_0027FA21(void) { if (!am_lan_logon()) sub_0027FA21_gen(); }            /* XOnlineLogon */
+void sub_0027FA00(void) { if (!am_lan_task_continue()) sub_0027FA00_gen(); }    /* XOnlineTaskContinue */
+void sub_0027FA0B(void) { if (!am_lan_task_close()) sub_0027FA0B_gen(); }       /* XOnlineTaskClose */
+void sub_0027FA30(void) { if (!am_lan_logon_result()) sub_0027FA30_gen(); }     /* the logon task's result */
+void sub_0027FA51(void) { if (!am_lan_get_logon_users()) sub_0027FA51_gen(); }  /* XOnlineGetLogonUsers */
+void sub_0027FA5C(void) { if (!am_lan_get_service_info()) sub_0027FA5C_gen(); } /* XOnlineGetServiceInfo */
+
+/* Friends, presence, notifications and stats: empty answers once signed in on
+ * the LAN (am_lan_generic; the number is the stub's argument count). */
+extern int am_lan_generic(uint32_t stub, int nargs);
+extern void sub_0027FA93_gen(void);
+extern void sub_0027FCEE_gen(void);
+extern void sub_0027FD04_gen(void);
+extern void sub_0027FD28_gen(void);
+extern void sub_0027FD33_gen(void);
+extern void sub_0027FD3E_gen(void);
+extern void sub_0027FD49_gen(void);
+extern void sub_0027FD54_gen(void);
+extern void sub_0027FDA1_gen(void);
+extern void sub_0027FDAC_gen(void);
+extern void sub_0027FDB7_gen(void);
+extern void sub_0027FDE4_gen(void);
+extern void sub_0027FE05_gen(void);
+extern void sub_0027FE26_gen(void);
+extern void sub_0027FE31_gen(void);
+extern void sub_0027FE3C_gen(void);
+extern void sub_0027FE52_gen(void);
+extern void sub_0027FE61_gen(void);
+extern void sub_0027FE6C_gen(void);
+extern void sub_0027FE8E_gen(void);
+extern void sub_0027FEB0_gen(void);
+extern void sub_0027FFD3_gen(void);
+extern void sub_0027FFDE_gen(void);
+extern void sub_0027FFE9_gen(void);
+extern void sub_0027FFF8_gen(void);
+extern void sub_00280007_gen(void);
+extern void sub_00280016_gen(void);
+void sub_0027FA93(void) { if (!am_lan_generic(0x0027FA93u, 1)) sub_0027FA93_gen(); }
+void sub_0027FCEE(void) { if (!am_lan_generic(0x0027FCEEu, 1)) sub_0027FCEE_gen(); }
+void sub_0027FD04(void) { if (!am_lan_generic(0x0027FD04u, 6)) sub_0027FD04_gen(); }
+void sub_0027FD28(void) { if (!am_lan_generic(0x0027FD28u, 2)) sub_0027FD28_gen(); }
+void sub_0027FD33(void) { if (!am_lan_generic(0x0027FD33u, 2)) sub_0027FD33_gen(); }
+void sub_0027FD3E(void) { if (!am_lan_generic(0x0027FD3Eu, 3)) sub_0027FD3E_gen(); }
+void sub_0027FD49(void) { if (!am_lan_generic(0x0027FD49u, 1)) sub_0027FD49_gen(); }
+void sub_0027FD54(void) { if (!am_lan_generic(0x0027FD54u, 3)) sub_0027FD54_gen(); }
+void sub_0027FDA1(void) { if (!am_lan_generic(0x0027FDA1u, 4)) sub_0027FDA1_gen(); }
+void sub_0027FDAC(void) { if (!am_lan_generic(0x0027FDACu, 2)) sub_0027FDAC_gen(); }
+void sub_0027FDB7(void) { if (!am_lan_generic(0x0027FDB7u, 4)) sub_0027FDB7_gen(); }
+void sub_0027FDE4(void) { if (!am_lan_generic(0x0027FDE4u, 5)) sub_0027FDE4_gen(); }
+void sub_0027FE05(void) { if (!am_lan_generic(0x0027FE05u, 5)) sub_0027FE05_gen(); }
+void sub_0027FE26(void) { if (!am_lan_generic(0x0027FE26u, 3)) sub_0027FE26_gen(); }
+void sub_0027FE31(void) { if (!am_lan_generic(0x0027FE31u, 3)) sub_0027FE31_gen(); }
+void sub_0027FE3C(void) { if (!am_lan_generic(0x0027FE3Cu, 2)) sub_0027FE3C_gen(); }
+void sub_0027FE52(void) { if (!am_lan_generic(0x0027FE52u, 6)) sub_0027FE52_gen(); }
+void sub_0027FE61(void) { if (!am_lan_generic(0x0027FE61u, 2)) sub_0027FE61_gen(); }
+void sub_0027FE6C(void) { if (!am_lan_generic(0x0027FE6Cu, 4)) sub_0027FE6C_gen(); }
+void sub_0027FE8E(void) { if (!am_lan_generic(0x0027FE8Eu, 4)) sub_0027FE8E_gen(); }
+void sub_0027FEB0(void) { if (!am_lan_generic(0x0027FEB0u, 8)) sub_0027FEB0_gen(); }
+void sub_0027FFD3(void) { if (!am_lan_generic(0x0027FFD3u, 4)) sub_0027FFD3_gen(); }
+void sub_0027FFDE(void) { if (!am_lan_generic(0x0027FFDEu, 4)) sub_0027FFDE_gen(); }
+void sub_0027FFE9(void) { if (!am_lan_generic(0x0027FFE9u, 5)) sub_0027FFE9_gen(); }
+void sub_0027FFF8(void) { if (!am_lan_generic(0x0027FFF8u, 8)) sub_0027FFF8_gen(); }
+void sub_00280007(void) { if (!am_lan_generic(0x00280007u, 9)) sub_00280007_gen(); }
+void sub_00280016(void) { if (!am_lan_generic(0x00280016u, 6)) sub_00280016_gen(); }
+
+/* Matchmaking on the LAN (am_lan.c); XOnlineMatchSearchResultsLen and
+ * XOnlineMatchSearchParse stay the library's own. */
+extern int am_lan_session_create(void);
+extern void sub_0027FBF1_gen(void);
+extern int am_lan_session_get_info(void);
+extern void sub_0027FC30_gen(void);
+extern int am_lan_session_update(void);
+extern void sub_0027FC00_gen(void);
+extern int am_lan_session_delete(void);
+extern void sub_0027FC3B_gen(void);
+extern int am_lan_search(void);
+extern void sub_0027FC77_gen(void);
+extern int am_lan_find_from_id(void);
+extern void sub_0027FC59_gen(void);
+extern int am_lan_search_get_results(void);
+extern void sub_0027FCA1_gen(void);
+void sub_0027FBF1(void) { if (!am_lan_session_create()) sub_0027FBF1_gen(); }  /* XOnlineMatchSessionCreate */
+void sub_0027FC30(void) { if (!am_lan_session_get_info()) sub_0027FC30_gen(); }  /* XOnlineMatchSessionGetInfo */
+void sub_0027FC00(void) { if (!am_lan_session_update()) sub_0027FC00_gen(); }  /* XOnlineMatchSessionUpdate */
+void sub_0027FC3B(void) { if (!am_lan_session_delete()) sub_0027FC3B_gen(); }  /* XOnlineMatchSessionDelete */
+void sub_0027FC77(void) { if (!am_lan_search()) sub_0027FC77_gen(); }  /* XOnlineMatchSearch */
+void sub_0027FC59(void) { if (!am_lan_find_from_id()) sub_0027FC59_gen(); }  /* XOnlineMatchSessionFindFromID */
+void sub_0027FCA1(void) { if (!am_lan_search_get_results()) sub_0027FCA1_gen(); }  /* XOnlineMatchSearchGetResults */
+
+/* System link: what XNet answers (am_lan.c logs it). */
+extern void am_lan_xnet_note(const char *what, uint32_t pkid, uint32_t a, uint32_t b, uint32_t ret);
+extern void sub_0026B926_gen(void);
+extern void sub_0026B980_gen(void);
+extern void sub_0026B98F_gen(void);
+extern void am_lan_qos_started(uint32_t cxna, uint32_t apkid, uint32_t pxnqos);
+void sub_0026B926(void)  /* XNetRegisterKey(pxnkid, pxnkey) */
+{
+    uint32_t pkid = MEM32(g_esp + 4);
+    sub_0026B926_gen();
+    am_lan_xnet_note("XNetRegisterKey", pkid, 0, 0, g_eax);
+}
+void sub_0026B980(void)  /* XNetQosListen(pxnkid, pb, cb, dwBitsPerSec, dwFlags) */
+{
+    uint32_t pkid = MEM32(g_esp + 4), cb = MEM32(g_esp + 12), fl = MEM32(g_esp + 20);
+    sub_0026B980_gen();
+    am_lan_xnet_note("XNetQosListen", pkid, cb, fl, g_eax);
+}
+void sub_0026B98F(void)  /* XNetQosLookup(cxna, apxna, apxnkid, apxnkey, cina, aina, adwServiceId, cProbes, bps, flags, hEvent, ppxnqos) */
+{
+    uint32_t cxna = MEM32(g_esp + 4), apkid = MEM32(g_esp + 12), probes = MEM32(g_esp + 32);
+    uint32_t ppxnqos = MEM32(g_esp + 48);
+    sub_0026B98F_gen();
+    am_lan_xnet_note("XNetQosLookup", cxna ? MEM32(apkid) : 0, cxna, probes, g_eax);
+    if (!g_eax && ppxnqos) am_lan_qos_started(cxna, apkid, MEM32(ppxnqos));
+}
+
+/* The main menu's network level: Xbox Live or System Link (am_netmenu.c). */
+extern void am_netmenu_main(void);
+extern void am_netmenu_second(void);
+extern void am_netmenu_chosen(void);
+extern void sub_000F19D0_gen(void);
+extern void sub_000F1D40_gen(void);
+extern void sub_000F0E40_gen(void);
+void sub_000F19D0(void) { sub_000F19D0_gen(); am_netmenu_main(); }    /* the main menu */
+void sub_000F1D40(void) { sub_000F1D40_gen(); am_netmenu_second(); }  /* its second level */
+void sub_000F0E40(void) { am_netmenu_chosen(); sub_000F0E40_gen(); }  /* a second-level entry chosen */
+extern void am_netmenu_live(void);
+extern void sub_00097A30_gen(void);
+void sub_00097A30(void) { am_netmenu_live(); sub_00097A30_gen(); }   /* the Xbox Live mode, each frame */
+extern void am_lan_qos_started(uint32_t cxna, uint32_t apkid, uint32_t pxnqos);
+extern void am_lan_qos_release(uint32_t pxnqos);
+extern void sub_0026B9AB_gen(void);
+void sub_0026B9AB(void)  /* XNetQosRelease(pxnqos) */
+{
+    am_lan_qos_release(MEM32(g_esp + 4));
+    sub_0026B9AB_gen();
+}

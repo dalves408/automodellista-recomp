@@ -73,6 +73,8 @@ set(GAME_SOURCES
     src/recomp_manual.c     # runtime glue overrides (cli/sti as IRQL, unimpl trap)
     src/am_account.c        # Insignia account recovery through the game's own XOnline (AM_ACCT)
     src/am_overrides.c      # native replacements for generated functions (CRT sqrt)
+    src/am_lan.c                # System Link: LAN races through the game's Xbox Live mode (AM_SYSLINK)
+    src/am_netmenu.c            # its menu: the network level under Xbox Live
     src/d3d11_backend.c     # GPU render back end (AM_D3D11=1, the default); Hor+ (AM_ASPECT)
     src/am_vsh_hlsl.c       # NV2A vertex programs to HLSL (GPU vertex path in d3d11_backend.c)
     src/am_hud.c            # race HUD at the edges of a wide screen (wrappers in am_overrides.c)
@@ -112,6 +114,14 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 # to the .exe: this checkout's game_files/ (the extracted disc).
 if(AM_GETENV_PROBE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE AM_GETENV_PROBE)
+endif()
+
+# Diagnostic: count every direct call by target (src/am_callprof.c), for a
+# separate build tree: cmake -B build-prof -DAM_CALL_PROFILE=ON.
+option(AM_CALL_PROFILE "Count every direct call by target (diagnostic)" OFF)
+if(AM_CALL_PROFILE)
+    target_sources(${PROJECT_NAME} PRIVATE src/am_callprof.c)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE RECOMP_CALL_PROFILE)
 endif()
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     AM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/game_files")

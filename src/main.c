@@ -466,7 +466,7 @@ static void apply_default_settings(void)
 {
     static const char *const defaults[][2] = {
         { "AM_D3D11",                  "1" },      /* GPU renderer (src/d3d11_backend.c) */
-        { "AM_ASPECT",                 "16:9" },   /* Hor+ widescreen; 4:3 for the original picture */
+        { "AM_ASPECT",                 "auto" },   /* Hor+ widescreen at the desktop's shape; 4:3 the original */
         { "RECOMP_STRIP_ALT_WINDING",  "1" },      /* hardware strip winding: culling keeps every triangle */
         { "RECOMP_AC97_READY",         "1" },      /* else DirectSoundCreate fails */
         { "RECOMP_VBLANK",             "paced" },  /* 60 Hz vblank; CRI streaming is driven by it */
@@ -627,6 +627,9 @@ void am_log_drain(void)
 }
 
 static const char *resolve_save_dir(void);
+
+/* The save folder for the rest of the program (am_lan.c's System Link names). */
+const char *am_save_dir(void) { return resolve_save_dir(); }
 
 /* [BUILD]: what a problem report needs to know about the PC. */
 static void log_build_line(void)

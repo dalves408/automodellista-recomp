@@ -848,7 +848,19 @@ static void hp_config(void)
             s_scale, s_mips ? "on" : "off", s_aniso,
             s_present_filter == 0 ? "nearest" : "linear",
             s_fullscreen ? ", fullscreen" : "", s_vsync ? ", vsync" : "");
-    if (e && *e) {
+    if (!e || !*e || !_stricmp(e, "auto")) {
+        /* auto (the default): the desktop's shape, the primary monitor's,
+         * where the window opens. 4:3 and narrower monitors keep the
+         * original picture. */
+        MONITORINFO mi = { sizeof mi };
+        POINT origin = { 0, 0 };
+        if (GetMonitorInfoA(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi)) {
+            LONG w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            if (w > 0 && h > 0) a = (float)w / (float)h;
+            fprintf(stderr, "[D3D11] screen shape: auto, the desktop's %ldx%ld (%.4f)\n", w, h, a);
+        }
+        e = "auto";
+    } else {
         float n = 0, d = 0;
         if (sscanf(e, "%f:%f", &n, &d) == 2 && n > 0 && d > 0) a = n / d;
         else if (sscanf(e, "%f", &n) == 1 && n > 0) a = n;
@@ -2205,6 +2217,227 @@ static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
     return 0;
 }
 
+/* The menus' header labels ("main menu", "network", "options"...): the main
+ * menu draws "network" from here in place of its "Xbox Live" (netmenu_label).
+ * The texture's description is kept as the game draws from it. */
+#define HEADER_ATLAS 0x8ddd68a6acd1b46aull
+static Nv2aTexture s_header_tex;
+static int s_header_ok;
+
+static void header_seen(const Nv2aTexture *t)
+{
+    if (s_tex_hash == HEADER_ATLAS && t) { s_header_tex = *t; s_header_ok = 1; }
+}
+
+/* The main menu's network level (am_netmenu.c): its two labels are the
+ * Japanese release's "broadband" and "dial-up" cells of the menu label atlas
+ * (128x32 texels each at u 128..256, v 96..128 and 128..160). "Broadband" is
+ * drawn from the "Xbox Live" cell beside it; "dial-up" as "system link", one
+ * quad a letter, the letters the atlas's own labels have (the 'y' from "sound
+ * type"). The positions are the hi-res pack's pixels (4 to a texel), from its
+ * ink; the pack is the same atlas scaled, so both draw alike. */
+#define LABEL_ATLAS   0xd266c388a9754f2aull
+#define CELL_W        128.0f
+#define CELL_H        32.0f
+
+typedef struct { int col, row; float x0, x1; } LabelGlyph;   /* source cell, ink in pack pixels */
+
+static const LabelGlyph k_glyph_s = { 0, 5, 52, 87 }, k_glyph_y = { 1, 7, 337, 376 }, k_glyph_t = { 0, 7, 38, 66 },
+                        k_glyph_e = { 0, 7, 168, 204 }, k_glyph_m = { 0, 7, 102, 161 }, k_glyph_l = { 0, 0, 352, 365 },
+                        k_glyph_i = { 0, 0, 382, 395 }, k_glyph_n = { 0, 5, 120, 156 }, k_glyph_k = { 0, 7, 436, 474 };
+
+static int netmenu_labels_on(void)
+{
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("AM_NETWORK_MENU"); v = !(e && e[0] == '0'); }
+    return v;
+}
+
+/* A vertex at (a, b) across the quad: a along u, b along v. */
+static Nv2aVertex quad_at(const Nv2aVertex *tl, const Nv2aVertex *tr, const Nv2aVertex *bl, const Nv2aVertex *br,
+                          float a, float bb)
+{
+    Nv2aVertex r = *tl;
+#define LERP4(f) ((tl->f + (tr->f - tl->f) * a) + ((bl->f + (br->f - bl->f) * a) - (tl->f + (tr->f - tl->f) * a)) * bb)
+    r.x = LERP4(x); r.y = LERP4(y); r.z = LERP4(z); r.rhw = LERP4(rhw); r.fog = LERP4(fog);
+#undef LERP4
+    return r;
+}
+
+static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b);
+
+/* System Link's quick match: "create game: (X)" beside the game's own
+ * "cancel: (B)" (am_lan.c: X there hosts at once). The prompts' atlas
+ * (PROMPT_ATLAS) has the words in one font ("ok exit next yes", "cancel :
+ * back no"), the button icons in a row (A at u 1..31, B 33..63, X 65..95,
+ * v 65..95), and in a smaller cut of the same face "fromject" and "message",
+ * where the 'r', 'g' and 'm' come from, scaled up by the x-heights' ratio.
+ * Drawn when the game draws "cancel" (u 1..88, v 225..255, black): the text
+ * where the sign-in screen has "ok:", the X where it has the A. Positions are
+ * the hi-res pack's pixels (4 a texel), measured from its ink. */
+#define PROMPT_ATLAS 0x2d5ef188299c9976ull
+int am_lan_quick_match_shown(void);
+
+typedef struct { float x0, x1, base, scale, below; } PromptGlyph;   /* ink columns, baseline, scale, room below */
+
+static int prompt_create(const Nv2aSurface *s, const Nv2aBatch *b)
+{
+    static int busy;
+    static const float S = 55.0f / 36.0f;               /* the label font's x-height / the small cut's */
+    static const PromptGlyph c = { 8, 48, 987, 1, 26 }, r = { 290, 310, 187, 55.0f / 36.0f, 3 },
+                             e = { 226, 268, 987, 1, 26 }, a = { 62, 103, 987, 1, 26 }, t = { 394, 426, 859, 1, 26 },
+                             g = { 214, 242, 747, 55.0f / 36.0f, 26 }, m = { 356, 401, 187, 55.0f / 36.0f, 3 },
+                             colon = { 408, 422, 987, 1, 26 };
+    static const PromptGlyph *const word[] = { &c, &r, &e, &a, &t, &e, NULL, &g, &a, &m, &e, &colon };
+    const float up = 87.0f, gap = 14.0f, space = 34.0f, pad = 2.0f;    /* pack pixels */
+    const Nv2aVertex *q = b->vertices;
+    Nv2aVertex v[6 * 13];
+    Nv2aBatch out = *b;
+    float k, y0, y1, ylo_v, width = 0.0f, x;
+    uint32_t n = 0, i;
+    (void)S;
+    if (busy || s_tex_hash != PROMPT_ATLAS || !q || b->count < 6 || !am_lan_quick_match_shown()) return 0;
+    /* the "cancel" quad: TL, BL, TR, TR, BL, BR */
+    if (q[0].u > 1.5f || q[2].u < 87.5f || q[2].u > 88.5f || q[0].v < 224.5f || q[0].v > 225.5f || q[0].diffuse != 0xFF000000u)
+        return 0;
+    k = (q[2].x - q[0].x) / (q[2].u - q[0].u);         /* screen pixels a texel */
+    y0 = q[0].y; y1 = q[1].y; ylo_v = q[0].v;           /* v 225 at y0, 255 at y1 */
+    for (i = 0; i < 12; i++)
+        width += word[i] ? (word[i]->x1 - word[i]->x0 + 2 * pad) * word[i]->scale - 2 * pad + (i ? gap : 0) : space - gap;
+    x = 252.8f - 6.0f - width / 4.0f * k;               /* ends where the A would start */
+    for (i = 0; i < 12; i++) {
+        const PromptGlyph *p = word[i];
+        float w, top_src, bot_src, sy0, sy1;
+        if (!p) { x += (space - gap) / 4.0f * k; continue; }
+        if (i) x += gap / 4.0f * k;
+        w = (p->x1 - p->x0 + 2 * pad) * p->scale / 4.0f * k;
+        top_src = p->base - up / p->scale;               /* the cancel row: baseline 987, v 225 = 900 */
+        bot_src = p->base + p->below / (p->below > 3 ? p->scale : 1.0f);
+        sy0 = y0 + ((987.0f - up) / 4.0f - ylo_v) * (y1 - y0) / 30.0f;
+        sy1 = sy0 + (bot_src - top_src) * p->scale / 4.0f * (y1 - y0) / 30.0f;
+        {
+            Nv2aVertex tl = q[0], bl = q[1], tr = q[2], br = q[5];
+            tl.x = bl.x = x - pad / 4.0f * k; tr.x = br.x = tl.x + w;
+            tl.y = tr.y = sy0; bl.y = br.y = sy1;
+            tl.u = bl.u = (p->x0 - pad) / 4.0f; tr.u = br.u = (p->x1 + pad) / 4.0f;
+            tl.v = tr.v = top_src / 4.0f; bl.v = br.v = bot_src / 4.0f;
+            v[n++] = tl; v[n++] = bl; v[n++] = tr; v[n++] = tr; v[n++] = bl; v[n++] = br;
+        }
+        x += w - 2 * pad / 4.0f * k;
+    }
+    {   /* the X: where the sign-in screen's A is, white */
+        Nv2aVertex tl = q[0], bl = q[1], tr = q[2], br = q[5];
+        tl.diffuse = bl.diffuse = tr.diffuse = br.diffuse = 0xFFFFFFFFu;
+        tl.x = bl.x = 252.8f; tr.x = br.x = 278.3f;
+        tl.y = tr.y = 395.8f; bl.y = br.y = 419.6f;
+        tl.u = bl.u = 65.0f; tr.u = br.u = 95.0f;
+        tl.v = tr.v = 65.0f; bl.v = br.v = 95.0f;
+        v[n++] = tl; v[n++] = bl; v[n++] = tr; v[n++] = tr; v[n++] = bl; v[n++] = br;
+    }
+    out.vertices = v;
+    out.count = n;
+    busy = 1; be_draw(s, &out); busy = 0;
+    return 0;                                           /* and the game's own "cancel" as well */
+}
+
+static int netmenu_label(const Nv2aSurface *s, const Nv2aBatch *b)
+{
+    static int busy;
+    const Nv2aVertex *tl = NULL, *tr = NULL, *bl = NULL, *br = NULL;
+    float ulo, uhi, vlo, vhi;
+    uint32_t i;
+    if (busy || s_tex_hash != LABEL_ATLAS || !b->vertices || b->count != 6 || !netmenu_labels_on()) return 0;
+    ulo = uhi = b->vertices[0].u; vlo = vhi = b->vertices[0].v;
+    for (i = 1; i < 6; i++) {
+        const Nv2aVertex *v = &b->vertices[i];
+        if (v->u < ulo) ulo = v->u;
+        if (v->u > uhi) uhi = v->u;
+        if (v->v < vlo) vlo = v->v;
+        if (v->v > vhi) vhi = v->v;
+    }
+    if (uhi <= CELL_W && vlo >= 3 * CELL_H && vhi <= 4 * CELL_H && s_header_ok) {
+        /* the main menu's "Xbox Live" (its cell, u 0..128, v 96..128): "network",
+         * the header labels' word (HEADER_ATLAS), scaled to the labels' x-height
+         * (48 pack pixels against 66) on their baseline (91 down the cell), centred */
+        const float k = 48.0f / 66.0f, sx0 = 2.0f, sx1 = 489.0f, sy0 = 388.0f, sy1 = 490.0f, base = 483.0f;
+        const float w = (sx1 - sx0) * k, cx0 = (4.0f * CELL_W - w) / 2.0f;
+        const float cy0 = 91.0f - (base - sy0) * k, cy1 = 91.0f + (sy1 - base) * k;
+        Nv2aVertex v[6], q00, q10, q01, q11;
+        Nv2aBatch q = *b;
+        const Nv2aVertex *tl2 = NULL, *tr2 = NULL, *bl2 = NULL, *br2 = NULL;
+        float a0, a1, b0, b1;
+        for (i = 0; i < 6; i++) {
+            const Nv2aVertex *vv = &b->vertices[i];
+            int left = vv->u < (ulo + uhi) / 2, top = vv->v < (vlo + vhi) / 2;
+            if (left && top) tl2 = vv; else if (!left && top) tr2 = vv; else if (left) bl2 = vv; else br2 = vv;
+        }
+        if (!tl2 || !tr2 || !bl2 || !br2) return 0;
+        a0 = (cx0 / 4.0f - ulo) / (uhi - ulo); a1 = ((cx0 + w) / 4.0f - ulo) / (uhi - ulo);
+        b0 = (3 * CELL_H + cy0 / 4.0f - vlo) / (vhi - vlo); b1 = (3 * CELL_H + cy1 / 4.0f - vlo) / (vhi - vlo);
+        q00 = quad_at(tl2, tr2, bl2, br2, a0, b0); q10 = quad_at(tl2, tr2, bl2, br2, a1, b0);
+        q01 = quad_at(tl2, tr2, bl2, br2, a0, b1); q11 = quad_at(tl2, tr2, bl2, br2, a1, b1);
+        q00.u = q01.u = sx0 / 4.0f; q10.u = q11.u = sx1 / 4.0f;
+        q00.v = q10.v = sy0 / 4.0f; q01.v = q11.v = sy1 / 4.0f;
+        v[0] = q10; v[1] = q00; v[2] = q11; v[3] = q11; v[4] = q00; v[5] = q01;   /* the game's winding */
+        q.vertices = v;
+        q.count = 6;
+        q.texture = &s_header_tex;
+        busy = 1; be_draw(s, &q); busy = 0;
+        return 1;
+    }
+    if (ulo < CELL_W || uhi > 2 * CELL_W || vlo < 3 * CELL_H || vhi > 5 * CELL_H || vhi - vlo > CELL_H) return 0;
+    for (i = 0; i < 6; i++) {
+        const Nv2aVertex *v = &b->vertices[i];
+        int left = v->u < (ulo + uhi) / 2, top = v->v < (vlo + vhi) / 2;
+        if (left && top) tl = v; else if (!left && top) tr = v; else if (left) bl = v; else br = v;
+    }
+    if (!tl || !tr || !bl || !br) return 0;
+    if (vlo < 4 * CELL_H) {                         /* broadband: the "Xbox Live" cell beside it */
+        Nv2aVertex v[6];
+        Nv2aBatch q = *b;
+        for (i = 0; i < 6; i++) { v[i] = b->vertices[i]; v[i].u -= CELL_W; }
+        q.vertices = v;
+        busy = 1; be_draw(s, &q); busy = 0;
+        return 1;
+    } else {                                        /* dial-up: "system link", a quad a letter */
+        static const LabelGlyph *const word[] = { &k_glyph_s, &k_glyph_y, &k_glyph_s, &k_glyph_t, &k_glyph_e, &k_glyph_m,
+                                                  NULL, &k_glyph_l, &k_glyph_i, &k_glyph_n, &k_glyph_k };
+        const float gap = 11.0f, space = 44.0f, pad = 2.0f;     /* pack pixels */
+        Nv2aVertex v[6 * 11];
+        Nv2aBatch q = *b;
+        float width = 0.0f, x;
+        uint32_t n = 0, k;
+        for (k = 0; k < 11; k++) {
+            if (!word[k]) { width += space - gap; continue; }
+            width += word[k]->x1 - word[k]->x0 + (k ? gap : 0.0f);
+        }
+        x = (4.0f * CELL_W - width) / 2;
+        for (k = 0; k < 11; k++) {
+            const LabelGlyph *g = word[k];
+            float d0, d1, a0, a1, su0, su1, sv0;
+            if (!g) { x += space - gap; continue; }
+            if (k && word[k - 1]) x += gap;
+            d0 = (x - pad) / 4.0f; d1 = (x + g->x1 - g->x0 + pad) / 4.0f;     /* in the cell, texels */
+            x += g->x1 - g->x0;
+            a0 = (CELL_W + d0 - ulo) / (uhi - ulo); a1 = (CELL_W + d1 - ulo) / (uhi - ulo);
+            su0 = g->col * CELL_W + (g->x0 - pad) / 4.0f; su1 = g->col * CELL_W + (g->x1 + pad) / 4.0f;
+            sv0 = g->row * CELL_H + (vlo - 4 * CELL_H);
+            {
+                Nv2aVertex c00 = quad_at(tl, tr, bl, br, a0, 0), c10 = quad_at(tl, tr, bl, br, a1, 0);
+                Nv2aVertex c01 = quad_at(tl, tr, bl, br, a0, 1), c11 = quad_at(tl, tr, bl, br, a1, 1);
+                c00.u = c01.u = su0; c10.u = c11.u = su1;
+                c00.v = c10.v = sv0; c01.v = c11.v = sv0 + (vhi - vlo);
+                v[n++] = c10; v[n++] = c00; v[n++] = c11;     /* the game's winding: TR, TL, BR; BR, TL, BL */
+                v[n++] = c11; v[n++] = c00; v[n++] = c01;
+            }
+        }
+        q.vertices = v;
+        q.count = n;
+        busy = 1; be_draw(s, &q); busy = 0;
+        return 1;
+    }
+}
+
 static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     const Nv2aRenderState *rs = b->state;
@@ -2216,6 +2449,9 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     if (!init() || !b->count || !s->color_va || !s->width || !s->height) return;
     if (frame_zoom(s, b)) return;
     if (!draw_setup(s, b)) return;
+    header_seen(b->texture);
+    if (netmenu_label(s, b)) return;
+    prompt_create(s, b);
     title = s_tex_title;
     if ((s_tex_text || s_tex_hash == HELP_ATLAS) && b->vertices && s->height == 448) {   /* help_piece */
         float xlo = b->vertices[0].x, xhi = xlo, lo = b->vertices[0].y, hi = lo;
@@ -2225,7 +2461,14 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
             if (b->vertices[i].y < lo) lo = b->vertices[i].y;
             if (b->vertices[i].y > hi) hi = b->vertices[i].y;
         }
-        help = lo >= HELP_TOP && hi <= HELP_BOTTOM ? am_d3d11_help_shift() : 0.0f;
+        /* Text moves only on a frame with the help panel: the keyboard (garage
+         * life's names, System Link's) has its letters in the same rows from a
+         * glyph sheet, with no panel, and they belong where the game puts them. */
+        static uint32_t panel_frame;
+        if (lo >= HELP_TOP && hi <= HELP_BOTTOM) {
+            if (s_tex_hash == HELP_ATLAS) panel_frame = s_frame;
+            if (s_tex_hash == HELP_ATLAS || s_frame - panel_frame <= 2) help = am_d3d11_help_shift();
+        }
     }
 
     /* Copy surviving triangles into the ring buffer and draw, in chunks.
@@ -2404,6 +2647,12 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
         s->height == 448 && p->vertex_count <= 64 && am_d3d11_help_shift() != 0.0f && init()) {
         tex_get(b->texture);
         if (s_tex_text || s_tex_hash == HELP_ATLAS) return 0;
+    }
+    if (b->texture && b->texture->width == 256 && b->texture->height == 256 && b->texture->color == 0x0B &&
+        p->vertex_count <= 12 && netmenu_labels_on() && init()) {
+        tex_get(b->texture);
+        header_seen(b->texture);
+        if (s_tex_hash == LABEL_ATLAS || (s_tex_hash == PROMPT_ATLAS && am_lan_quick_match_shown())) return 0;
     }
     if (!init() || !s->color_va || !s->width || !s->height || !vsh_init()) return 0;
     for (k = 0; k < 16; k++) nin += (p->input_mask >> k) & 1;

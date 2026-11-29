@@ -8,7 +8,7 @@
 param(
     [int]$Watchdog = 0,
     [switch]$Cpu,
-    [string]$Aspect = "",       # 4:3 (original), 16:10, 21:9...; empty = the exe's default, 16:9
+    [string]$Aspect = "",       # auto, 4:3 (original), 16:10, 16:9, 21:9...; empty = the exe's default, auto
     [string]$GuestCore = "0",   # host core for all guest threads (they must share one; see below)
     [int]$GpuIdleUs = 0,        # >0: the GPU thread sleeps this long when idle instead of spinning
     [switch]$Profile,           # sample the busiest threads; [PROFILE] lines every 10 s

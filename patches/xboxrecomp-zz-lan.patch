@@ -1,0 +1,168 @@
+# System Link (src/am_lan.c): the NIC hands frames of one EtherType to the project (xbox_NvnetSetFrameHook),
+# for the session announcements; RECOMP_NET_TRACE logs XNet's own unicast frames (UDP 3074) whole; the
+# title can press a pad button (xbox_PadPress) for quick match and its exits. Named to apply after the others.
+--- a/src/kernel/nvnet.c
++++ b/src/kernel/nvnet.c
+@@ -117,10 +117,11 @@
+ static Frame    s_rxq[RXQ];
+ static int      s_rxq_head, s_rxq_n;
+ static unsigned s_reads, s_writes, s_undecoded, s_tx_frames, s_rx_frames, s_rx_dropped, s_irqs;
+-static int      s_trace;
+ static unsigned s_rx_link, s_rx_filtered, s_stat_sum;
+ static DWORD    s_stat_at;
+ 
++static int      s_trace;
++
+ /* An Ethernet address for the log: the maker prefix only (a console's address
+  * is part of the identity it registered with Xbox Live, and logs are sent with
+  * problem reports). Broadcast is shown whole. */
+@@ -128,10 +129,28 @@
+ {
+     if (m[0] == 0xFF && m[1] == 0xFF && m[2] == 0xFF && m[3] == 0xFF && m[4] == 0xFF && m[5] == 0xFF)
+         strcpy(out, "FF:FF:FF:FF:FF:FF");
++    else if (s_trace)
++        sprintf(out, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+     else
+         sprintf(out, "%02X:%02X:%02X:..", m[0], m[1], m[2]);
+ }
+ 
++/* RECOMP_NET_TRACE: the bytes of XNet's own frames (UDP 3074), for system link. */
++static void frame_dump(const char *dir, const uint8_t *f, int n)
++{
++    static unsigned nd[2];
++    unsigned *c = &nd[dir[0] == 't'];
++    const uint8_t *ip = f + 14;
++    int ihl, i;
++    if (!s_trace || n < 42 || f[0] == 0xFF || f[12] != 8 || f[13] != 0 || ip[9] != 17) return;
++    ihl = (ip[0] & 15) * 4;
++    if (n < 14 + ihl + 4 || (ip[ihl] << 8 | ip[ihl + 1]) != 3074) return;
++    if ((*c)++ >= 40) return;
++    fprintf(stderr, "  [NVNET] %s 3074:", dir);
++    for (i = 0; i < n && i < 160; i++) fprintf(stderr, "%s%02X", i % 32 ? "" : "\n    ", f[i]);
++    fprintf(stderr, "\n");
++}
++
+ /* One line about a frame for the log: MACs, and IPv4/UDP addresses and ports. */
+ static void frame_desc(const uint8_t *f, int n, char *out, size_t cap)
+ {
+@@ -428,6 +447,7 @@
+                 frame_desc(s_txbuf, s_txlen, dsc, sizeof dsc);
+                 fprintf(stderr, "  [NVNET] tx %s\n", dsc);
+             }
++            frame_dump("tx", s_txbuf, s_txlen);
+             if (!(s_dhcp_local && dhcp_answer(s_txbuf, s_txlen)) && !nat_from_console(s_txbuf, s_txlen))
+                 nvlink_send(s_txbuf, s_txlen);
+             s_tx_frames++;
+@@ -708,6 +728,15 @@
+         xbox_DispatchGateLeave();
+ }
+ 
++static volatile xbox_nvnet_frame_hook_t s_frame_hook;
++static volatile uint16_t s_frame_hook_type;
++
++void xbox_NvnetSetFrameHook(uint16_t ethertype, xbox_nvnet_frame_hook_t hook)
++{
++    s_frame_hook_type = ethertype;
++    s_frame_hook = hook;
++}
++
+ static DWORD WINAPI nic_thread(LPVOID unused)
+ {
+     static uint8_t f[NVLINK_MAX_FRAME];
+@@ -722,6 +751,11 @@
+         int n = nvlink_recv(f, sizeof f, 1);
+         uint32_t pending;
+         DWORD now = GetTickCount();
++        xbox_nvnet_frame_hook_t hook = s_frame_hook;
++        if (n >= 14 && hook && (uint16_t)(f[12] << 8 | f[13]) == s_frame_hook_type) {
++            hook(f, n);                     /* the project's own frame, not the console's */
++            n = 0;
++        }
+         EnterCriticalSection(&s_lock);
+         if (n > 0 && s_dhcp_local && nvlink_last_from_xemu() && dhcp_answer_for(f, n, 1))
+             n = 0;                          /* xemu's DHCP, answered over the link */
+@@ -734,6 +768,7 @@
+                 frame_desc(f, n, d, sizeof d);
+                 fprintf(stderr, "  [NVNET] rx %s%s\n", d, ok ? "" : " (filtered)");
+             }
++            frame_dump("rx", f, n);
+             if (ok) rxq_push(f, n);
+         }
+         rx_deliver();
+@@ -808,6 +843,7 @@
+ int  xbox_NvnetOwnsAddress(uint32_t va) { (void)va; return 0; }
+ int  xbox_NvnetHandleMmio(void *ctx, uint32_t va) { (void)ctx; (void)va; return 0; }
+ void xbox_NvnetReport(void) {}
++void xbox_NvnetSetFrameHook(uint16_t ethertype, xbox_nvnet_frame_hook_t hook) { (void)ethertype; (void)hook; }
+ void xbox_ConsoleMac(uint8_t mac[6])
+ {
+     mac[0] = 0x00; mac[1] = 0x50; mac[2] = 0xF2; mac[3] = 0x01; mac[4] = 0x02; mac[5] = 0x03;
+--- a/src/kernel/nvnet.h
++++ b/src/kernel/nvnet.h
+@@ -21,4 +21,10 @@
+  * EEPROM's XC_FACTORY_ETHERNET_ADDR answers with it too. */
+ void xbox_ConsoleMac(uint8_t mac[6]);
+ 
++/* A project's own frames on the system link: link frames with this EtherType
++ * go to hook (on the NIC's device thread) instead of the console. One hook;
++ * NULL removes it. Send them with nvlink_send (nvnet_link.h). */
++typedef void (*xbox_nvnet_frame_hook_t)(const uint8_t *frame, int len);
++void xbox_NvnetSetFrameHook(uint16_t ethertype, xbox_nvnet_frame_hook_t hook);
++
+ #endif
+--- a/src/usb/usb_gamepad.c
++++ b/src/usb/usb_gamepad.c
+@@ -507,18 +507,37 @@
+     fclose(f);
+ }
+ 
++static unsigned long s_script_t0;     /* the script's clock: pad_script_apply's first call */
++
++/* A press the title's own code asks for (xbox_PadPress): a step at the
++ * script's present, as a RECOMP_PAD_LIVE line is. */
++void xbox_PadPress(const char *spec)
++{
++    char line[96];
++    unsigned long t;
++    if (!spec || !*spec)
++        return;
++    if (s_script_len < 0)
++        pad_script_load();
++    if (s_script_len >= PAD_SCRIPT_MAX - 1)
++        return;
++    t = s_script_t0 ? (unsigned long)GetTickCount() - s_script_t0 : 0;
++    snprintf(line, sizeof line, "%lu:%s", t, spec);
++    pad_script_parse(line);
++    fprintf(stderr, "  PAD: pressed \"%s\" for the title\n", spec);
++}
++
+ static void pad_script_apply(int pad, uint8_t *out)
+ {
+-    static unsigned long t0;
+     unsigned long now, t;
+     int i, j;
+ 
+     if (s_script_len < 0)
+         pad_script_load();
+     now = (unsigned long)GetTickCount();
+-    if (!t0)
+-        t0 = now;
+-    t = now - t0;
++    if (!s_script_t0)
++        s_script_t0 = now;
++    t = now - s_script_t0;
+     pad_live_poll(t);
+     if (s_script_len == 0)
+         return;
+--- a/src/usb/usb_gamepad.h
++++ b/src/usb/usb_gamepad.h
+@@ -45,4 +45,9 @@
+  * XInput pad n and by pad-script steps prefixed "p<n+1>-". */
+ #define USB_GAMEPAD_MAX 4
+ 
++/* Press a button for the title, as a RECOMP_PAD_LIVE line does ("a", "p2-b",
++ * "a:300"): used where the port presses a button the player would only ever
++ * press at once (System Link's quick match after its sign-in). */
++void xbox_PadPress(const char *spec);
++
+ #endif /* XBOX_USB_GAMEPAD_H */

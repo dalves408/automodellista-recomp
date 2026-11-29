@@ -161,8 +161,10 @@ def recomplauncher_manifest():
                 [('1x (640x480)', '1'), ('2x (1280x960)', '2'), ('3x (1920x1440)', '3'), ('4x (2560x1920)', '4')], '1',
                 "Draws the 3D at this multiple of the Xbox's 640x480. Sharper; costs graphics card time only."),
         setting('aspect', 'Screen shape', 'AM_ASPECT',
-                [('4:3 (original)', '4:3'), ('16:10', '16:10'), ('16:9', '16:9'), ('21:9', '21:9')], '16:9',
-                'Widens the 3D view; the menus keep their shape. Takes effect at the next start.'),
+                [('Auto (desktop)', 'auto'), ('4:3 (original)', '4:3'), ('16:10', '16:10'), ('16:9', '16:9'),
+                 ('21:9', '21:9')], 'auto',
+                "Auto matches your desktop's shape. Widens the 3D view; the menus keep their shape. "
+                'Takes effect at the next start.'),
         setting('hud', 'Race display', 'AM_HUD', [('Screen edges', '1'), ('Centered', '0')], '1',
                 'Where the race HUD sits on a wide screen.'),
         setting('aa', 'Anti-aliasing', 'AM_AA', [('Off', 'off'), ('SMAA high', 'smaa_high'), ('SMAA ultra', 'smaa')],

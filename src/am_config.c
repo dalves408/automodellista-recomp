@@ -11,8 +11,8 @@
 
 static const char *const SCALE_INI[] = { "1", "2", "3", "4" };
 static const char *const SCALE_TXT[] = { "1x  640x480", "2x  1280x960", "3x  1920x1440", "4x  2560x1920" };
-static const char *const ASPECT_INI[] = { "4:3", "16:10", "16:9", "21:9" };
-static const char *const ASPECT_TXT[] = { "4:3  original", "16:10", "16:9", "21:9" };
+static const char *const ASPECT_INI[] = { "auto", "4:3", "16:10", "16:9", "21:9" };
+static const char *const ASPECT_TXT[] = { "auto  desktop", "4:3  original", "16:10", "16:9", "21:9" };
 static const char *const HUD_INI[] = { "1", "0" };
 static const char *const HUD_TXT[] = { "screen edges", "centered" };
 static const char *const AA_INI[] = { "off", "smaa_high", "smaa" };
@@ -29,8 +29,8 @@ static const char *const FS_TXT[] = { "window", "fullscreen" };
 const AmOption am_options[OPT_COUNT] = {
     { "AM_RENDER_SCALE", "render scale", 4, 0, SCALE_INI, SCALE_TXT, AM_NEXT_START,
       "Draws the 3D at this multiple of the Xbox's 640x480. Sharper; costs GPU only." },
-    { "AM_ASPECT", "screen shape", 4, 2, ASPECT_INI, ASPECT_TXT, AM_NEXT_START,
-      "Widescreen shows more track at the sides (Hor+). 4:3 is the original picture." },
+    { "AM_ASPECT", "screen shape", 5, 0, ASPECT_INI, ASPECT_TXT, AM_NEXT_START,
+      "Auto matches your desktop. Widescreen shows more track at the sides (Hor+); 4:3 is the original." },
     { "AM_HUD", "race display", 2, 0, HUD_INI, HUD_TXT, AM_NEXT_START,
       "Where a wide screen puts position, times, laps and the course map." },
     { "AM_AA", "anti-aliasing", 3, 0, AA_INI, AA_TXT, AM_LIVE,

@@ -10,7 +10,10 @@
 #                                    method 5 (CounterStrikeXB 0023), RECOMP_VBLANK_HZ,
 #                                    exit hook and timer thread id for frame pacing,
 #                                    vblank hold and idle hook for the F1 menu's pause
-#                                    (docs/PERFORMANCE.md); named to apply last
+#                                    (docs/PERFORMANCE.md)
+#   xboxrecomp-zz-lan.patch          System Link: the NIC's frame hook for session announcements, the
+#                                    RECOMP_NET_TRACE frame dump, xbox_PadPress (docs/system-link.md);
+#                                    named to apply last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.
 #

@@ -48,6 +48,8 @@ typedef void (*recomp_func_t)(void);
 
 extern uint32_t g_eax;
 extern ptrdiff_t g_xbox_mem_offset;
+extern __declspec(thread) uint32_t g_esp;   /* thread-local, as recomp_types.h has it */
+#define GUEST32(va) (*(volatile uint32_t *)(g_xbox_mem_offset + (ptrdiff_t)(uint32_t)(va)))
 
 /* ── Manual function overrides ─────────────────────────────── */
 
@@ -171,6 +173,20 @@ void recomp_icall_not_code_log(uint32_t va)
                     "(null or wild function pointer, at call #%llu)\n",
             va, (unsigned long long)hits[i],
             (unsigned long long)g_icall_count);
+    /* Where from: the call's return address is on the guest stack (pushed
+     * before the target is checked), then the caller's frame; and the last
+     * indirect targets before it. The first time only. */
+    if (hits[i] == 1) {
+        int k;
+        fprintf(stderr, "  [ICALL] returning to 0x%08X; stack:", GUEST32(g_esp));
+        for (k = 1; k < 9; k++) fprintf(stderr, " %08X", GUEST32(g_esp + 4u * (uint32_t)k));
+        fprintf(stderr, "\n  [ICALL] recent indirect targets:");
+        for (k = 0; k < 16; k++) {
+            uint32_t t = g_icall_trace[(g_icall_trace_idx - 16 + k) & 15];
+            if (t) fprintf(stderr, " %08X", t);
+        }
+        fprintf(stderr, "\n");
+    }
     fflush(stderr);
 }
 
