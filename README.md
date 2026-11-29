@@ -12,8 +12,8 @@ XISO) or a folder with its files. No game files come with the recomp.
    (the default is `C:\Games\Auto Modellista Recomp`) and your disc image or folder. Setup copies the game files
    from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 750 MB
    download).
-2. Start **Auto Modellista Recomp** from the Start menu. F1 in the game, or the **Settings** shortcut, has the video
-   and control settings.
+2. Start **Auto Modellista Recomp** from the Start menu. F1 in the game, or the **Settings** shortcut, has the video,
+   language and control settings.
 3. For Xbox Live through [Insignia](https://insignia.live), run **Auto Modellista Recomp Insignia Setup** first.
 
 Or install it from [RecompLauncher](https://recomplauncher.com): drop in your disc image and press Play. The hi-res
@@ -21,6 +21,17 @@ texture pack also comes as its own installer (`AutoModellista-Recomp-HiRes-Textu
 
 Problems: the game writes a log of every run to `SaveData\logs` in its folder (the newest five are kept); attach the
 newest one to a bug report.
+
+## Features
+
+- **Widescreen** at any shape (Hor+: more track at the sides, original proportions), or a full-screen 4:3.
+- **Render scale** up to 4x, SMAA, anisotropic filtering, vsync, borderless fullscreen: every video setting
+  changes live from the F1 menu.
+- **Languages**: English, Spanish, French, German, Italian and Japanese from the game itself, and Portuguese
+  (Brazil) as a custom add-on.
+- **System Link**: races between PCs on your network, a mode the game never had.
+- **Xbox Live** through [Insignia](https://insignia.live).
+- Optional **4x hi-res texture pack**; keyboard play and any controller SDL knows.
 
 ## About
 
@@ -90,7 +101,8 @@ Logs go to `work\run_out.log` and `work\run_err.log`. Useful flags:
 - **F1** (or **BACK + START** on a controller) opens the settings over the
   game, in two pages:
   - **video**: render scale, screen shape, race display, anti-aliasing,
-    texture filtering, picture scaling, and window or fullscreen.
+    texture filtering, hi-res textures, picture scaling, window or
+    fullscreen, vsync, and the language.
   - **controls**: keyboard play on or off, and two keys for each of the
     game's controls (accelerator, brake, emergency brake, steering, shifts,
     rear view, change view, hazard lights, horn, start/pause, menu
@@ -113,6 +125,8 @@ Logs go to `work\run_out.log` and `work\run_err.log`. Useful flags:
 - **Config.exe**, next to the game, is the same two pages in a window of its
   own, for setting things up before you play. Its "play" button starts the
   game.
+- The menus, the Esc box and Config.exe are in the language picked in them
+  (see Languages).
 
 The look follows the game's own options screens (purple frame, capsule rows,
 the gold hose couplings on the selected row, the navy info box), with the
@@ -146,9 +160,11 @@ of view and shows more track at the sides instead of stretching. Menus,
 movies and other 2D stay 4:3 in the middle, and the race HUD (position,
 times, lap count, course map) moves out to the screen edges. `AM_HUD=0` keeps
 the HUD in the middle, and `AM_HUD_MARGIN=<px>` pulls it in from the edges.
-Known limits: the tachometer and speed are a 3D model and stay beside the
-middle, and scenery the game culls by its own 4:3 view can appear late at
-the far sides. Ported from
+The 3D keeps the original proportions at every shape: the game builds its
+scene at the screen's shape, so the sides are drawn and nothing pops in there
+(`AM_WIDE_CULL=0` goes back to its 4:3 view). At 4:3 the picture is zoomed to
+fill the screen with no black frame (`AM_FILL`). Known limit: the tachometer
+and speed are a 3D model and stay beside the middle. Ported from
 [apexJCL/automodellista-recomp](https://github.com/apexJCL/automodellista-recomp).
 
 ### Picture options
@@ -221,6 +237,29 @@ For checking smoothness at 60 fps (`docs/PERFORMANCE.md`, "Frame pacing"):
 | `AM_HITCH_PROFILE=1` | With `AM_PACE_LOG`, where the game, GPU model and vblank clock threads were during each frame of 60 ms or more (`[HITCH]` lines). |
 | `AM_ASYNC_SHADERS=0` | Compiles new shaders on the GPU model's thread again (a 100-200 ms hitch each). |
 | `AM_LOG_ASYNC=0` | Writes the log file from the thread that logs again (a slow disk write stalls that thread). |
+
+### Languages
+
+**language** in F1 or Config.exe (`AM_LANGUAGE`): English, Español, Français, Deutsch, Italiano, 日本語 or
+Português.
+
+- The first six are the game's own text: the European and Japanese releases' translations are on the US disc
+  too. The game reads the console's language setting when it starts, so a change applies at the next start:
+  leaving the F1 menu after changing it asks whether to restart now.
+- What changes: messages, the menus' help, car and part descriptions, garage life, save and load, and the Xbox
+  Live screens. The menus' picture labels ("garage life", "options"...) stay English, as in the European
+  release.
+- The F1 menu, the Esc box and Config.exe switch at once (their text: `tools/lang/make_lang_table.py`), and so do
+  System Link's "New name" and the network menu's help.
+
+**Português (Brasil) is a custom language add-on.** The game never shipped in Portuguese: it runs in Spanish and,
+before it starts, every pointer to the Spanish text is moved to our translation (`src/am_lang_game.c`, about
+1,400 strings and the Xbox Live screens' messages, each Spanish string checked by CRC-32 first). The translation
+is `tools/lang/pt-BR.json`: addresses, CRCs and the Portuguese, no game text. It has not been reviewed by a native
+speaker yet; corrections are welcome on the
+[issues page](https://github.com/dalves408/automodellista-recomp/issues). To work on it, `tools/lang/extract_text.py`
+and `spanish_strings.py` dump the game's text from your own disc into `work/lang` (git-ignored), `pt_check.py`
+checks codes, spacing and line lengths, and `make_pt.py` packs the translation and makes `src/am_lang_pt.h`.
 
 ### Dumping the textures (for a hi-res texture pack)
 
@@ -435,6 +474,11 @@ src/am_version.h         the release version (version resources, the log's [BUIL
 tools/installer/         am_import, the texture downloader, the Inno Setup scripts, build_release.py
 tools/media/             the icon and the release image pack
 src/am_config.c          settings and key bindings in automodellista.ini (shared)
+src/am_lang.c            the menus' text in the picked language (shared)
+src/am_lang_game.c       the game's text in Portuguese (tools/lang/pt-BR.json)
+src/am_lan.c             System Link: sign-in, names, sessions on the LAN (docs/system-link.md)
+src/am_netmenu.c         the main menu's network level and its help
+tools/lang/              the menus' translations, the Portuguese text and its tools
 src/config_main.c        Config.exe
 src/recomp/gen/          GENERATED by regen.ps1 - never edit
 config/seed_functions.json  indirect-call targets the analysis misses
