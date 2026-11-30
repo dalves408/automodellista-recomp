@@ -548,7 +548,10 @@ begin
       case Code of
         2: Msg := 'The disc image or folder could not be found.';
         3: Msg := 'That file is not an Xbox disc image.';
-        4: Msg := 'That is not the supported Auto Modellista disc (USA).';
+        4: begin
+             Msg := 'That is not the supported Auto Modellista disc (USA, Japan).';
+             if LastError <> '' then Msg := Msg + #13#10#13#10 + LastError;
+           end;
         5: Msg := 'Some game files are missing or damaged. The dump may be incomplete.';
         6: Msg := 'The game files could not be written to the install folder.';
       else

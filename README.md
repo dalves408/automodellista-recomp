@@ -26,8 +26,10 @@
 
 ## How to play
 
-You need your own copy of the Xbox disc: **Auto Modellista (USA)**, as a disc image (a full Redump `.iso` or a plain
-XISO) or a folder with its files. No game files come with the recomp.
+You need your own copy of the Xbox disc: **Auto Modellista (USA)**, the retail "(USA, Japan)" disc (Redump CRC
+`d5b510ed`), as a disc image (a full Redump `.iso` or a plain XISO) or a folder with its files. No game files come
+with the recomp. Setup checks every file against the retail disc: a copy whose `default.xbe` was patched to run
+from a hard drive, or has a title update applied, is refused (Setup shows its size and SHA-1); dump the disc again.
 
 1. Download `AutoModellista-Recomp-Setup-<version>.exe` from the
    [releases](https://github.com/dalves408/automodellista-recomp/releases), run it, pick a folder you can write to
@@ -81,7 +83,8 @@ No game data is in this repo: you supply your own disc.
 - CMake 3.20+, Git
 - Python 3.10+ (the pipeline installs `capstone` into a local `.venv`)
 - [extract-xiso](https://github.com/XboxDev/extract-xiso)
-- Your own Auto Modellista disc image. The NTSC-U/J release, Redump CRC d5b510ed, is the one tested.
+- Your own Auto Modellista disc image: the retail NTSC-U/J release, "Auto Modellista (USA, Japan)", Redump CRC
+  d5b510ed (its `default.xbe`: 4,235,264 bytes, SHA-1 c462d414e535dd4643eba9c0fc71795e2b6b3fb0).
 
 ## Build
 

@@ -134,6 +134,48 @@ static int copy_checked(HANDLE in, unsigned long long len, int i, int write, int
     return 1;
 }
 
+/* Why the disc's default.xbe is not the supported one, for the error line (Setup and RecompLauncher show it): its
+ * size and SHA-1 beside the retail disc's, so a report says what the player has. */
+#define RETAIL_DISC "Auto Modellista (USA, Japan), Redump CRC d5b510ed"
+#define RETAIL_XBE_SHA1 "c462d414e535dd4643eba9c0fc71795e2b6b3fb0"
+static char g_xbe_why[512];
+
+static void xbe_differs(HANDLE in, unsigned long long size)
+{
+    static unsigned char buf[1 << 16];
+    BCRYPT_ALG_HANDLE alg;
+    BCRYPT_HASH_HANDLE h;
+    unsigned char d[20];
+    char hex[41] = "unknown";
+    unsigned long long left = size;
+    DWORD n;
+    int k;
+    if (!BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA1_ALGORITHM, NULL, 0)) {
+        if (!BCryptCreateHash(alg, &h, NULL, 0, NULL, 0, 0)) {
+            while (left && ReadFile(in, buf, left > sizeof buf ? (DWORD)sizeof buf : (DWORD)left, &n, NULL) && n) {
+                BCryptHashData(h, buf, n, 0);
+                left -= n;
+            }
+            BCryptFinishHash(h, d, 20, 0);
+            BCryptDestroyHash(h);
+            if (!left) for (k = 0; k < 20; k++) sprintf_s(hex + 2 * k, 3, "%02x", d[k]);
+        }
+        BCryptCloseAlgorithmProvider(alg, 0);
+    }
+    sprintf_s(g_xbe_why, sizeof g_xbe_why,
+              "This disc's default.xbe is not the retail one: it is %llu bytes, SHA-1 %s (the supported disc, "
+              RETAIL_DISC ", has %llu bytes, SHA-1 " RETAIL_XBE_SHA1 "). A copy patched to run from a hard drive, "
+              "or with a title update, will not install: use a clean dump of the disc.",
+              size, hex, MANIFEST[manifest_xbe()].size);
+}
+
+static void xbe_missing(void)
+{
+    sprintf_s(g_xbe_why, sizeof g_xbe_why,
+              "No default.xbe was found: this is not the Auto Modellista game disc (the supported one is "
+              RETAIL_DISC ").");
+}
+
 static int file_ok(const WCHAR *path, int i, int count)
 {
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
@@ -241,9 +283,15 @@ static int import_image(const WCHAR *source)
     if (g_img == INVALID_HANDLE_VALUE) { printf("ERROR The disc image could not be opened.\n"); return 2; }
     if (!find_xdvdfs(&rs, &rsz)) { printf("ERROR This is not an Xbox disc image.\n"); return 3; }
     if (!walk(rs, rsz, "", 0)) { printf("ERROR The disc image is damaged or incomplete.\n"); return 5; }
-    if (x < 0 || !g_disc[x].found || g_disc[x].size != MANIFEST[x].size || !seek_disc(x) ||
-        copy_checked(g_img, MANIFEST[x].size, x, 0, 0) != 1) {
-        printf("ERROR This is not the supported Auto Modellista disc (USA): its default.xbe differs.\n");
+    if (x < 0 || !g_disc[x].found) {
+        xbe_missing();
+        printf("ERROR %s\n", g_xbe_why);
+        return 4;
+    }
+    if (g_disc[x].size != MANIFEST[x].size || !seek_disc(x) || copy_checked(g_img, MANIFEST[x].size, x, 0, 0) != 1) {
+        seek_disc(x);
+        xbe_differs(g_img, g_disc[x].size);
+        printf("ERROR %s\n", g_xbe_why);
         return 4;
     }
     for (i = 0; i < MANIFEST_COUNT; i++) {
@@ -293,10 +341,15 @@ static int import_folder(const WCHAR *source)
 {
     WCHAR root[MAX_PATH], t[MAX_PATH];
     int i, missing = 0, x = manifest_xbe();
-    if (!find_root(source, root)) { printf("ERROR default.xbe was not found in that folder.\n"); return 4; }
+    if (!find_root(source, root)) { xbe_missing(); printf("ERROR %s\n", g_xbe_why); return 4; }
     entry_path(root, x, t);
     if (!file_ok(t, x, 0)) {
-        printf("ERROR This is not the supported Auto Modellista disc (USA): its default.xbe differs.\n");
+        HANDLE f = CreateFileW(t, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+        LARGE_INTEGER sz;
+        if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &sz)) xbe_differs(f, (unsigned long long)sz.QuadPart);
+        else xbe_missing();
+        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+        printf("ERROR %s\n", g_xbe_why);
         return 4;
     }
     for (i = 0; i < MANIFEST_COUNT; i++) {
@@ -470,7 +523,8 @@ static int sdk_prepare(const WCHAR *source, const WCHAR *destination)
         switch (r) {   /* the reason, last, in words a player can act on */
         case 2: puts("Your disc image or folder could not be found. Pick it again on the setup screen."); break;
         case 3: puts("That file is not an Xbox disc image. Pick your Auto Modellista disc image (.iso)."); break;
-        case 4: puts("That is not the supported Auto Modellista disc: this recomp needs the USA release."); break;
+        case 4: puts(g_xbe_why[0] ? g_xbe_why : "That is not the supported Auto Modellista disc: this recomp needs "
+                                                 "the retail " RETAIL_DISC " disc."); break;
         case 5: puts("Your disc image is damaged or incomplete. Dump the disc again."); break;
         default: puts("The game files could not be written. Check the drive has 2 GB free."); break;
         }
