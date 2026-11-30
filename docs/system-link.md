@@ -23,7 +23,7 @@ the level is all still there: the second-level list arcade and VJ & theater use 
 entries for item 3 (`0x393D74`), the "network" header, and state 9's Xbox Live case (`sub_000F0E40`), which reaches
 the same Xbox Live mode (state 0xB, `0x393DC4[3]`) as the US path through state 0xA. The overrides of
 `sub_000F19D0` (the main menu), `sub_000F1D40` and `sub_000F0E40` open the level, give its entries and the main menu
-item help of their own (a copy of the language's help table at `0x93A47C`, two entries longer), and set am_lan's
+item help of their own (a copy of the language's help table at `0x93A47C`, 0x400 entries long, ours the last two), and set am_lan's
 mode from the choice.
 
 The labels are drawn by the renderer (`d3d11_backend.c`), from the game's atlases:

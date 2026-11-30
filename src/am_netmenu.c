@@ -12,7 +12,7 @@
  * Link (the renderer draws their labels, d3d11_backend.c), and the choice sets
  * am_lan's mode. The main menu's "Xbox Live" reads "network" (the renderer
  * too). Each entry's help, and the main menu item's, is two lines of our own,
- * in a copy of the language's help table with two entries more.
+ * in a copy of the language's help table, ours past every id the game uses.
  *
  * The menu's state block is MEM32(0x918DA0): +1 the state, +0x3A the item,
  * +0x53 the second-level cursor, +0x48 a transition timer, +0x30 a mode word;
@@ -39,8 +39,11 @@ int am_lan_on(void);
 #define ST_LIVE         0xAu        /* the US path into Xbox Live */
 #define HELP_TABLE      0x93A47Cu
 #define HELP_SHOWN      0x89B324u
-#define HELP_ENTRIES    0x168u      /* the game's help ids: 0..0x167 */
-#define HELP_LIVE       HELP_ENTRIES          /* ours: Xbox Live, then System Link */
+/* The game's help ids run to about 0x2D0 (each language's table has its own
+ * length, 0x29E..0x2CE entries); the copy is longer than any of them, and ours
+ * are its last two, past every id the game shows. */
+#define HELP_ENTRIES    0x400u
+#define HELP_LIVE       (HELP_ENTRIES - 2)    /* ours: Xbox Live, then System Link */
 #define VA_LIST_START   0x00032D80u /* what arcade and VJ & theater call to open their list */
 #define FAKE_RETURN     0xFFFF0000u
 
@@ -150,8 +153,8 @@ static const char *const k_help[AM_LANG_COUNT][3][2] = {
     },
 };
 
-/* The language's table, copied once per table with our two entries after the
- * game's; the game sets its own again when the language changes (a table of
+/* The language's table, copied once per table with our two entries at its end;
+ * the game sets its own again when the language changes (a table of
  * its own each), and our entries follow the language. */
 static void help_install(void)
 {
@@ -162,9 +165,9 @@ static void help_install(void)
     e = entries[lang];
     for (i = 0; i < 3; i++)
         if (!e[i]) e[i] = help_entry(k_help[lang][i][0], k_help[lang][i][1]);
-    copy = galloc(4 * (HELP_ENTRIES + 2));
+    copy = galloc(4 * HELP_ENTRIES);
     if (!copy || !e[0] || !e[1] || !e[2]) return;
-    for (i = 0; i < HELP_ENTRIES; i++) MEM32(copy + 4 * i) = MEM32(cur + 4 * i);
+    for (i = 0; i < HELP_LIVE; i++) MEM32(copy + 4 * i) = MEM32(cur + 4 * i);
     MEM32(copy + 4 * (ITEM_LIVE + 1)) = e[2];       /* the main menu's "network" (its help is the item + 1) */
     MEM32(copy + 4 * HELP_LIVE) = e[0];
     MEM32(copy + 4 * (HELP_LIVE + 1)) = e[1];
