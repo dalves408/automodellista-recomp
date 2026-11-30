@@ -487,7 +487,7 @@ the game changes them).
 ## Releases
 
 ```powershell
-py -3 tools\installer\build_release.py --version 1.0.2
+py -3 tools\installer\build_release.py --version 1.0.3
 ```
 
 builds the programs and writes, to `tools\installer\Output` (each with a `.sha256`):
