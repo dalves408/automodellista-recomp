@@ -3,6 +3,8 @@
  *
  *   am_import <source> <dest_dir>                 (Setup: "PROGRESS done total" lines)
  *   am_import --prepare <source> <dest_dir>       (RecompLauncher's setup step: "progress <0..1> <text>" lines)
+ *   am_import --first-run                         (the game, finding no game files: asks for the disc, in windows)
+ *   am_import                                     (started on its own, as other launchers do: starts the game)
  *
  * <source> is an Xbox disc image (.iso / .xiso: a plain XISO, or a full Redump image with the game partition further
  * in) or a folder holding the disc's files (the one with default.xbe, or its parent). Every file in manifest.h is
@@ -16,8 +18,10 @@
  *
  * Exit codes: 0 ok, 2 source not found, 3 not an Xbox disc image, 4 not the supported Auto Modellista disc (USA),
  * 5 files missing or damaged, 6 cannot write. The last line printed before a failure says why, in words. */
+#define COBJMACROS
 #include <windows.h>
 #include <bcrypt.h>
+#include <commdlg.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <stdio.h>
@@ -27,6 +31,8 @@
 
 #pragma comment(lib, "bcrypt.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "ole32.lib")
 
 #define SECTOR 2048ull
 #define STAMP L".am-prepared"
@@ -42,9 +48,33 @@ static HANDLE g_img = INVALID_HANDLE_VALUE;
 static unsigned long long g_base;
 static int g_sdk;
 static const char *g_text = "Copying game files";
+/* --first-run: Windows' own progress window. C's IProgressDialogVtbl leaves out IUnknown's three slots, so the
+ * table is spelled out here in COM's order. */
+typedef struct {
+    HRESULT (STDMETHODCALLTYPE *QueryInterface)(void *, REFIID, void **);
+    ULONG (STDMETHODCALLTYPE *AddRef)(void *);
+    ULONG (STDMETHODCALLTYPE *Release)(void *);
+    HRESULT (STDMETHODCALLTYPE *StartProgressDialog)(void *, HWND, IUnknown *, DWORD, LPCVOID);
+    HRESULT (STDMETHODCALLTYPE *StopProgressDialog)(void *);
+    HRESULT (STDMETHODCALLTYPE *SetTitle)(void *, PCWSTR);
+    HRESULT (STDMETHODCALLTYPE *SetAnimation)(void *, HINSTANCE, UINT);
+    BOOL (STDMETHODCALLTYPE *HasUserCancelled)(void *);
+    HRESULT (STDMETHODCALLTYPE *SetProgress)(void *, DWORD, DWORD);
+    HRESULT (STDMETHODCALLTYPE *SetProgress64)(void *, ULONGLONG, ULONGLONG);
+    HRESULT (STDMETHODCALLTYPE *SetLine)(void *, DWORD, PCWSTR, BOOL, LPCVOID);
+} ProgressVtbl;
+typedef struct { const ProgressVtbl *lpVtbl; } Progress;
+static Progress *g_dlg;
+static char g_why[512];             /* the last failure, in words (--first-run shows it) */
 
 static void progress(void)
 {
+    if (g_dlg) {
+        WCHAR line[160];
+        MultiByteToWideChar(CP_UTF8, 0, g_text, -1, line, 160);
+        g_dlg->lpVtbl->SetLine(g_dlg, 1, line, FALSE, NULL);
+        g_dlg->lpVtbl->SetProgress64(g_dlg, g_done, g_total ? g_total : 1);
+    }
     if (g_sdk)
         printf("progress %.4f %s\n", 0.05 + 0.9 * (double)g_done / (double)(g_total ? g_total : 1), g_text);
     else
@@ -521,13 +551,14 @@ static int sdk_prepare(const WCHAR *source, const WCHAR *destination)
     if (r) {
         remove_tree(stage);
         switch (r) {   /* the reason, last, in words a player can act on */
-        case 2: puts("Your disc image or folder could not be found. Pick it again on the setup screen."); break;
-        case 3: puts("That file is not an Xbox disc image. Pick your Auto Modellista disc image (.iso)."); break;
-        case 4: puts(g_xbe_why[0] ? g_xbe_why : "That is not the supported Auto Modellista disc: this recomp needs "
-                                                 "the retail " RETAIL_DISC " disc."); break;
-        case 5: puts("Your disc image is damaged or incomplete. Dump the disc again."); break;
-        default: puts("The game files could not be written. Check the drive has 2 GB free."); break;
+        case 2: strcpy_s(g_why, sizeof g_why, "Your disc image or folder could not be found. Pick it again."); break;
+        case 3: strcpy_s(g_why, sizeof g_why, "That file is not an Xbox disc image. Pick your Auto Modellista disc image (.iso)."); break;
+        case 4: strcpy_s(g_why, sizeof g_why, g_xbe_why[0] ? g_xbe_why : "That is not the supported Auto Modellista disc: "
+                                                 "this recomp needs the retail " RETAIL_DISC " disc."); break;
+        case 5: strcpy_s(g_why, sizeof g_why, "Your disc image is damaged or incomplete. Dump the disc again."); break;
+        default: strcpy_s(g_why, sizeof g_why, "The game files could not be written. Check the drive has 2 GB free."); break;
         }
+        puts(g_why);
         return r;
     }
     if (attr != INVALID_FILE_ATTRIBUTES) {
@@ -550,9 +581,114 @@ static int sdk_prepare(const WCHAR *source, const WCHAR *destination)
     return 0;
 }
 
+/* ---- without a launcher's setup step ---------------------------------------------------------------------------
+ * Launchers that unpack the portable ZIP and start a program from it (Decomp Buddy, say) skip RecompLauncher's
+ * prepare step. The game, finding no game files, runs "am_import --first-run": it asks for the disc and prepares the
+ * "game" folder beside the exe, as --prepare would. A launcher that starts am_import itself gets the game. */
+static void exe_dir(WCHAR *out)
+{
+    WCHAR *sl;
+    GetModuleFileNameW(NULL, out, MAX_PATH);
+    if ((sl = wcsrchr(out, L'\\')) != NULL) *sl = 0;
+}
+
+static int pick_image(WCHAR *out)
+{
+    OPENFILENAMEW o;
+    out[0] = 0;
+    memset(&o, 0, sizeof o);
+    o.lStructSize = sizeof o;
+    o.lpstrFilter = L"Xbox disc image (*.iso, *.xiso)\0*.iso;*.xiso\0All files\0*.*\0";
+    o.lpstrFile = out;
+    o.nMaxFile = MAX_PATH;
+    o.lpstrTitle = L"Your Auto Modellista disc image";
+    o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    return GetOpenFileNameW(&o) != 0;
+}
+
+static int pick_folder(WCHAR *out)
+{
+    BROWSEINFOW b;
+    PIDLIST_ABSOLUTE id;
+    int ok;
+    memset(&b, 0, sizeof b);
+    b.lpszTitle = L"The folder with your Auto Modellista disc's files (the one that holds default.xbe).";
+    b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON;
+    if ((id = SHBrowseForFolderW(&b)) == NULL) return 0;
+    ok = SHGetPathFromIDListW(id, out);
+    CoTaskMemFree(id);
+    return ok;
+}
+
+static int first_run(void)
+{
+    WCHAR dir[MAX_PATH], dest[MAX_PATH], source[MAX_PATH], msg[1024];
+    int r;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    exe_dir(dir);
+    swprintf_s(dest, MAX_PATH, L"%s\\game", dir);
+    for (;;) {
+        int b = MessageBoxW(NULL,
+            L"Auto Modellista Recomp runs from your own copy of the game: the retail Auto Modellista (USA, Japan) "
+            L"Xbox disc. Its files are copied into the \"game\" folder beside the program, each checked against "
+            L"the retail disc (about 2 GB).\n\n"
+            L"Yes: pick your disc image (.iso, .xiso).\n"
+            L"No: pick a folder with the disc's files.",
+            L"Auto Modellista Recomp: your game disc", MB_YESNOCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND);
+        if (b == IDCANCEL) return 1;
+        if (!(b == IDYES ? pick_image(source) : pick_folder(source))) continue;
+        g_why[0] = 0;
+        g_xbe_why[0] = 0;
+        if (SUCCEEDED(CoCreateInstance(&CLSID_ProgressDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IProgressDialog,
+                                       (void **)&g_dlg))) {
+            g_dlg->lpVtbl->SetTitle(g_dlg, L"Auto Modellista Recomp");
+            g_dlg->lpVtbl->StartProgressDialog(g_dlg, NULL, NULL, PROGDLG_NOCANCEL | PROGDLG_AUTOTIME, NULL);
+            g_dlg->lpVtbl->SetLine(g_dlg, 1, L"Checking your Auto Modellista disc", FALSE, NULL);
+        }
+        r = sdk_prepare(source, dest);
+        if (g_dlg) {
+            g_dlg->lpVtbl->StopProgressDialog(g_dlg);
+            g_dlg->lpVtbl->Release(g_dlg);
+            g_dlg = NULL;
+        }
+        if (!r) return 0;
+        swprintf_s(msg, 1024, L"The game files could not be prepared:\n\n%hs\n\nPick your disc again?",
+                   g_why[0] ? g_why : "an unknown error.");
+        if (MessageBoxW(NULL, msg, L"Auto Modellista Recomp", MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND) != IDRETRY)
+            return r;
+    }
+}
+
+/* Started on its own: the game, waited for, its exit code passed on (a launcher times play by this process). */
+static int start_game(void)
+{
+    WCHAR dir[MAX_PATH], exe[MAX_PATH], cmd[MAX_PATH + 2];
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    DWORD code = 1, list[2];
+    if (GetConsoleProcessList(list, 2) == 1) ShowWindow(GetConsoleWindow(), SW_HIDE);   /* a console of our own */
+    exe_dir(dir);
+    swprintf_s(exe, MAX_PATH, L"%s\\automodellista_recomp.exe", dir);
+    swprintf_s(cmd, MAX_PATH + 2, L"\"%s\"", exe);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
+        MessageBoxW(NULL, L"automodellista_recomp.exe was not found beside am_import.exe.", L"Auto Modellista Recomp",
+                    MB_ICONERROR);
+        return 2;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
+}
+
 int wmain(int argc, wchar_t **argv)
 {
     if (argc == 4 && !wcscmp(argv[1], L"--prepare")) return sdk_prepare(argv[2], argv[3]);
+    if (argc == 2 && !wcscmp(argv[1], L"--first-run")) return first_run();
+    if (argc == 1) return start_game();
     if (argc == 3) {
         int r;
         WCHAR dest[MAX_PATH];

@@ -169,7 +169,7 @@ target_link_libraries(am_config PRIVATE user32 gdi32)
 # setup step run it; --prepare is the windowless RecompLauncher mode).
 add_executable(am_import tools/installer/am_import.c tools/installer/am_import.rc)
 target_include_directories(am_import PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(am_import PRIVATE bcrypt shell32)
+target_link_libraries(am_import PRIVATE bcrypt shell32 comdlg32 ole32)
 if(MSVC)
     target_compile_definitions(am_import PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
 endif()

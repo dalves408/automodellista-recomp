@@ -296,6 +296,28 @@ static void resolve_game_dir(void)
     fprintf(stderr, "[CONFIG] game folder: %s\n", g_game_dir);
 }
 
+/* am_import --first-run beside the exe, waited for: nonzero when it prepared the game files. */
+static int first_run_import(void)
+{
+    char dir[MAX_PATH], exe[MAX_PATH], cmd[MAX_PATH + 32], *slash;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    DWORD code = 1;
+    if (!GetModuleFileNameA(NULL, dir, sizeof dir) || !(slash = strrchr(dir, '\\'))) return 0;
+    *slash = 0;
+    snprintf(exe, sizeof exe, "%s\\am_import.exe", dir);
+    if (!file_exists(exe)) return 0;
+    snprintf(cmd, sizeof cmd, "\"%s\" --first-run", exe);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (!CreateProcessA(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, dir, &si, &pi)) return 0;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return code == 0;
+}
+
 /* Where saves live. A portable install: everything stays in the install
  * folder, nothing goes to %LOCALAPPDATA% or the registry.
  *   1. [game] saves=... in automodellista.ini (relative = to the .exe)
@@ -889,7 +911,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         am_profiler_start();
     }
 
-    /* Step 1: Load XBE */
+    /* Step 1: Load XBE. No game files yet (the portable ZIP unpacked by a launcher with no setup step of its
+     * own): am_import asks for the disc and prepares the "game" folder, then the folder is looked up again. */
+    if (!file_exists(YOUR_GAME_XBE_PATH) && first_run_import())
+        resolve_game_dir();
     if (!load_xbe(YOUR_GAME_XBE_PATH, &xbe_data, &xbe_size)) {
         MessageBoxA(NULL, "Failed to load default.xbe.\n"
                     "Run the companion app, or put the game files in a 'game' folder\n"
