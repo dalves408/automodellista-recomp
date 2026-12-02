@@ -18,6 +18,7 @@
 
 <p align="center">
   <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+  <a href="https://decompbuddy.com/games/auto-modellista-xbox"><img alt="Install With Decomp Buddy" src="https://decompbuddy.com/install-button.svg" height="48"></a>
 </p>
 
 <p align="center">
@@ -40,8 +41,12 @@ from a hard drive, or has a title update applied, is refused (Setup shows its si
    language and control settings.
 3. For Xbox Live through [Insignia](https://insignia.live), run **Auto Modellista Recomp Insignia Setup** first.
 
-Or install it from [RecompLauncher](https://recomplauncher.com): drop in your disc image and press Play. The hi-res
-texture pack also comes as its own installer (`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
+Or install it from [RecompLauncher](https://recomplauncher.com): drop in your disc image and press Play. Or from
+[Decomp Buddy](https://decompbuddy.com/games/auto-modellista-xbox), or by unpacking the portable
+`AutoModellista-Recomp-v<version>-Windows-x64.zip` yourself: the program is `automodellista_recomp.exe`, and the first
+time it starts it asks for your disc image or folder and copies the game files into a `game` folder beside it, each
+checked against the retail disc. The hi-res texture pack also comes as its own installer
+(`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
 
 Problems: the game writes a log of every run to `SaveData\logs` in its folder (the newest five are kept); attach the
 newest one to a bug report.
@@ -496,8 +501,11 @@ builds the programs and writes, to `tools\installer\Output` (each with a `.sha25
   nothing in the registry); it asks for the player's disc and runs `am_import.exe`, which copies the 514 game files
   and checks each against `tools/installer/manifest.h` (paths, sizes and SHA-256s only). Pointed at a folder that
   already has the game, it updates or repairs the program files without asking for the disc.
-- `AutoModellista-Recomp-v<version>-Windows-x64.zip`: the RecompLauncher release, with `recomplauncher.json` on
-  top (Easy Setup from the disc, `am_import --prepare` as the setup step, the settings, saves and logs).
+- `AutoModellista-Recomp-v<version>-Windows-x64.zip`: the portable release, with `recomplauncher.json` on top
+  (RecompLauncher's Easy Setup from the disc, `am_import --prepare` as the setup step, the settings, saves and logs).
+  Launchers without a setup step (Decomp Buddy) start `automodellista_recomp.exe`, or `am_import.exe` with no
+  arguments, which starts it: finding no game files, the game runs `am_import --first-run`, which asks for the disc
+  and prepares the `game` folder as `--prepare` does.
 - `AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`: the texture add-on.
 
 The texture pack's download parts come from `py -3 tools\installer\build_texture_pack.py --revision <n>` (7z parts
@@ -505,6 +513,15 @@ under 2 GB, in `out\texture-release`); they go on the `textures-<n>` release, an
 placed beside them. `tools\media\make_icon.py` draws the icon (`assets\icon.ico`) and
 `tools\media\make_store_assets.py` the release's image pack (logo, covers, backdrop, screenshots). The version is in
 `src\am_version.h`. The game never updates itself; RecompLauncher or the next Setup does.
+
+After publishing a release, tell Decomp Buddy so it picks the new version up at once instead of at its daily check
+(it sends only the project's link):
+
+```powershell
+curl.exe -fsS -X POST https://tanookistudios.com/api/decomp-ping -d "repo=https://github.com/dalves408/automodellista-recomp"
+```
+
+`.decompbuddy.json` holds the Decomp Buddy listing's own words (title, description, picture, install notes).
 
 ## License
 

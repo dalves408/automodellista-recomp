@@ -1,0 +1,6 @@
+{
+  "title": "Auto Modellista",
+  "description": "Capcom's cel-shaded racer from 2003 (Xbox), recompiled to run natively on Windows: widescreen at any shape, up to 4x resolution, SMAA, System Link races between PCs on your network, Xbox Live through Insignia, seven languages, and an optional 4x hi-res texture pack. Bring your own disc.",
+  "art": "docs/images/banner.jpg",
+  "install_notes": "You need your own retail Auto Modellista (USA, Japan) Xbox disc (Redump CRC d5b510ed), as a disc image (a full Redump .iso or a plain XISO) or a folder with its files. The first time the game starts it asks for it and copies the game files into the game folder beside the program, checking each one against the retail disc (about 2 GB). A copy whose default.xbe was patched to run from a hard drive, or has a title update applied, is refused, and the message says why: dump the disc again. Press F1 in the game for video, language and control settings. Saves, settings and logs stay in the game's own folder (SaveData). For a bug report, attach the newest log from the logs folder in SaveData. The 4x hi-res texture pack is a separate installer on the releases page."
+}
