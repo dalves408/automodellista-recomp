@@ -16,7 +16,9 @@
 #   xboxrecomp-zzz-language.patch    the console language from RECOMP_XC_LANGUAGE (AM_LANGUAGE)
 #   xboxrecomp-zzzz-ring-wrap.patch  the pushbuffer ring's wrap followed by its JUMP, and a method
 #                                    cut by a kick finished in the next segment (RECOMP_PB_WRAP=0:
-#                                    the old walk); named to apply last
+#                                    the old walk)
+#   xboxrecomp-zzzzz-pad-hidden.patch  first-controller buttons the game never sees (g_xbox_pad_hidden:
+#                                    the capture keeps RB); named to apply last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.
 #

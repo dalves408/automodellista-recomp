@@ -1,0 +1,25 @@
+# Buttons on the first controller the game never sees (g_xbox_pad_hidden): the capture (AM_CAPTURE)
+# keeps RB for itself. Named to apply after the others.
+diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
+--- a/src/input/xinput_device.c
++++ b/src/input/xinput_device.c
+@@ -68,6 +68,10 @@ static void keyboard_merge(XBOX_INPUT_STATE *pState)
+ static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS] = { FALSE };
+ static DWORD g_last_packet[XBOX_MAX_CONTROLLERS] = { 0 };
+ 
++/* XInput buttons on the first controller the game never sees: a project
++ * keeps them for itself (Auto Modellista's AM_CAPTURE takes RB). */
++volatile WORD g_xbox_pad_hidden;
++
+ /* The keyboard on port 0 (RECOMP_KEYBOARD=1) comes from keyboard.c, shared
+  * with the SDL backend; the GDI window in fb_present.c records the keys. */
+ 
+@@ -107,6 +111,8 @@ DWORD xbox_InputGetState(DWORD dwPort, XBOX_INPUT_STATE *pState)
+ 
+     g_controller_connected[dwPort] = TRUE;
+     g_last_packet[dwPort] = xi_state.dwPacketNumber;
++    if (dwPort == 0)
++        xi_state.Gamepad.wButtons &= (WORD)~g_xbox_pad_hidden;
+ 
+     memset(pState, 0, sizeof(XBOX_INPUT_STATE));
+     pState->dwPacketNumber = xi_state.dwPacketNumber;

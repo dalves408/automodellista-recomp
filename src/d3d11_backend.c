@@ -3091,7 +3091,8 @@ static void save_bmp(Target *t, const char *file)
 }
 
 /* Debug: AM_CAPTURE=1 makes the Delete key (with the game's window in
- * front) or RB on the first controller save into captures\ next to the exe: cap_NNN.txt, the draw log of the last
+ * front) or RB on the first controller (which the game then no longer
+ * sees) save into captures\ next to the exe: cap_NNN.txt, the draw log of the last
  * CAP_FRAMES frames (every perspective draw with its matrix rows and the
  * widescreen verdict draw_proj_k gave it, every draw projected on the CPU with
  * where it lands, its depth and its squeeze), oldest first, and cap_NNN.bmp,
@@ -3103,6 +3104,7 @@ extern DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
 #else
 #define CAP_PAD_GET XInputGetState
 #endif
+extern volatile WORD g_xbox_pad_hidden;   /* xinput_device.c: buttons the game does not see */
 static void capture_flip(Target *t)
 {
     static int on = -1, was_down;
@@ -3118,6 +3120,7 @@ static void capture_flip(Target *t)
             if ((slash = strrchr(dir, '\\')) != NULL) *slash = 0;
             strncat(dir, "\\captures", sizeof dir - strlen(dir) - 1);
             s_cap = 1;
+            g_xbox_pad_hidden |= XINPUT_GAMEPAD_RIGHT_SHOULDER;   /* RB is the capture's, not the game's */
             s_cap_len[s_cap_cur] = 0;
             cap_printf("## frame %u\n", frame);
         }
