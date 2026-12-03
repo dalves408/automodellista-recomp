@@ -18,6 +18,13 @@
  * the near plane z = z_near * w, the CPU clipper's two planes. The output is
  * s_hlsl's PI struct, so the existing pixel shaders draw it unchanged.
  *
+ * z is not clamped here: the CPU path clips first and clamps after, and
+ * clamping a vertex behind the near plane to 0 before the clipper bent the
+ * depth of everything between it and the cut -- a wall reaching behind the
+ * camera came out nearer than it is and covered the banners on it, so the
+ * banners vanished on the stretch next to the car. The rasterizer clamps
+ * depth per pixel instead (DepthClipEnable off, be_draw_program's states).
+ *
  * Inputs come from a Buffer<float4>: vertex `vid` at in_base + vid * in_n,
  * one row per attribute the program reads, in v0..v15 order.
  */
@@ -139,7 +146,7 @@ static const char k_tail[] =
 "  float px = P.x * aa.x, py = P.y * aa.y;\n"
 "  float x = ((px - hpCx) * hpK + hpCx) / rtSize.x * 2.0 - 1.0;\n"
 "  float y = 1.0 - py / rtSize.y * 2.0;\n"
-"  float z = saturate(P.z / zscale);\n"
+"  float z = P.z / zscale;\n"
 "  o.pos = float4(x * w, y * w, z * w, w);\n"
 "  o.clip = float2(w - 1e-3, near_on ? (P.z - z_near) * w : 1.0);\n"
 "  o.c = saturate(O[3]); o.uv = O[9].xy * tsc / texSize; o.fog = fogf(O[5].x);\n"

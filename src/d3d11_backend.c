@@ -2906,7 +2906,11 @@ static int vsh_init(void)
                 rd.FillMode = D3D11_FILL_SOLID;
                 rd.CullMode = cm == 0 ? D3D11_CULL_NONE : cm == 1 ? D3D11_CULL_FRONT : D3D11_CULL_BACK;
                 rd.FrontCounterClockwise = ccw ? TRUE : FALSE;
-                rd.DepthClipEnable = TRUE;
+                /* Off: depth is clamped to the viewport per pixel, not clipped.
+                 * The program shader leaves z unclamped (am_vsh_hlsl.c) so the
+                 * near-plane cut interpolates true depth; the clip distances
+                 * do the clipping. */
+                rd.DepthClipEnable = FALSE;
                 rd.ScissorEnable = TRUE;
                 if (FAILED(ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_cull[cm][ccw]))) return 0;
             }
