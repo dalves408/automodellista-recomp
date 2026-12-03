@@ -107,19 +107,36 @@ void sub_0017F4F8(void)
  * screen's aspect, so the sides keep their objects and the picture is the
  * same; the others place their pieces by 4:3 sums, and built wide they came
  * out narrow (the help box off its text, a small tachometer), so they stay
- * 4:3. AM_WIDE_CULL=0 keeps every one 4:3. */
+ * 4:3. AM_WIDE_CULL=0 keeps every one 4:3.
+ *
+ * Each projection's x scale (_11 / _34 of the matrix it built) goes to the
+ * renderer, with whether it was built wide: a camera-facing piece drawn with
+ * a 4:3 one (the HUD's 3D tachometer) has exactly that x scale, a wheel any
+ * (am_d3d11_proj_note, draw_proj_k). Its depth terms go too: _33 / _34 and
+ * the near plane (|_43 / _33|), which every vertex the game projects itself
+ * keeps in its z and rhw (am_d3d11_depth_note, depth_kind). */
 extern void sub_001075D0_gen(void);
 extern float am_d3d11_wide_aspect(void);
+extern void am_d3d11_proj_note(float sx, int wide);
+extern void am_d3d11_depth_note(float q, float n, int wide);
 void sub_001075D0(void)
 {
-    float a, wide = am_d3d11_wide_aspect();
-    uint32_t u = MEM32(g_esp + 0x14), ret = MEM32(g_esp);
+    float a, wide = am_d3d11_wide_aspect(), m11, m33, m34, m43;
+    uint32_t u = MEM32(g_esp + 0x14), ret = MEM32(g_esp), entry = 0x4453F0u + (MEM32(g_esp + 4) << 6);
+    int made_wide = 0;
     memcpy(&a, &u, 4);
     if (wide > 0.0f && a > 1.333f && a < 1.334f && (ret == 0x1C225u || ret == 0x124762u)) {
         memcpy(&u, &wide, 4);
         MEM32(g_esp + 0x14) = u;        /* the caller's argument: cdecl, it pops it */
+        made_wide = 1;
     }
     sub_001075D0_gen();
+    u = MEM32(entry + 0); memcpy(&m11, &u, 4);
+    u = MEM32(entry + 44); memcpy(&m34, &u, 4);
+    if (wide > 0.0f && m34 != 0.0f) am_d3d11_proj_note(fabsf(m11 / m34), made_wide);
+    u = MEM32(entry + 40); memcpy(&m33, &u, 4);
+    u = MEM32(entry + 56); memcpy(&m43, &u, 4);
+    if (wide > 0.0f && m34 != 0.0f && m33 != 0.0f) am_d3d11_depth_note(m33 / m34, fabsf(m43 / m33), made_wide);
 }
 
 /* ── The sign-in list without "Sign up" ────────────────────────────────

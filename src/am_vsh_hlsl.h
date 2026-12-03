@@ -11,8 +11,9 @@
  * am_vsh_hlsl.c. */
 size_t am_vsh_to_hlsl(const uint32_t (*prog)[4], uint32_t count, uint32_t mask, char *buf, size_t n);
 
-/* The constants a program's position x, y and w each come from (one dp4 of v0
- * with a constant each), or 0 if it is not made that way. */
-int am_vsh_pos_consts(const uint32_t (*prog)[4], uint32_t count, int idx[3]);
+/* The constants a program's position x, y, w and z each come from (one dp4
+ * with a constant each; z -1 when not), or 0 if x, y and w are not made that
+ * way. */
+int am_vsh_pos_consts(const uint32_t (*prog)[4], uint32_t count, int idx[4]);
 
 #endif

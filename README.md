@@ -286,6 +286,12 @@ For checking smoothness at 60 fps (`docs/PERFORMANCE.md`, "Frame pacing"):
 | `AM_ASYNC_SHADERS=0` | Compiles new shaders on the GPU model's thread again (a 100-200 ms hitch each). |
 | `AM_LOG_ASYNC=0` | Writes the log file from the thread that logs again (a slow disk write stalls that thread). |
 
+For reporting a picture glitch:
+
+| Setting | Effect |
+|---|---|
+| `AM_CAPTURE=1` | Delete (with the game's window in front) or RB on the first controller saves `captures\cap_NNN.bmp` (the frame shown) and `cap_NNN.txt` (every draw of the last 120 frames with its widescreen treatment) next to the exe. |
+
 ### Languages
 
 <p align="center"><img src="docs/images/menu-japanese.jpg" alt="The main menu in Japanese" width="70%"></p>

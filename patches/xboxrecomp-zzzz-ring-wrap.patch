@@ -1,0 +1,175 @@
+diff --git a/src/kernel/nv2a_pb_scan.c b/src/kernel/nv2a_pb_scan.c
+index f3296bd..2057e9d 100644
+--- a/src/kernel/nv2a_pb_scan.c
++++ b/src/kernel/nv2a_pb_scan.c
+@@ -506,12 +506,49 @@ static uint32_t s_ack_kicks = PB_ACK_KICKS, s_ack_ahead = PB_ACK_AHEAD,
+                 s_ack_every_mask = PB_ACK_EVERY - 1u;
+ int nv2a_pb_scan_in_call(void) { return s_in_call; }
+ 
++/* A top-level method whose parameters ran past the segment's end: the title
++ * kicked inside it. The next segment starts with the rest of its parameters,
++ * which read as headers would be decoded as commands -- and the method itself
++ * would stop short: a vertex program upload cut there left the slots after it
++ * holding the previous program's words (a sky drawn dark for a frame). */
++static uint32_t s_sp_left, s_sp_i, s_sp_method, s_sp_subch;
++static int      s_sp_noninc;
++/* The target of the top-level JUMP that ended the last segment, 0 if none:
++ * the ring's wrap (nv2a_pb_scan_wrap). */
++static uint32_t s_seg_jump;
++/* RECOMP_PB_WRAP=0: the old walk (ends guessed, methods cut at a kick). */
++int nv2a_pb_wrap_fix(void)
++{
++    static int on = -1;
++    if (on < 0) {
++        const char *e = getenv("RECOMP_PB_WRAP");
++        on = !(e && e[0] == '0');
++        fprintf(stderr, "[PB] ring walk: %s\n", on ? "follows the wrap's jump" : "old (RECOMP_PB_WRAP=0)");
++    }
++    return on;
++}
++
+ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+                                 uint32_t *jumps, uint32_t *unknown)
+ {
+     const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
+     uint32_t words = 0;
+ 
++    if (!in_call && nv2a_pb_wrap_fix()) {
++        static int inv = -1;
++        if (inv < 0)
++            inv = getenv("RECOMP_PB_SCAN") != NULL || !s_exec_enabled;
++        for (; s_sp_left && va < end_va; s_sp_left--, s_sp_i++) {
++            uint32_t m = s_sp_noninc ? s_sp_method : s_sp_method + s_sp_i * 4;
++            if (inv)
++                note(s_sp_subch, m);
++            if (s_exec_enabled)
++                exec_word(s_sp_subch, m, *(const uint32_t *)(mem + va));
++            va += 4;
++            words++;
++        }
++    }
++
+     while (va < end_va && words < 0x100000u) {
+         uint32_t w = *(const uint32_t *)(mem + va);
+         va += 4;
+@@ -548,8 +585,10 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+             uint32_t target = (w & 3u) == 1u ? (w & 0xFFFFFFFCu)
+                                              : (w & 0x1FFFFFFCu);
+             (*jumps)++;
+-            if (!in_call)
+-                break;                        /* the ring: a jump ends it */
++            if (!in_call) {                   /* the ring: a jump ends it */
++                s_seg_jump = 0x80000000u | (target & 0x0FFFFFFFu);
++                break;
++            }
+             va = 0x80000000u | (target & 0x0FFFFFFFu);
+             end_va = va + 0x400000u;
+             continue;
+@@ -578,7 +617,8 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+             static int inventory = -1;   /* the method survey: only RECOMP_PB_SCAN reports it */
+             if (inventory < 0)
+                 inventory = getenv("RECOMP_PB_SCAN") != NULL || !s_exec_enabled;
+-            for (uint32_t i = 0; i < count && va < end_va; i++) {
++            uint32_t i;
++            for (i = 0; i < count && va < end_va; i++) {
+                 uint32_t m = noninc ? method : method + i * 4;
+                 if (inventory)
+                     note(subch, m);
+@@ -587,6 +627,13 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
+                 va += 4;
+                 words++;
+             }
++            if (i < count && !in_call && nv2a_pb_wrap_fix()) {
++                s_sp_left = count - i;
++                s_sp_i = i;
++                s_sp_method = method;
++                s_sp_subch = subch;
++                s_sp_noninc = noninc;
++            }
+             continue;
+         }
+         (*unknown)++;
+@@ -635,3 +682,37 @@ void nv2a_pb_scan_segment(uint32_t start_va, uint32_t end_va)
+     s_tot_jumps += jumps;
+     s_tot_segments++;
+ }
++
++/* The ring wrapped: PUT came back below where it was. XDK D3D ends a lap
++ * with a JUMP to the ring's start, written after the last commands of the
++ * lap. Walk from the old PUT to that JUMP (no further than `bound`), then
++ * from where it lands to the new PUT. The ring's ends used to be guessed from
++ * the highest and lowest PUT seen, which dropped the commands between the
++ * highest PUT and the JUMP and between the ring's start and the lowest PUT,
++ * and cut a method in two at either. Returns 0 if no JUMP came before
++ * `bound`, and the caller falls back to that guess for the second piece. */
++int nv2a_pb_scan_wrap(uint32_t from_va, uint32_t bound_va, uint32_t put_va)
++{
++    static unsigned shown;
++    uint32_t to;
++    s_seg_jump = 0;
++    nv2a_pb_scan_segment(from_va, bound_va);
++    to = s_seg_jump;
++    if (shown < 8 && getenv("RECOMP_PB_WRAP_LOG")) {
++        shown++;
++        fprintf(stderr, "[PB] ring wrap: from 0x%08X, jump to 0x%08X, PUT 0x%08X\n",
++                from_va, to, put_va);
++    }
++    if (!to || to > put_va)
++        return 0;
++    s_sp_left = 0;                      /* a JUMP never lands inside a method */
++    nv2a_pb_scan_segment(to, put_va);
++    return 1;
++}
++
++/* The title restarted the ring itself (DMA_GET written): nothing pending
++ * carries over. */
++void nv2a_pb_scan_restart(void)
++{
++    s_sp_left = 0;
++}
+diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
+index 04a354b..5f950c8 100644
+--- a/src/kernel/xbox_memory_layout.c
++++ b/src/kernel/xbox_memory_layout.c
+@@ -1672,17 +1672,38 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                          * wrap, not a rewind; the ring's bounds are learned
+                          * from the lowest and highest PUT seen. */
+                         static uint32_t put_lo, put_hi;
++                        extern int nv2a_pb_scan_wrap(uint32_t, uint32_t, uint32_t);
++                        extern void nv2a_pb_scan_restart(void);
++                        extern int nv2a_pb_wrap_fix(void);
++                        int fix = nv2a_pb_wrap_fix();
++                        uint32_t get_now = *(volatile uint32_t *)
++                                           ((char *)regs + NV2A_USER_DMA_GET);
+                         if (!put_lo || put < put_lo) put_lo = put;
+                         if (put > put_hi) put_hi = put;
+-                        if (last_put && put > last_put) {
++                        if (fix && last_put && get_written != 0xFFFFFFFFu && get_now != get_written) {
++                            /* The title restarted the ring at GET (D3D writes
++                             * GET and PUT together): the old PUT ended the
++                             * last lap. */
++                            nv2a_pb_scan_restart();
++                            if (put > get_now)
++                                nv2a_pb_scan_segment(XBOX_CONTIG_BASE | (get_now & 0x0FFFFFFFu),
++                                                     XBOX_CONTIG_BASE | (put     & 0x0FFFFFFFu));
++                        } else if (last_put && put > last_put) {
+                             nv2a_pb_scan_segment(XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
+                                                  XBOX_CONTIG_BASE | (put      & 0x0FFFFFFFu));
+                         } else if (last_put && put < last_put) {
+-                            if (put_hi > last_put)
++                            /* The lap's JUMP lies past the highest PUT seen
++                             * whenever the title wrote past it this lap; a
++                             * kick's worth of slack bounds the walk. */
++                            if (!fix && put_hi > last_put)
+                                 nv2a_pb_scan_segment(
+                                     XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
+                                     XBOX_CONTIG_BASE | (put_hi   & 0x0FFFFFFFu));
+-                            if (put > put_lo)
++                            if ((!fix || !nv2a_pb_scan_wrap(XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
++                                                   XBOX_CONTIG_BASE | ((put_hi > last_put ? put_hi : last_put)
++                                                                       & 0x0FFFFFFFu) + 0x40000u,
++                                                   XBOX_CONTIG_BASE | (put & 0x0FFFFFFFu)))
++                                    && put > put_lo)
+                                 nv2a_pb_scan_segment(
+                                     XBOX_CONTIG_BASE | (put_lo & 0x0FFFFFFFu),
+                                     XBOX_CONTIG_BASE | (put    & 0x0FFFFFFFu));

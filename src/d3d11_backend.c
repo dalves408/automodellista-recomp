@@ -36,6 +36,7 @@
 #include <dxgi1_6.h>
 #include <d3dcompiler.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -954,25 +955,241 @@ float am_d3d11_wide_aspect(void)
  * of v0 with a constant each, or any other aspect: 1 (squeezed as a 4:3 draw). */
 static const Nv2aBatch *s_proj_b;   /* the batch s_proj_k belongs to */
 static float s_proj_k = 1.0f;
+static int s_scene_wide;            /* the last told perspective draw was wide (draw_proj_k) */
+/* This frame, and the one before, drew some told-wide perspective draw: a
+ * race does, thousands, the menus none, though the game builds its wide
+ * camera there too. Only then is a draw the game projected itself wide. */
+static int s_frame_wide, s_frame_wide_prev;
+
+/* The projections' x scales (am_overrides.c, sub_001075D0): the last few
+ * seen, each marked wide or 4:3.
+ *
+ * |y| / |x| tells a wide draw only when its world matrix scales x and y
+ * alike. The cars' wheels are pieces scaled unevenly, so theirs is anything
+ * (1.3 to 2.2 at 16:9) and they were squeezed off their cars. A
+ * camera-facing draw (each row along one axis: x, y and w along three
+ * different ones) is told by its x scale instead (|x| = sx |w|), when only
+ * one kind of projection has it: the HUD's 3D tachometer, a 4:3 one's. */
+#define PROJ_NOTES 8
+static volatile float s_note_sx[PROJ_NOTES];
+static volatile LONG s_note_kind[PROJ_NOTES];       /* 0 empty, 1 4:3, 2 wide */
+static volatile LONG s_note_next;
+
+void am_d3d11_proj_note(float sx, int wide)
+{
+    int i;
+    for (i = 0; i < PROJ_NOTES; i++)
+        if (s_note_kind[i] == (wide ? 2 : 1) && fabsf(s_note_sx[i] - sx) <= sx * 1e-5f) return;
+    i = (int)(InterlockedIncrement(&s_note_next) % PROJ_NOTES);
+    s_note_kind[i] = 0;
+    s_note_sx[i] = sx;
+    s_note_kind[i] = wide ? 2 : 1;
+}
+
+/* The projections' depth terms, the same way: q = _33 / _34 (far / (far -
+ * near)) and the near plane n. A vertex the game projected itself (the
+ * wheels' faces, the cars' shadows, smoke, the gauge's panels) has z =
+ * zscale q (1 - n rhw) for the projection that made it, so its z and rhw name
+ * it: all have near 1, but the scene's are far out (q 1.0007) and the gauge's
+ * near (q 1.111) (depth_kind). */
+static volatile float s_dnote_q[PROJ_NOTES], s_dnote_n[PROJ_NOTES];
+static volatile LONG s_dnote_kind[PROJ_NOTES];      /* 0 empty, 1 4:3, 2 wide */
+static volatile LONG s_dnote_flip[PROJ_NOTES];      /* the flip it was last built in */
+static volatile LONG s_dnote_next;
+static volatile LONG s_flips;                       /* frames shown (shot_maybe) */
+
+void am_d3d11_depth_note(float q, float n, int wide)
+{
+    int i;
+    for (i = 0; i < PROJ_NOTES; i++)
+        if (s_dnote_kind[i] == (wide ? 2 : 1) && fabsf(s_dnote_q[i] - q) <= q * 1e-5f &&
+            fabsf(s_dnote_n[i] - n) <= fabsf(n) * 1e-5f) { s_dnote_flip[i] = s_flips; return; }
+    i = (int)(InterlockedIncrement(&s_dnote_next) % PROJ_NOTES);
+    s_dnote_kind[i] = 0;
+    s_dnote_q[i] = q;
+    s_dnote_n[i] = n;
+    s_dnote_flip[i] = s_flips;
+    s_dnote_kind[i] = wide ? 2 : 1;
+}
+
+/* Which kinds of projection built in the last few frames have depth terms
+ * q and n: bit 1 << 1 a 4:3 one, 1 << 2 a wide one. */
+static int note_fit(float q, float n)
+{
+    int j, fit = 0;
+    for (j = 0; j < PROJ_NOTES; j++) {
+        LONG k = s_dnote_kind[j];
+        if (!k || (LONG)(s_flips - s_dnote_flip[j]) > 4) continue;
+        if (fabsf(s_dnote_q[j] - q) <= q * 2e-5f && fabsf(s_dnote_n[j] - n) <= n * 2e-3f) fit |= 1 << k;
+    }
+    return fit;
+}
+
+/* Whether some projection of that kind (1 4:3, 2 wide) has x scale sx. */
+static int proj_noted(float sx, LONG kind)
+{
+    int i;
+    for (i = 0; i < PROJ_NOTES; i++)
+        if (s_note_kind[i] == kind && fabsf(s_note_sx[i] - sx) <= sx * 2e-4f) return 1;
+    return 0;
+}
+
+/* A draw's clip-space aspect with its world matrix's own scale taken out.
+ * The rows are x = sx r1 S, y = sy r2 S, w = r3 S: r1..r3 the camera's
+ * orthonormal axes in model space, S the model's scale on each of its axes
+ * (a wheel's width is not its radius). With u = 1 / S^2, the rows'
+ * orthogonality gives sum x_i w_i u_i = sum y_i w_i u_i = sum x_i y_i u_i = 0,
+ * so u lies along the cross product of two of those, and sy / sx is
+ * sqrt(sum y_i^2 u_i / sum x_i^2 u_i). 0 when the rows leave u undecided
+ * (a model turned only about one of its own axes, or not at all). *even:
+ * how far the scale is from the same on every axis (largest u / smallest). */
+static float solve_aspect(const float rx[3], const float ry[3], const float w[3], float *even)
+{
+    float A[3], B[3], C[3], c[3][3], *u = 0, best = 1e-4f, nx = 0, ny = 0, nw = 0, sx = 0, sy = 0, lo, hi;
+    int i, j;
+    for (i = 0; i < 3; i++) { nx += rx[i] * rx[i]; ny += ry[i] * ry[i]; nw += w[i] * w[i]; }
+    nx = sqrtf(nx); ny = sqrtf(ny); nw = sqrtf(nw);
+    for (i = 0; i < 3; i++) {
+        A[i] = rx[i] * w[i] / (nx * nw); B[i] = ry[i] * w[i] / (ny * nw); C[i] = rx[i] * ry[i] / (nx * ny);
+    }
+#define AM_CROSS(o, a, b) (o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0])
+    AM_CROSS(c[0], A, B); AM_CROSS(c[1], A, C); AM_CROSS(c[2], B, C);
+#undef AM_CROSS
+    for (j = 0; j < 3; j++) {
+        float m = sqrtf(c[j][0] * c[j][0] + c[j][1] * c[j][1] + c[j][2] * c[j][2]);
+        if (m > best) { best = m; u = c[j]; }
+    }
+    if (!u) return 0.0f;
+    if (u[0] + u[1] + u[2] < 0) for (i = 0; i < 3; i++) u[i] = -u[i];
+    lo = hi = u[0];
+    for (i = 1; i < 3; i++) { if (u[i] < lo) lo = u[i]; if (u[i] > hi) hi = u[i]; }
+    if (lo <= hi * 1e-3f) return 0.0f;
+    *even = hi / lo;
+    for (i = 0; i < 3; i++) { sx += rx[i] * rx[i] * u[i]; sy += ry[i] * ry[i] * u[i]; }
+    return sx > 0.0f ? sqrtf(sy / sx) : 0.0f;
+}
+
+/* The one axis a row lies along (the others under 1e-4 of it), or -1. */
+static int row_axis(const float r[3])
+{
+    int i, m = 0;
+    for (i = 1; i < 3; i++) if (fabsf(r[i]) > fabsf(r[m])) m = i;
+    for (i = 0; i < 3; i++) if (i != m && fabsf(r[i]) > fabsf(r[m]) * 1e-4f) return -1;
+    return fabsf(r[m]) > 0.0f ? m : -1;
+}
+
+/* The capture's draw log (capture_flip): every frame's lines kept in
+ * memory, the last CAP_FRAMES of them, so a press just after a glitch that
+ * lasted one frame still holds it. s_cap: AM_CAPTURE=1 is on. */
+#define CAP_FRAMES 120
+static int s_cap;
+static unsigned s_cap_draw;
+static char *s_cap_buf[CAP_FRAMES];
+static size_t s_cap_len[CAP_FRAMES], s_cap_size[CAP_FRAMES];
+static unsigned s_cap_cur;
+
+static void cap_printf(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    unsigned c = s_cap_cur;
+    for (;;) {
+        size_t room = s_cap_size[c] - s_cap_len[c];
+        va_start(ap, fmt);
+        n = s_cap_buf[c] ? vsnprintf(s_cap_buf[c] + s_cap_len[c], room, fmt, ap) : -1;
+        va_end(ap);
+        if (n >= 0 && (size_t)n < room) { s_cap_len[c] += (size_t)n; return; }
+        {
+            size_t want = s_cap_size[c] ? s_cap_size[c] * 2 : 65536;
+            char *nb = (char *)realloc(s_cap_buf[c], want);
+            if (!nb) return;
+            s_cap_buf[c] = nb;
+            s_cap_size[c] = want;
+        }
+    }
+}
 
 static float draw_proj_k(const Nv2aSurface *s, const Nv2aProgramDraw *p)
 {
-    int idx[3], i;
-    float wide = am_d3d11_wide_aspect(), rx[3], ry[3], w[3], ww = 0, xw = 0, yw = 0, lx = 0, ly = 0, a;
-    if (wide <= 0.0f || !s->width || !s->height || !am_vsh_pos_consts(p->program, p->program_count, idx))
+    int idx[4], i, ax, ay, aw, facing = 0, sure = 0, is_wide = 0;
+    float wide = am_d3d11_wide_aspect(), rx[3], ry[3], w[3], ww = 0, xw = 0, yw = 0, lx = 0, ly = 0, a, k;
+    if (wide <= 0.0f || !s->width || !s->height) return 1.0f;
+    if (!am_vsh_pos_consts(p->program, p->program_count, idx)) {
+        if (s_cap) {
+            uint32_t j;
+            cap_printf("%u SKIP no-matrix verts=%u %ux%u prog=", ++s_cap_draw, p->vertex_count, s->width, s->height);
+            for (j = 0; j < p->program_count && j < 40; j++)
+                cap_printf("%08x%08x%08x%08x ", p->program[j][0], p->program[j][1], p->program[j][2], p->program[j][3]);
+            cap_printf("\n");
+        }
         return 1.0f;
+    }
     for (i = 0; i < 3; i++) {
         rx[i] = p->constants[idx[0]][i]; ry[i] = p->constants[idx[1]][i]; w[i] = p->constants[idx[2]][i];
         ww += w[i] * w[i]; xw += rx[i] * w[i]; yw += ry[i] * w[i];
     }
-    if (ww < 1e-20f) return 1.0f;                       /* no perspective: 2D */
+    if (ww < 1e-20f) {                                  /* no perspective: 2D */
+        if (s_cap) cap_printf("%u SKIP 2d verts=%u %ux%u\n", ++s_cap_draw, p->vertex_count, s->width, s->height);
+        return 1.0f;
+    }
     for (i = 0; i < 3; i++) {
         float x = rx[i] - xw / ww * w[i], y = ry[i] - yw / ww * w[i];
         lx += x * x; ly += y * y;
     }
     if (lx < 1e-20f || ly < 1e-20f) return 1.0f;
     a = sqrtf(ly / lx);   /* clip space: the rows hold no viewport */
-    return fabsf(a - wide) < wide * 0.01f ? s_hp_k : 1.0f;
+    ax = row_axis(rx); ay = row_axis(ry); aw = row_axis(w);
+    if (ax >= 0 && ay >= 0 && aw >= 0 && ax != ay && ax != aw && ay != aw) {
+        float sx = sqrtf((rx[0] * rx[0] + rx[1] * rx[1] + rx[2] * rx[2]) / ww);
+        int n43 = proj_noted(sx, 1), nw = proj_noted(sx, 2);
+        facing = 1;
+        if (n43 != nw) { sure = 1; is_wide = nw; }
+    } else if (fabsf(a - wide) < wide * 0.005f) {
+        sure = is_wide = 1;
+    } else {
+        float even = 0.0f, sa = solve_aspect(rx, ry, w, &even);
+        if (sa > 0.0f) {
+            facing = 3;
+            a = sa;
+            is_wide = fabsf(sa - wide) < wide * 0.005f;
+            sure = is_wide || fabsf(sa - 4.0f / 3.0f) < 0.007f || even < 1.01f;
+        }
+    }
+    if (sure && is_wide) s_frame_wide = 1;
+    {
+        /* Its projection's depth terms say first: the z row is q times the w
+         * row, less q n, whatever the world matrix (note_fit), where x and y
+         * can be fooled (a wheel scaled unevenly solves to 4:3 at some angles;
+         * a car's shadow, flattened onto the road, to nothing). The sky and
+         * the gauges are drawn with 4:3 projections only; the cars with the
+         * scene's, which is wide when the frame draws wide at all (the menus
+         * build it too, and draw 4:3). Failing that, x and y; failing those,
+         * the draw before: its own car. */
+        int fit = 0;
+        if (idx[3] >= 0) {
+            float zw = 0.0f, q, n;
+            for (i = 0; i < 3; i++) zw += p->constants[idx[3]][i] * w[i];
+            q = zw / ww;
+            if (q > 0.0f) {
+                n = fabsf((q * p->constants[idx[2]][3] - p->constants[idx[3]][3]) / q);
+                fit = note_fit(q, n);
+            }
+        }
+        if ((fit & 4) && (s_frame_wide || s_frame_wide_prev)) { sure = is_wide = 1; facing += 8; }
+        else if (fit == 2) { sure = 1; is_wide = 0; facing += 8; }
+    }
+    if (sure) s_scene_wide = is_wide;
+    else { is_wide = s_scene_wide; facing += 4; }
+    k = is_wide ? s_hp_k : 1.0f;
+    if (s_cap)
+        cap_printf("%u %s %d %.4f %u %ux%u c=%d,%d,%d x=(%.6g %.6g %.6g %.6g) y=(%.6g %.6g %.6g %.6g) w=(%.6g %.6g %.6g %.6g)\n",
+                ++s_cap_draw, is_wide ? "WIDE" : "4:3", facing, a, p->vertex_count, s->width, s->height, idx[0], idx[1], idx[2],
+                rx[0], rx[1], rx[2], p->constants[idx[0]][3], ry[0], ry[1], ry[2], p->constants[idx[1]][3],
+                w[0], w[1], w[2], p->constants[idx[2]][3]);
+    if (s_cap && idx[3] >= 0)
+        cap_printf("   z=(%.9g %.9g %.9g %.9g)\n", p->constants[idx[3]][0], p->constants[idx[3]][1],
+                   p->constants[idx[3]][2], p->constants[idx[3]][3]);
+    return k;
 }
 
 /* A target Hor+ widens: frame-sized and about 4:3. */
@@ -1155,6 +1372,33 @@ static void note_present_candidate(Target *t, const Nv2aSurface *s)
  * buffer, 0..16777215 for 24-bit. One scale for the whole run, never per
  * draw (nv2a_backend.h: rescaling per draw breaks layered depth ranges). */
 static float s_zscale = 65535.0f;
+
+/* Which projection made a draw the game projected itself, by its vertices'
+ * depth (am_d3d11_depth_note): 2 wide, 1 4:3, 0 not told (no perspective
+ * vertex, or one no projection fits). Only projections built in the last
+ * few frames count: a race's wide camera is not the menus'. A vertex both
+ * kinds fit is wide: the scene's camera is noted both before Hor+ widens it
+ * and after, the gauge's only 4:3. Every vertex must say the same. */
+static int depth_kind(const Nv2aBatch *b)
+{
+    int i, j, seen = 0, kinds = 0;
+    for (i = 0; i < b->count; i++) {
+        const Nv2aVertex *v = &b->vertices[i];
+        int fit = 0;
+        if (!(v->rhw > 0.0f) || fabsf(v->rhw - 1.0f) <= 1e-4f) continue;
+        for (j = 0; j < PROJ_NOTES; j++) {
+            LONG k = s_dnote_kind[j];
+            float want;
+            if (!k || (LONG)(s_flips - s_dnote_flip[j]) > 4) continue;
+            want = s_zscale * s_dnote_q[j] * (1.0f - s_dnote_n[j] * v->rhw);
+            if (fabsf(v->z - want) <= s_zscale * 1e-3f) fit |= 1 << k;
+        }
+        if (!fit) return 0;
+        kinds |= fit & 4 ? 4 : 2;
+        seen = 1;
+    }
+    return !seen || kinds == 6 ? 0 : kinds == 4 ? 2 : 1;
+}
 
 static void note_depth_range(const Nv2aRenderState *rs)
 {
@@ -1925,6 +2169,7 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
     float bf[4];
     UINT stride = sizeof(Nv2aVertex), offset = 0;
     uint32_t i;
+    int dk = 0;                         /* depth_kind's verdict, when asked */
     int gpu_rt = 0, squeeze = 0;
 
     t = target_get(s);
@@ -2023,6 +2268,42 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
     if (s_proj_b == b) {                /* made with a wide projection (draw_proj_k) */
         if (t->hw != t->w) { if (c.hp_k != 1.0f) c.hp_k = 1.0f; }
         else { c.hp_k = 1.0f / s_proj_k; c.hp_cx = t->w * 0.5f; }
+    } else if (s_hp_k != 1.0f && b->vertices && b->count && (dk = depth_kind(b)) != 0) {
+        if (dk == 2 && (s_frame_wide || s_frame_wide_prev)) {   /* the scene's projection, wide (depth_kind) */
+            if (t->hw != t->w) c.hp_k = 1.0f;
+            else { c.hp_k = 1.0f / s_hp_k; c.hp_cx = t->w * 0.5f; }
+        }
+    } else if (s_scene_wide && (s_frame_wide || s_frame_wide_prev) && s_hp_k != 1.0f && b->vertices && b->count) {
+        /* Vertices the game projected itself whose depth no recent projection
+         * fits (the wheels' faces, the cars' shadows, smoke): perspective ones
+         * went through the scene's projection, wide like the draws around
+         * them, so they are not squeezed either. The HUD's flat art has rhw exactly 1 on every
+         * vertex; a perspective draw has some other (under 1, or over it or
+         * negative close to and behind the camera: a car just in front). */
+        int persp = 0;
+        for (i = 0; i < b->count && !persp; i++)
+            if (fabsf(b->vertices[i].rhw - 1.0f) > 1e-4f) persp = 1;
+        if (persp) {
+            if (t->hw != t->w) c.hp_k = 1.0f;
+            else { c.hp_k = 1.0f / s_hp_k; c.hp_cx = t->w * 0.5f; }
+        }
+    }
+    if (s_cap && b->vertices && b->count) {   /* the capture: where this draw lands, and its squeeze */
+        float xl = b->vertices[0].x, xh = xl, yl = b->vertices[0].y, yh = yl;
+        int lo = 0, hi = 0;
+        for (i = 1; i < b->count; i++) {
+            const Nv2aVertex *v = &b->vertices[i];
+            if (v->x < xl) xl = v->x;
+            if (v->x > xh) xh = v->x;
+            if (v->y < yl) yl = v->y;
+            if (v->y > yh) yh = v->y;
+            if (v->rhw < b->vertices[lo].rhw) lo = i;
+            if (v->rhw > b->vertices[hi].rhw) hi = i;
+        }
+        cap_printf("%u CPU hp_k=%.4f depth=%d scene=%d verts=%u %ux%u x=%.1f..%.1f y=%.1f..%.1f rhw=%.9g..%.9g z=%.9g..%.9g tex=%ux%u\n",
+                ++s_cap_draw, c.hp_k, dk, s_scene_wide, b->count, s->width, s->height, xl, xh, yl, yh,
+                b->vertices[lo].rhw, b->vertices[hi].rhw, b->vertices[lo].z, b->vertices[hi].z,
+                b->texture ? b->texture->width : 0, b->texture ? b->texture->height : 0);
     }
     bind_target(t);
     ID3D11DeviceContext_IASetInputLayout(s_ctx, s_layout);
@@ -2761,28 +3042,15 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     return 1;
 }
 
-/* Debug: AM_SHOT_DIR=<dir> writes the presented frame (host size, so wide
- * under Hor+) to <dir>\latest.bmp every AM_SHOT_EVERY flips (default 30),
- * for checking a run without looking at the window. Off unless set. */
-static void shot_maybe(Target *t)
+/* The presented frame (host size, so wide under Hor+) as a top-down 32-bit
+ * BMP. Written to file.tmp first and moved over file, so a reader never sees
+ * half of one. */
+static void save_bmp(Target *t, const char *file)
 {
-    static int every = -1;
-    static char path[MAX_PATH];
-    static unsigned n;
     static ID3D11Texture2D *stage;
     static UINT sw, sh;
     D3D11_MAPPED_SUBRESOURCE m;
-    if (every < 0) {
-        const char *d = getenv("AM_SHOT_DIR"), *e = getenv("AM_SHOT_EVERY");
-        every = 0;
-        if (d && *d) {
-            CreateDirectoryA(d, NULL);
-            snprintf(path, sizeof path, "%s\\latest.bmp", d);
-            every = e ? atoi(e) : 30;
-            if (every < 1) every = 1;
-        }
-    }
-    if (!every || !t || ++n % (unsigned)every) return;
+    if (!t) return;
     if (!stage || sw != t->hw || sh != t->hh) {
         D3D11_TEXTURE2D_DESC td;
         if (stage) { ID3D11Texture2D_Release(stage); stage = NULL; }
@@ -2797,15 +3065,7 @@ static void shot_maybe(Target *t)
     if (SUCCEEDED(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)stage, 0, D3D11_MAP_READ, 0, &m))) {
         char tmp[MAX_PATH];
         FILE *f;
-        snprintf(tmp, sizeof tmp, "%s.tmp", path);
-        {   /* AM_SHOT_KEEP=1: also keep each as shot_<flip>.bmp */
-            static int keep = -1;
-            if (keep < 0) { const char *k = getenv("AM_SHOT_KEEP"); keep = k && k[0] == '1'; }
-            if (keep) {
-                char *slash = strrchr(path, '\\');
-                if (slash) snprintf(tmp, sizeof tmp, "%.*s\\shot_%06u.bmp", (int)(slash - path), path, n);
-            }
-        }
+        snprintf(tmp, sizeof tmp, "%s.tmp", file);
         if ((f = fopen(tmp, "wb")) != NULL) {
             uint32_t row = sw * 4, size = 54 + row * sh, y;
             unsigned char h[54];
@@ -2820,10 +3080,130 @@ static void shot_maybe(Target *t)
             for (y = 0; y < sh; y++)
                 fwrite((unsigned char *)m.pData + (size_t)y * m.RowPitch, 1, row, f);
             fclose(f);
-            if (strstr(tmp, "shot_")) CopyFileA(tmp, path, FALSE);
-            else MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING);
+            MoveFileExA(tmp, file, MOVEFILE_REPLACE_EXISTING);
         }
         ID3D11DeviceContext_Unmap(s_ctx, (ID3D11Resource *)stage, 0);
+    }
+}
+
+/* Debug: AM_CAPTURE=1 makes the Delete key (with the game's window in
+ * front) or RB on the first controller save into captures\ next to the exe: cap_NNN.txt, the draw log of the last
+ * CAP_FRAMES frames (every perspective draw with its matrix rows and the
+ * widescreen verdict draw_proj_k gave it, every draw projected on the CPU with
+ * where it lands, its depth and its squeeze), oldest first, and cap_NNN.bmp,
+ * the last of those frames as shown. The game's log is flushed too. */
+#include <xinput.h>
+#ifdef AM_INPUT_SDL3
+extern DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
+#define CAP_PAD_GET sdl3pad_get_state
+#else
+#define CAP_PAD_GET XInputGetState
+#endif
+static void capture_flip(Target *t)
+{
+    static int on = -1, was_down;
+    static unsigned num, frame;
+    static char dir[MAX_PATH];
+    int down;
+    if (on < 0) {
+        const char *e = getenv("AM_CAPTURE");
+        on = e && e[0] == '1';
+        if (on) {
+            char *slash;
+            GetModuleFileNameA(NULL, dir, sizeof dir);
+            if ((slash = strrchr(dir, '\\')) != NULL) *slash = 0;
+            strncat(dir, "\\captures", sizeof dir - strlen(dir) - 1);
+            s_cap = 1;
+            s_cap_len[s_cap_cur] = 0;
+            cap_printf("## frame %u\n", frame);
+        }
+    }
+    if (!on) return;
+    cap_printf("# end of frame %u: %u draws\n", frame, s_cap_draw);
+    {
+        HWND fg = GetForegroundWindow();
+        DWORD pid = 0;
+        if (fg) GetWindowThreadProcessId(fg, &pid);
+        down = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_DELETE) & 0x8000);
+    }
+    {   /* or RB on the first controller */
+        XINPUT_STATE st;
+        memset(&st, 0, sizeof st);
+        if (CAP_PAD_GET(0, &st) == ERROR_SUCCESS && (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER)) down = 1;
+    }
+    if (down && !was_down) {
+        char base[MAX_PATH], txt[MAX_PATH], bmp[MAX_PATH];
+        WIN32_FIND_DATAA fd;
+        HANDLE h;
+        FILE *f;
+        unsigned k;
+        CreateDirectoryA(dir, NULL);
+        do {                            /* the first number not used yet */
+            snprintf(base, sizeof base, "%s\\cap_%03u", dir, ++num);
+            snprintf(txt, sizeof txt, "%s.txt", base);
+            h = FindFirstFileA(txt, &fd);
+            if (h != INVALID_HANDLE_VALUE) FindClose(h);
+        } while (h != INVALID_HANDLE_VALUE);
+        if ((f = fopen(txt, "wb")) != NULL) {
+            fprintf(f, "# capture: wide aspect %.4f, hor+ k %.4f, shown %ux%u; the last %u frames, the screenshot is the last\n",
+                    am_d3d11_wide_aspect(), s_hp_k, t ? t->hw : 0, t ? t->hh : 0, CAP_FRAMES);
+            fprintf(f, "# program draws: n verdict facing(0 general, 1 camera-facing, 3 solved; +4 copied from the draw before, +8 told by depth) a verts surface consts x y w, then its z row\n");
+            fprintf(f, "# CPU draws: n CPU hp_k (1 = not squeezed) scene(copied verdict) verts surface x y rhw(lo..hi) z(at those) tex\n");
+            fprintf(f, "# zscale %.9g\n", s_zscale);
+            for (k = 0; k < PROJ_NOTES; k++)
+                fprintf(f, "# projection note %u: sx %.9g kind %ld | depth q %.9g near %.9g kind %ld built %ld frames ago\n", k,
+                        s_note_sx[k], (long)s_note_kind[k], s_dnote_q[k], s_dnote_n[k], (long)s_dnote_kind[k],
+                        (long)(s_flips - s_dnote_flip[k]));
+            for (k = 1; k <= CAP_FRAMES; k++) {
+                unsigned c = (s_cap_cur + k) % CAP_FRAMES;
+                if (s_cap_buf[c] && s_cap_len[c]) fwrite(s_cap_buf[c], 1, s_cap_len[c], f);
+            }
+            fclose(f);
+        }
+        snprintf(bmp, sizeof bmp, "%s.bmp", base);
+        save_bmp(t, bmp);
+        fprintf(stderr, "[CAPTURE] %s.bmp / .txt\n", base);
+        fflush(stderr);
+    }
+    was_down = down;
+    s_cap_cur = (s_cap_cur + 1) % CAP_FRAMES;
+    s_cap_len[s_cap_cur] = 0;
+    s_cap_draw = 0;
+    cap_printf("## frame %u\n", ++frame);
+}
+
+/* Debug: AM_SHOT_DIR=<dir> writes the presented frame to <dir>\latest.bmp
+ * every AM_SHOT_EVERY flips (default 30), for checking a run without looking
+ * at the window. AM_SHOT_KEEP=1 also keeps each as shot_<flip>.bmp. Off
+ * unless set. */
+static void shot_maybe(Target *t)
+{
+    static int every = -1, keep;
+    static char dir[MAX_PATH];
+    static unsigned n;
+    char file[MAX_PATH];
+    InterlockedIncrement(&s_flips);
+    s_frame_wide_prev = s_frame_wide;
+    s_frame_wide = 0;
+    capture_flip(t);
+    if (every < 0) {
+        const char *d = getenv("AM_SHOT_DIR"), *e = getenv("AM_SHOT_EVERY"), *k = getenv("AM_SHOT_KEEP");
+        every = 0;
+        keep = k && k[0] == '1';
+        if (d && *d) {
+            CreateDirectoryA(d, NULL);
+            snprintf(dir, sizeof dir, "%s", d);
+            every = e ? atoi(e) : 30;
+            if (every < 1) every = 1;
+        }
+    }
+    if (!every || !t || ++n % (unsigned)every) return;
+    snprintf(file, sizeof file, "%s\\latest.bmp", dir);
+    save_bmp(t, file);
+    if (keep) {
+        char kept[MAX_PATH];
+        snprintf(kept, sizeof kept, "%s\\shot_%06u.bmp", dir, n);
+        CopyFileA(file, kept, FALSE);
     }
 }
 
