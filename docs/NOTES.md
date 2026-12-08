@@ -73,8 +73,8 @@ and fix any rejects before regenerating.
 
 ## Seeds (`config/seed_functions.json`)
 
-Six indirect-call targets the analysis misses. Both projects found the same
-six; all are marked `"observed": true` (Project A's form), which lets
+Seven indirect-call targets the analysis misses. Both projects found the
+first six; 0x000E50C0 (Akagi Hill crash) came later. All are marked `"observed": true` (Project A's form), which lets
 0x001F0E2D, a start that lies inside `sub_001F0E23`, past the
 disassembler's mid-instruction guard. Each entry's note says where it was
 seen failing.

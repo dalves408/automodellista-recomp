@@ -28,5 +28,10 @@
     "start": "0x0008E880",
     "observed": true,
     "note": "Tail-jump vtable-dispatch thunk ([obj+0x110] -> byte-switch table at 0x0037FDF0) that analysis merged into sub_0008E870; missing, it failed opening game options and late in sessions (sounds left hanging)."
+  },
+  {
+    "start": "0x000E50C0",
+    "observed": true,
+    "note": "Object callback stored at [obj+0x14] by sub_000E56B0; sat in an undetected gap before sub_000E50E0. Missing, it failed hundreds of times at the Akagi Hill intro and the race crashed (issue 7)."
   }
 ]
