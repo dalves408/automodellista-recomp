@@ -94,7 +94,8 @@ Name: "{autodesktop}\Auto Modellista Recomp"; Filename: "{app}\automodellista_re
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 #ifdef HasTextures
 #ifdef TexturePatchFrom
-Name: "hires"; Description: "Install the hi-res texture pack (4x textures, about {#TextureDownloadBytes / 1000000} MB download; only a small update if an earlier pack is installed)"; Flags: unchecked; Check: TexturePackNeedsInstall
+Name: "hiresupdate"; Description: "Update your hi-res texture pack to revision {#TextureVersion} (about {#TexturePatchBytes / 1000000 + 1} MB download)"; Check: TextureWillUpdate
+Name: "hires"; Description: "Install the hi-res texture pack (4x textures, about {#TextureDownloadBytes / 1000000} MB download)"; Flags: unchecked; Check: TextureNewInstallOffer
 #else
 Name: "hiresupdate"; Description: "Update your hi-res texture pack to revision {#TextureVersion} (about {#TextureDownloadBytes / 1000000} MB download). Untick this to play with the original textures: the older pack is removed either way"; Check: TextureOlderPackInstalled
 Name: "hires"; Description: "Install the hi-res texture pack revision {#TextureVersion} (4x textures, about {#TextureDownloadBytes / 1000000} MB download)"; Flags: unchecked; Check: TextureNewPackOffer

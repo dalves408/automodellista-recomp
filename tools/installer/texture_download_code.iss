@@ -225,6 +225,13 @@ begin
             TextureInstalledPackIsBase(WizardDirValue);
 end;
 
+{ With an update file: the earlier revision installed gets the "update" task, ticked (TextureWillUpdate);
+  no pack, or one that is not ours, gets the plain install offer, unticked }
+function TextureNewInstallOffer: Boolean;
+begin
+  Result := TexturePackNeedsInstall and not TextureWillUpdate;
+end;
+
 function WantTexturePack: Boolean;
 begin
 #ifdef TextureOptional
