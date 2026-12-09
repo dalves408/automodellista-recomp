@@ -73,6 +73,23 @@ static ID3D11InputLayout  *s_layout;
 static ID3D11Buffer       *s_vb, *s_cb;
 static ID3D11RasterizerState *s_rs;
 static ID3D11RasterizerState *s_rs_scissor;   /* draws: clipped to the surface clip */
+
+/* The roadside posters are drawn twice on the same quads: a grey backing,
+ * then the poster with depth test LESS. The game puts the poster only a few
+ * depth units (of 16777215) in front, and the vertex program's own rounding
+ * swings that by tens of units from frame to frame, so the whole poster
+ * flashes grey (Akagi's "a" boards by the pit; xemu shows it too). At our
+ * resolution it's glaring, so the printed side of a draw from the poster
+ * sheet (an Akagi texture) is pulled forward by 192 depth units.
+ * AM_POSTER_BIAS=0: as the game draws them. */
+#define POSTER_BIAS (-192)
+static ID3D11RasterizerState *s_rs_scissor_poster;
+static int poster_tex(uint64_t h)
+{
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("AM_POSTER_BIAS"); on = !(e && e[0] == '0'); }
+    return on && h == 0x54d2f05e1b1145dfull;   /* the sign sheet: "a" posters, PIT */
+}
 static ID3D11DeviceContext1  *s_ctx1;         /* ClearView, for partial clears */
 static const GUID s_iid_ctx1 = { 0xbb2c6faa, 0xb5fb, 0x4082, { 0x8e, 0x6b, 0x38, 0x8b, 0x8c, 0xfa, 0x90, 0xe1 } };
 static ID3D11SamplerState *s_blit_sampler;
@@ -151,7 +168,7 @@ static const char s_hlsl[] =
 "  float hpK; float hpCx; float2 hpPad; };\n"
 "Texture2D T : register(t0); SamplerState S : register(s0);\n"
 "struct VI { float4 p : POSITION; float4 c : COLOR; float2 uv : TEXCOORD; float fog : FOG; };\n"
-"struct PI { float4 pos : SV_Position; float4 c : COLOR; float2 uv : TEXCOORD; float fog : FOG; };\n"
+"struct PI { float4 pos : SV_Position; float4 c : COLOR; float3 uv : TEXCOORD; float fog : FOG; };\n"
 "PI vs_main(VI i) {\n"
 "  PI o;\n"
 "  float w = i.p.w > 0.0 ? 1.0 / i.p.w : 1.0;\n"
@@ -159,7 +176,7 @@ static const char s_hlsl[] =
 "  float y = 1.0 - i.p.y / rtSize.y * 2.0;\n"
 "  float z = saturate(i.p.z / zscale);\n"
 "  o.pos = float4(x * w, y * w, z * w, w);\n"
-"  o.c = i.c; o.uv = i.uv / texSize; o.fog = i.fog;\n"
+"  o.c = i.c; o.uv = float3(i.uv / texSize, 1.0); o.fog = i.fog;\n"
 "  return o; }\n"
 "cbuffer RC : register(b1) {\n"
 "  uint4 rcSt[8]; float4 rcF0[8]; float4 rcF1[8];\n"
@@ -235,11 +252,11 @@ static const char s_hlsl[] =
 "float4 ps_main(PI i) : SV_Target {\n"
 "  float4 col;\n"
 "  if (rcOn.x) {\n"
-"    float4 t0 = (textured > 0.5) ? TS(i.uv) : float4(0, 0, 0, 1);\n"
+"    float4 t0 = (textured > 0.5) ? TS(i.uv.xy / i.uv.z) : float4(0, 0, 0, 1);\n"
 "    col = rcEval(i.c, t0, i.fog);\n"
 "  } else {\n"
 "    col = i.c;\n"
-"    if (textured > 0.5) col *= TS(i.uv);\n"
+"    if (textured > 0.5) col *= TS(i.uv.xy / i.uv.z);\n"
 "  }\n"
 "  if (alphaFunc >= 0.0) {\n"
 "    float a = round(col.a * 255.0); int f = (int)alphaFunc; bool ok = true;\n"
@@ -664,6 +681,8 @@ static int init(void)
     ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs);
     rd.ScissorEnable = TRUE;
     ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_scissor);
+    rd.DepthBias = POSTER_BIAS;
+    ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_scissor_poster);
     if (FAILED(ID3D11DeviceContext_QueryInterface(s_ctx, &s_iid_ctx1, (void **)&s_ctx1)))
         s_ctx1 = NULL;
 
@@ -2134,16 +2153,24 @@ static void be_clear(const Nv2aSurface *s, const Nv2aRenderState *rs,
     }
 }
 
+/* Whether a triangle faces the camera, from projected screen positions
+ * (y down) and the game's front-face winding. */
+static int facing(const Nv2aVertex *v, const Nv2aRenderState *rs)
+{
+    float area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y);
+    int cw = area > 0.0f;                     /* clockwise on screen */
+    return (rs->front_face == 0x900) ? cw : !cw;   /* GL_CW 0x900, GL_CCW 0x901 */
+}
+
 /* Front-facing test from projected screen positions (y down). */
 static int culled(const Nv2aVertex *v, const Nv2aRenderState *rs)
 {
     float area;
-    int cw, front;
+    int front;
     if (!rs->cull_enable) return 0;
     area = (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[2].x - v[0].x) * (v[1].y - v[0].y);
     if (area == 0.0f) return 1;
-    cw = area > 0.0f;                         /* clockwise on screen */
-    front = (rs->front_face == 0x900) ? cw : !cw;   /* GL_CW 0x900, GL_CCW 0x901 */
+    front = facing(v, rs);
     switch (rs->cull_face) {
     case 0x404: return front;                 /* GL_FRONT */
     case 0x408: return 1;                     /* GL_FRONT_AND_BACK */
@@ -2155,6 +2182,14 @@ static int culled(const Nv2aVertex *v, const Nv2aRenderState *rs)
  * scissor, blend, depth and the constants. Shared by be_draw (vertices the
  * executor transformed) and be_draw_program (the vertex program on the GPU,
  * b->vertices NULL). Returns the target, or NULL to draw nothing. */
+/* AM_TEXQ=0: texture coordinate 0's q is ignored again (for comparing). */
+static int texq_off(void)
+{
+    static int off = -1;
+    if (off < 0) { const char *e = getenv("AM_TEXQ"); off = e && e[0] == '0'; }
+    return off;
+}
+
 static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
 {
     Target *t;
@@ -2183,6 +2218,7 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
     c.rt_w = (float)t->w; c.rt_h = (float)t->h;
     c.zscale = s_zscale;
     c.tex_w = c.tex_h = 1.0f;
+    c.hp_pad1 = texq_off() ? 1.0f : 0.0f;   /* AM_TEXQ=0: projected texture coordinates not divided */
     c.alpha_func = rs->alpha_test_enable ? (float)((int)rs->alpha_func - 0x200) : -1.0f;
     if (c.alpha_func < -0.5f || c.alpha_func > 7.5f) c.alpha_func = -1.0f;
     c.alpha_ref = (float)(rs->alpha_ref & 0xFF);
@@ -2759,7 +2795,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     const Nv2aRenderState *rs = b->state;
     D3D11_MAPPED_SUBRESOURCE m;
     uint32_t i;
-    int title;
+    int title, poster, side;
     float help = 0.0f;
 
     if (!init() || !b->count || !s->color_va || !s->width || !s->height) return;
@@ -2788,7 +2824,14 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     }
 
     /* Copy surviving triangles into the ring buffer and draw, in chunks.
-     * Each pass consumes at least one triangle, so this always ends. */
+     * Each pass consumes at least one triangle, so this always ends. A
+     * poster (poster_tex) goes twice: its printed side nudged forward, then
+     * its other side as the game has it, so a sign's back stays its grey
+     * backing. The printed side is the one the game's winding calls back
+     * (facing() 0). */
+    poster = poster_tex(s_tex_hash) && s_rs_scissor_poster;
+    for (side = poster ? 1 : -1; side >= (poster ? 0 : -1); side--) {
+    if (poster) ID3D11DeviceContext_RSSetState(s_ctx, side ? s_rs_scissor_poster : s_rs_scissor);
     i = 0;
     while (i + 2 < b->count) {
         D3D11_MAP mode = D3D11_MAP_WRITE_NO_OVERWRITE;
@@ -2804,6 +2847,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
         dst = (Nv2aVertex *)m.pData + s_vb_pos;
         for (; i + 2 < b->count && n + 3 <= room; i += 3) {
             if (culled(&b->vertices[i], rs)) continue;
+            if (side >= 0 && facing(&b->vertices[i], rs) == side) continue;
             memcpy(dst + n, &b->vertices[i], 3 * sizeof(Nv2aVertex));
             if (help != 0.0f) { dst[n].x -= help; dst[n + 1].x -= help; dst[n + 2].x -= help; }
             if (title && b->texture) {   /* a title tile's outer column, half a texel in: no wrap from its far side */
@@ -2820,6 +2864,8 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
         s_vb_pos += n;
         if (n) ID3D11DeviceContext_Draw(s_ctx, n, first);
     }
+    }
+    if (poster) ID3D11DeviceContext_RSSetState(s_ctx, s_rs_scissor);
     if (title) title_extend(s, b);
 }
 
@@ -2855,6 +2901,7 @@ static UINT s_vin_pos, s_vib_pos;
 static float s_vc_last[192][4];
 static int s_vc_valid;
 static ID3D11RasterizerState *s_rs_cull[3][2];   /* [none, front, back][front ccw] */
+static ID3D11RasterizerState *s_rs_cull_poster[3][2];   /* the same with POSTER_BIAS */
 static volatile LONG s_st_vsh_compiled;
 static unsigned s_st_vsh_failed;
 
@@ -2913,6 +2960,8 @@ static int vsh_init(void)
                 rd.DepthClipEnable = FALSE;
                 rd.ScissorEnable = TRUE;
                 if (FAILED(ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_cull[cm][ccw]))) return 0;
+                rd.DepthBias = POSTER_BIAS;
+                if (FAILED(ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_cull_poster[cm][ccw]))) return 0;
             }
     }
     s_vsh_ready = 1;
@@ -3038,7 +3087,15 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
         ID3D11DeviceContext_VSSetShader(s_ctx, vs, NULL, 0);
         ID3D11DeviceContext_VSSetConstantBuffers(s_ctx, 2, 2, cbs);
         ID3D11DeviceContext_VSSetShaderResources(s_ctx, 0, 1, &s_vin_srv);
-        ID3D11DeviceContext_RSSetState(s_ctx, s_rs_cull[cm][ccw]);
+        if (poster_tex(s_tex_hash) && cm == 0) {
+            /* a two-sided poster: the printed side (back by the game's
+             * winding) nudged forward, the other side (the sign's grey back)
+             * as the game has it (be_draw) */
+            ID3D11DeviceContext_RSSetState(s_ctx, s_rs_cull_poster[1][ccw]);
+            ID3D11DeviceContext_DrawIndexed(s_ctx, p->index_count, s_vib_pos, 0);
+            ID3D11DeviceContext_RSSetState(s_ctx, s_rs_cull[2][ccw]);
+        } else
+            ID3D11DeviceContext_RSSetState(s_ctx, poster_tex(s_tex_hash) ? s_rs_cull_poster[cm][ccw] : s_rs_cull[cm][ccw]);
         ID3D11DeviceContext_DrawIndexed(s_ctx, p->index_count, s_vib_pos, 0);
     }
     s_vin_pos += rows;
@@ -3138,6 +3195,11 @@ static void capture_flip(Target *t)
         memset(&st, 0, sizeof st);
         if (CAP_PAD_GET(0, &st) == ERROR_SUCCESS && (st.Gamepad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER)) down = 1;
     }
+    {   /* or AM_CAPTURE_REQ=<file>: the file appearing (it is deleted), for a remote test run */
+        static const char *req = (const char *)-1;
+        if (req == (const char *)-1) req = getenv("AM_CAPTURE_REQ");
+        if (req && *req && GetFileAttributesA(req) != INVALID_FILE_ATTRIBUTES && DeleteFileA(req)) down = 1;
+    }
     if (down && !was_down) {
         char base[MAX_PATH], txt[MAX_PATH], bmp[MAX_PATH];
         WIN32_FIND_DATAA fd;
@@ -3186,7 +3248,7 @@ static void capture_flip(Target *t)
 static void shot_maybe(Target *t)
 {
     static int every = -1, keep;
-    static char dir[MAX_PATH];
+    static char dir[MAX_PATH], keepf[MAX_PATH];
     static unsigned n;
     char file[MAX_PATH];
     InterlockedIncrement(&s_flips);
@@ -3196,7 +3258,8 @@ static void shot_maybe(Target *t)
     if (every < 0) {
         const char *d = getenv("AM_SHOT_DIR"), *e = getenv("AM_SHOT_EVERY"), *k = getenv("AM_SHOT_KEEP");
         every = 0;
-        keep = k && k[0] == '1';
+        keep = k && k[0] == '1' && !k[1];
+        if (k && !keep && k[0] && k[0] != '0') snprintf(keepf, sizeof keepf, "%s", k);   /* a file: keep while it exists */
         if (d && *d) {
             CreateDirectoryA(d, NULL);
             snprintf(dir, sizeof dir, "%s", d);
@@ -3207,7 +3270,7 @@ static void shot_maybe(Target *t)
     if (!every || !t || ++n % (unsigned)every) return;
     snprintf(file, sizeof file, "%s\\latest.bmp", dir);
     save_bmp(t, file);
-    if (keep) {
+    if (keep || (keepf[0] && GetFileAttributesA(keepf) != INVALID_FILE_ATTRIBUTES)) {
         char kept[MAX_PATH];
         snprintf(kept, sizeof kept, "%s\\shot_%06u.bmp", dir, n);
         CopyFileA(file, kept, FALSE);

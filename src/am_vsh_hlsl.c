@@ -116,7 +116,7 @@ static const char k_head[] =
 "  uint fog_en; uint fog_mode; float2 fog_p;\n"
 "  float2 tsc; uint near_on; float z_near; };\n"
 "Buffer<float4> vin : register(t0);\n"
-"struct PO { float4 pos : SV_Position; float4 c : COLOR; float2 uv : TEXCOORD; float fog : FOG;\n"
+"struct PO { float4 pos : SV_Position; float4 c : COLOR; float3 uv : TEXCOORD; float fog : FOG;\n"
 "            float2 clip : SV_ClipDistance0; };\n"
 "float4 cr(int i) { return vc[(i >= 0 && i < 192) ? i : 0]; }\n"
 "float4 rcc(float x) { float f = 1.0 / x; float a = abs(f);\n"
@@ -149,7 +149,8 @@ static const char k_tail[] =
 "  float z = P.z / zscale;\n"
 "  o.pos = float4(x * w, y * w, z * w, w);\n"
 "  o.clip = float2(w - 1e-3, near_on ? (P.z - z_near) * w : 1.0);\n"
-"  o.c = saturate(O[3]); o.uv = O[9].xy * tsc / texSize; o.fog = fogf(O[5].x);\n"
+"  float q = (O[9].w != 0.0 && hpPad.y < 0.5) ? O[9].w : 1.0;\n"
+"  o.c = saturate(O[3]); o.uv = float3(O[9].xy * tsc / texSize, q); o.fog = fogf(O[5].x);\n"
 "  return o; }\n";
 
 size_t am_vsh_to_hlsl(const uint32_t (*prog)[4], uint32_t count, uint32_t mask, char *buf, size_t n)

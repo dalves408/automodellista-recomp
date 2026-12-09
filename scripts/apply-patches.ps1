@@ -18,7 +18,10 @@
 #                                    cut by a kick finished in the next segment (RECOMP_PB_WRAP=0:
 #                                    the old walk)
 #   xboxrecomp-zzzzz-pad-hidden.patch  first-controller buttons the game never sees (g_xbox_pad_hidden:
-#                                    the capture keeps RB); named to apply last
+#                                    the capture keeps RB)
+#   xboxrecomp-zzzzzzz-texq.patch    projected texture coordinates (s/q, t/q) on the CPU vertex path
+#                                    (the GPU path divides per pixel in src/am_vsh_hlsl.c); named to
+#                                    apply last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.
 #

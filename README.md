@@ -35,7 +35,7 @@ from a hard drive, or has a title update applied, is refused (Setup shows its si
 1. Download `AutoModellista-Recomp-Setup-<version>.exe` from the
    [releases](https://github.com/dalves408/automodellista-recomp/releases), run it, pick a folder you can write to
    (the default is `C:\Games\Auto Modellista Recomp`) and your disc image or folder. Setup copies the game files
-   from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 750 MB
+   from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 770 MB
    download).
 2. Start **Auto Modellista Recomp** from the Start menu. F1 in the game, or the **Settings** shortcut, has the video,
    language and control settings.
@@ -263,6 +263,8 @@ comparing against the older paths, all on by default:
 | Setting | What `0` does |
 |---|---|
 | `AM_GPU_VSH` | Runs the game's vertex programs on the CPU again instead of the GPU. |
+| `AM_TEXQ` | Ignores projected texture coordinates again (the leaf shade on cars comes out as a fixed pattern). |
+| `AM_POSTER_BIAS` | Draws Akagi's roadside posters as the game does, flashing grey before the countdown as on the Xbox. |
 | `RECOMP_PB_SEG_ACK` | The GPU model stops answering D3D's KickOff partway through a pushbuffer segment, so the game waits for every whole segment (races drop to 30-59 fps). |
 | `RECOMP_PB_SW_INTR` | D3D's "wait for the GPU" interrupt (software method 5) is no longer delivered. Without it, a game that gets far ahead of the GPU model can freeze. |
 
@@ -291,6 +293,8 @@ For reporting a picture glitch:
 | Setting | Effect |
 |---|---|
 | `AM_CAPTURE=1` | Delete (with the game's window in front) or RB on the first controller saves `captures\cap_NNN.bmp` (the frame shown) and `cap_NNN.txt` (every draw of the last 120 frames with its widescreen treatment) next to the exe. |
+| `AM_CAPTURE_REQ=<file>` | With `AM_CAPTURE=1`, a capture also happens when that file appears (it is deleted), for a test run on another PC. |
+| `AM_SHOT_DIR=<folder>` `AM_SHOT_EVERY=<n>` `AM_SHOT_KEEP=1` | Every nth frame (default 30) written to `latest.bmp` in that folder; `AM_SHOT_KEEP=1` also keeps each as `shot_NNNNNN.bmp`, and `AM_SHOT_KEEP=<file>` keeps them only while that file exists, so a test can record just the seconds it wants. |
 
 ### Languages
 
