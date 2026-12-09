@@ -33,5 +33,15 @@
     "start": "0x000E50C0",
     "observed": true,
     "note": "Object callback stored at [obj+0x14] by sub_000E56B0; sat in an undetected gap before sub_000E50E0. Missing, it failed hundreds of times at the Akagi Hill intro and the race crashed (issue 7)."
+  },
+  {
+    "start": "0x000429E0",
+    "observed": true,
+    "note": "Object callback stored at [obj+0x14] by sub_00042A00 (byte switch on [arg+0x34] through 0x0035C180); sat in the gap after sub_00042810's ret. Missing, it failed every frame late in a session and the game exited with an integer divide by zero after 761 s (issue 9)."
+  },
+  {
+    "start": "0x00037900",
+    "observed": false,
+    "note": "Same byte-switch callback shape (table 0x0035A6E4), stored at [obj+0x14] by recomp_0000.c's 0x37900 store; found by scanning .text for the [arg+0x34] switch stub, not yet seen failing."
   }
 ]
