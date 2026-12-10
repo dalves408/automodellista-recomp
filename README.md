@@ -6,7 +6,8 @@
 
 <p align="center">
   Capcom's cel-shaded racer from 2003, recompiled to run natively on Windows:<br>
-  widescreen, up to 4x resolution, System Link on your network, Xbox Live through Insignia, seven languages.
+  widescreen, up to 4x resolution, System Link on your network, Xbox Live through Insignia, seven languages,<br>
+  and your own music in place of the game's.
 </p>
 
 <p align="center">
@@ -71,8 +72,11 @@ newest one to a bug report.
   (Brazil) as a custom add-on.
 - **System Link**: races between PCs on your network, a mode the game never had.
 - **Xbox Live** through [Insignia](https://insignia.live).
+- **Custom music**: drop `BGM 01 - Song Name.mp3` in the `music` folder and it plays instead of race song BGM 01,
+  with its name on the select BGM screen and as loud as the game's song. Menu and garage music too
+  ([how](#custom-music)).
+- **Unlock everything** (optional): every course, car and tuning level open, without touching your save.
 - Optional **4x hi-res texture pack**; keyboard play and any controller SDL knows.
-- **Custom music**: your own songs in place of the game's, from a folder beside the exe.
 
 ## About
 
@@ -325,14 +329,19 @@ checks codes, spacing and line lengths, and `make_pt.py` packs the translation a
 
 ### Custom music
 
-Put .mp3, .ogg, .wav or .adx files in the `music` folder beside the exe, named after the song they replace and
-the name to show for them: `BGM 04 - My Song.mp3` replaces race song BGM 04 (the number on the select BGM
-screen) and shows "My Song" there, `main_menu.ogg` the main menu's music. The select BGM screen's names are a
-picture; `src/am_music_title.c` redraws it with the player's names when the game loads it. `music\README.md`, installed with the game
+1. Put a song (.mp3, .ogg, .wav or .adx, any length) in the `music` folder of the install.
+2. Name it after the song it replaces and the name to show: `BGM 04 - My Song.mp3` replaces race song BGM 04
+   (numbered as on the select BGM screen) and shows "My Song" there and in the F1 menu.
+3. Start the game. The first start after adding a song takes a few seconds longer while it is converted.
+
+`main_menu.mp3`, `garage.mp3` and the rest replace the other music; `music\README.md`, installed with the game
 (`tools/installer/music/README.md`), lists every name. A race song loops for as long as the race runs and also
-replaces the remix room's full version of it, which plays once. `music.ini` in that
-folder sets a loop point and the volume per song; .ogg LOOPSTART tags are read. Each song is made as loud as
-the track it replaces (BS.1770 loudness, gated), with a look-ahead limiter against clipping. The F1 menu shows the song playing.
+replaces the remix room's full version of it, which plays once. Each song is made as loud as the song it
+replaces (BS.1770 loudness, gated), with a look-ahead limiter against clipping. `music.ini` in the folder sets a
+song's volume and loop point; .ogg LOOPSTART tags are read. Remove the file and the game's song is back.
+
+The select BGM screen's names are a picture; `src/am_music_title.c` redraws it with the player's names (about
+13 characters at full size, up to about 30 drawn narrower) when the game loads it.
 
 How it works (`src/am_music.c`): at start each song is decoded (dr_wav, dr_mp3, stb_vorbis), resampled to 48 kHz
 stereo and encoded to CRI ADX like the game's own, and kept in `SaveData\music_cache`. The game is shown an
@@ -523,7 +532,7 @@ the game changes them).
 ## Releases
 
 ```powershell
-py -3 tools\installer\build_release.py --version 1.0.6
+py -3 tools\installer\build_release.py --version 1.0.9
 ```
 
 builds the programs and writes, to `tools\installer\Output` (each with a `.sha256`):
