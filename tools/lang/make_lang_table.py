@@ -47,6 +47,8 @@ ROWS = [
     ("language", ("idioma", "langue", "Sprache", "lingua", "言語")),
     ("keyboard play", ("jugar con teclado", "jeu au clavier", "Tastatur", "gioco da tastiera",
                        "キーボード操作")),
+    ("unlock everything", ("desbloquear todo", "tout débloquer", "alles freischalten", "sblocca tutto",
+                           "すべて解放")),
     # values
     ("auto  desktop", ("auto  escritorio", "auto  bureau", "auto  Desktop", "auto  desktop",
                        "自動  デスクトップ")),
@@ -154,6 +156,12 @@ ROWS = [
       "Mit den Tasten unten fahren. Ein Controller funktioniert in jedem Fall nebenbei.",
       "Guida con i tasti qui sotto. Un controller funziona comunque insieme.",
       "下のキーで運転します。コントローラーも同時に使えます。")),
+    ("Every course and car, the secret ones too, and every tuning level. Your save's own progress is kept.",
+     ("Todos los circuitos y coches, también los secretos, y todos los niveles de ajuste. El progreso de tu partida se conserva.",
+      "Tous les circuits et voitures, secrets compris, et tous les niveaux de réglage. La progression de votre sauvegarde est conservée.",
+      "Alle Strecken und Autos, auch die geheimen, und alle Tuning-Stufen. Der Fortschritt im Spielstand bleibt erhalten.",
+      "Tutti i circuiti e le auto, anche quelli segreti, e tutti i livelli di tuning. I progressi del salvataggio restano.",
+      "すべてのコースと車（シークレットも）、すべてのチューニングレベル。セーブデータの進行はそのままです。")),
     # the menu's own help and messages
     ("Left and right switch pages. Down picks a setting.",
      ("Izquierda y derecha cambian de página. Abajo elige un ajuste.",
@@ -266,7 +274,7 @@ PT = {
     "render scale": "escala de render", "screen shape": "formato da tela", "race display": "painel de corrida",
     "anti-aliasing": "antisserrilhado", "texture filtering": "filtro de texturas", "hi-res textures": "texturas HD",
     "picture scaling": "escala da imagem", "display": "tela", "vsync": "vsync", "language": "idioma",
-    "keyboard play": "jogar no teclado",
+    "keyboard play": "jogar no teclado", "unlock everything": "desbloquear tudo",
     "auto  desktop": "auto  monitor", "4:3  original": "4:3  original", "screen edges": "bordas",
     "centered": "centralizado", "off": "não", "on": "sim", "smooth": "suave", "sharp pixels": "pixels nítidos",
     "window": "janela", "fullscreen": "tela cheia",
@@ -298,6 +306,8 @@ PT = {
         "O texto do jogo: mensagens, ajuda e telas do Xbox Live. Os rótulos em imagem dos menus continuam em inglês.",
     "Drive with the keys below. A controller works alongside it either way.":
         "Dirija com as teclas abaixo. Um controle funciona junto em qualquer caso.",
+    "Every course and car, the secret ones too, and every tuning level. Your save's own progress is kept.":
+        "Todas as pistas e carros, os secretos também, e todos os níveis de ajuste. O progresso do seu save é mantido.",
     "Left and right switch pages. Down picks a setting.":
         "Esquerda e direita trocam de página. Para baixo escolhe um ajuste.",
     " (Next start.)": " (Próximo início.)",

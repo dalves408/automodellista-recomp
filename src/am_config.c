@@ -51,6 +51,8 @@ const AmOption am_options[OPT_COUNT] = {
       "Shows each frame on the monitor's refresh: no tearing. Off shows frames as they are ready." },
     { "AM_LANGUAGE", "language", AM_LANG_COUNT, 0, LANG_INI, LANG_TXT, AM_NEXT_START,
       "The game's text: messages, help and Xbox Live screens. The menus' picture labels stay English." },
+    { "AM_UNLOCK_ALL", "unlock everything", 2, 1, ON1_INI, ONOFF_TXT, AM_LIVE,
+      "Every course and car, the secret ones too, and every tuning level. Your save's own progress is kept." },
     { "AM_KEYBOARD", "keyboard play", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Drive with the keys below. A controller works alongside it either way." },
 };

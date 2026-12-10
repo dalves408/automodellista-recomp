@@ -329,3 +329,25 @@ void sub_0026B9AB(void)  /* XNetQosRelease(pxnqos) */
     am_lan_qos_release(MEM32(g_esp + 4));
     sub_0026B9AB_gen();
 }
+
+/* ── "Unlock everything" (AM_UNLOCK_ALL, F1 menu and Config.exe) ───────
+ *
+ * Guest 0x0002B270 is the game's one lock check, IsLocked(id): cdecl, id
+ * at [esp+4], eax = 1 locked / 0 available. Ids 0..0x15 are the secret
+ * course (Tamiya) and cars and makers (bits at 0x91807C), 0x16..0x20 the
+ * tuning levels (0x918080), 0x21 one more reward (0x918084). Every course,
+ * car and maker list asks it, directly or through small wrappers that
+ * tail-jump here. The game itself answers 0 for every id in network mode
+ * ([0x918DA0]+0x3A == 3); the switch does the same offline. No guest
+ * memory is written, so the unlock bits in the save stay as earned. */
+extern int  am_unlock_all(void);
+extern void sub_0002B270_gen(void);
+void sub_0002B270(void)
+{
+    if (am_unlock_all()) {
+        g_eax = 0;
+        g_esp += 4;                     /* ret (caller pops the argument) */
+        return;
+    }
+    sub_0002B270_gen();
+}

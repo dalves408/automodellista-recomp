@@ -74,6 +74,9 @@ static AmKeyMap s_keys;                       /* under s_lock */
 static unsigned char s_phys[256];             /* keys held, by the game's window */
 static unsigned char s_sent[64];              /* what each action last sent */
 static volatile LONG s_kb_on = 1;
+/* "unlock everything" (AM_UNLOCK_ALL): am_overrides.c's lock check reads it. */
+static volatile LONG s_unlock = 0;
+int am_unlock_all(void) { return s_unlock != 0; }
 
 static void keys_recompute(void)
 {
@@ -144,6 +147,7 @@ static void host_apply(int opt, int index)
     case OPT_TEXPACK: am_texpack_set_active(index == 0); break;
     case OPT_FS: if (s_game) PostMessageA(s_game, WM_AM_FULLSCREEN, (WPARAM)index, 0); break;
     case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
+    case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
     }
 }
 
@@ -516,6 +520,7 @@ void am_overlay_start(HWND game)
     am_menu_init(&host);
     am_keys_load(&s_keys);
     s_kb_on = am_opt_get(OPT_KEYBOARD, 1) == 0;
+    s_unlock = am_opt_get(OPT_UNLOCK, 1) == 0;
     xbox_executor_idle_hook = idle_pump;
     s_inited = 1;
     CloseHandle(CreateThread(NULL, 0, overlay_thread, NULL, 0, NULL));

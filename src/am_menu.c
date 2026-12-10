@@ -297,7 +297,7 @@ static void help_for(char *out, size_t n)
 static void draw_video(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
 {
     int i, x0 = s->left + am_px(f, 74), x1 = x0 + am_px(f, 470);
-    int top = s->top + am_px(f, 54), pitch = am_px(f, 32), rh = am_px(f, 29);   /* 10 rows and 2 buttons */
+    int top = s->top + am_px(f, 54), pitch = am_px(f, 29), rh = am_px(f, 27);   /* 11 rows and 2 buttons */
     for (i = 0; i < V_COUNT; i++) {
         RECT row;
         int y = top + i * pitch + (i >= V_BTN1 ? am_px(f, 8) : 0);
