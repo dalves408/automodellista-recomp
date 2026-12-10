@@ -5,6 +5,6 @@
 #define AM_VERSION_H
 #define AM_VERSION_MAJOR 1
 #define AM_VERSION_MINOR 0
-#define AM_VERSION_PATCH 8
-#define AM_VERSION_STR   "1.0.8"
+#define AM_VERSION_PATCH 9
+#define AM_VERSION_STR   "1.0.9"
 #endif
