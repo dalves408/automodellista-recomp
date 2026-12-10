@@ -80,6 +80,9 @@ set(GAME_SOURCES
     src/am_hud.c            # race HUD at the edges of a wide screen (wrappers in am_overrides.c)
     src/am_profiler.c       # RECOMP_PROFILE=1 sampling profiler
     src/am_smaa.c           # AM_AA=smaa: SMAA on the presented frame (external/smaa)
+    src/am_music.c          # custom music: the player's songs in place of the game's (music folder)
+    src/am_music_dec.c      # its decoders (external/dr_libs, external/stb)
+    src/am_music_title.c    # the player's song names on the select BGM screen
     src/am_overlay.c        # Esc and F1 menus over the game, keyboard play
     src/am_menu.c           # the settings pages (shared with Config.exe)
     src/am_ui.c             # drawing in the game's menu style (shared with Config.exe)

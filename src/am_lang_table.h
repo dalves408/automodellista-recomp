@@ -144,6 +144,8 @@
   { "Borrado.", "Effac\xC3\xA9.", "Gel\xC3\xB6scht.", "Cancellato.", "\xE8\xA7\xA3\xE9\x99\xA4\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82", "Apagado." } },
 { "Saved.",
   { "Guardado.", "Enregistr\xC3\xA9.", "Gespeichert.", "Salvato.", "\xE4\xBF\x9D\xE5\xAD\x98\xE3\x81\x97\xE3\x81\xBE\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82", "Salvo." } },
+{ "Music:",
+  { "M\xC3\xBAsica:", "Musique :", "Musik:", "Musica:", "BGM:", "M\xC3\xBAsica:" } },
 { "Could not save automodellista.ini.",
   { "No se pudo guardar automodellista.ini.", "Impossible d'enregistrer automodellista.ini.", "automodellista.ini konnte nicht gespeichert werden.", "Impossibile salvare automodellista.ini.", "automodellista.ini\xE3\x82\x92\xE4\xBF\x9D\xE5\xAD\x98\xE3\x81\xA7\xE3\x81\x8D\xE3\x81\xBE\xE3\x81\x9B\xE3\x82\x93\xE3\x81\xA7\xE3\x81\x97\xE3\x81\x9F\xE3\x80\x82", "N\xC3\xA3o foi poss\xC3\xADvel salvar automodellista.ini." } },
 { "Saved. The %s changes the next time you start the game.",

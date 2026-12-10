@@ -20,7 +20,9 @@
 #   xboxrecomp-zzzzz-pad-hidden.patch  first-controller buttons the game never sees (g_xbox_pad_hidden:
 #                                    the capture keeps RB)
 #   xboxrecomp-zzzzzzz-texq.patch    projected texture coordinates (s/q, t/q) on the CPU vertex path
-#                                    (the GPU path divides per pixel in src/am_vsh_hlsl.c); named to
+#                                    (the GPU path divides per pixel in src/am_vsh_hlsl.c)
+#   xboxrecomp-zzzzzzzz-file-remap.patch  xbox_FileRemap: a file shown to the game put together from
+#                                    pieces of other files (custom music, src/am_music.c); named to
 #                                    apply last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.

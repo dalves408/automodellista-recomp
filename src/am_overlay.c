@@ -517,6 +517,10 @@ void am_overlay_start(HWND game)
     host.keys_changed = host_keys;
     host.close = close_menu;
     host.quit = host_quit;
+    {
+        extern const char *am_music_now(char *buf, size_t n);
+        host.music_now = am_music_now;
+    }
     am_menu_init(&host);
     am_keys_load(&s_keys);
     s_kb_on = am_opt_get(OPT_KEYBOARD, 1) == 0;

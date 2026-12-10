@@ -1,0 +1,265 @@
+# xbox_FileRemap: a file shown to the game with other contents, put together from pieces of other
+# files as the game reads it (custom music: afs00.afs with the player's songs, src/am_music.c). The
+# handles opened on it read the pieces and report its size, as do the attribute and directory queries.
+# Named to apply last.
+diff --git a/src/kernel/kernel_file.c b/src/kernel/kernel_file.c
+--- a/src/kernel/kernel_file.c
++++ b/src/kernel/kernel_file.c
+@@ -242,6 +242,149 @@ int xbox_host_parent_exists(const xbox_host_char *host_path)
+     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY);
+ }
+ 
++/* ---- Remapped files (xbox_FileRemap) ------------------------------------------------------------------------------
++ * A file the game is shown with other contents, put together from pieces of files on the drive: e.g. a sound archive
++ * with some of its tracks swapped for the player's own songs. The file on the drive is not changed. The game sees the
++ * remapped size and contents through the handles it opens on that file; everything else about it is the file's own.
++ * The pieces are read when the game reads them, so nothing is held in memory. Set up before the game starts. */
++#define RM_FILES        4
++#define RM_HANDLES      64
++typedef struct {
++    WCHAR path[MAX_PATH];               /* full path, for the attribute and directory queries */
++    WCHAR name[MAX_PATH];               /* its file name */
++    DWORD vol, hi, lo;                  /* its identity, to know its handles */
++    unsigned long long size;
++    xbox_remap_seg *segs;
++    int nsegs;
++    HANDLE *src;                        /* the pieces' files, opened once */
++    int nsrc;
++} rm_file;
++static rm_file s_rm[RM_FILES];
++static volatile LONG s_rm_count;
++static struct { HANDLE h; rm_file *f; } s_rm_open[RM_HANDLES];
++static SRWLOCK s_rm_lock = SRWLOCK_INIT;
++
++int xbox_FileRemap(const char *path, unsigned long long size, const xbox_remap_seg *segs, int nsegs,
++                   const char *const *sources, int nsources)
++{
++    rm_file *f;
++    BY_HANDLE_FILE_INFORMATION bi;
++    WCHAR wpath[MAX_PATH], *slash;
++    HANDLE h;
++    int i;
++    if (s_rm_count >= RM_FILES || !path || nsegs <= 0 || nsources <= 0) return 0;
++    MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
++    f = &s_rm[s_rm_count];
++    memset(f, 0, sizeof *f);
++    if (!GetFullPathNameW(wpath, MAX_PATH, f->path, NULL)) return 0;
++    slash = wcsrchr(f->path, L'\\');
++    wcscpy_s(f->name, MAX_PATH, slash ? slash + 1 : f->path);
++    h = CreateFileW(f->path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
++    if (h == INVALID_HANDLE_VALUE) return 0;
++    i = GetFileInformationByHandle(h, &bi);
++    CloseHandle(h);
++    if (!i) return 0;
++    f->vol = bi.dwVolumeSerialNumber; f->hi = bi.nFileIndexHigh; f->lo = bi.nFileIndexLow;
++    f->segs = (xbox_remap_seg *)malloc(sizeof *segs * (size_t)nsegs);
++    f->src = (HANDLE *)calloc((size_t)nsources, sizeof(HANDLE));
++    if (!f->segs || !f->src) { free(f->segs); free(f->src); return 0; }
++    memcpy(f->segs, segs, sizeof *segs * (size_t)nsegs);
++    for (i = 0; i < nsources; i++) {
++        WCHAR w[MAX_PATH];
++        MultiByteToWideChar(CP_ACP, 0, sources[i], -1, w, MAX_PATH);
++        f->src[i] = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
++                                FILE_FLAG_RANDOM_ACCESS, NULL);
++        if (f->src[i] == INVALID_HANDLE_VALUE) {
++            xbox_log(XBOX_LOG_ERROR, XBOX_LOG_FILE, "xbox_FileRemap: %s cannot be opened", sources[i]);
++            while (i-- > 0) CloseHandle(f->src[i]);
++            free(f->segs); free(f->src);
++            return 0;
++        }
++    }
++    f->nsegs = nsegs; f->nsrc = nsources; f->size = size;
++    InterlockedIncrement(&s_rm_count);
++    xbox_log(XBOX_LOG_INFO, XBOX_LOG_FILE, "xbox_FileRemap: %s, %llu bytes in %d pieces", path, size, nsegs);
++    return 1;
++}
++
++static rm_file *rm_for_handle(HANDLE h)
++{
++    rm_file *f = NULL;
++    int i;
++    if (!s_rm_count) return NULL;
++    AcquireSRWLockShared(&s_rm_lock);
++    for (i = 0; i < RM_HANDLES; i++) if (s_rm_open[i].h == h) { f = s_rm_open[i].f; break; }
++    ReleaseSRWLockShared(&s_rm_lock);
++    return f;
++}
++
++/* A handle just opened: remember it if it is a remapped file's. */
++static void rm_opened(HANDLE h)
++{
++    BY_HANDLE_FILE_INFORMATION bi;
++    LONG i;
++    int j;
++    if (!s_rm_count || !GetFileInformationByHandle(h, &bi)) return;
++    for (i = 0; i < s_rm_count; i++)
++        if (s_rm[i].vol == bi.dwVolumeSerialNumber && s_rm[i].hi == bi.nFileIndexHigh && s_rm[i].lo == bi.nFileIndexLow) {
++            AcquireSRWLockExclusive(&s_rm_lock);
++            for (j = 0; j < RM_HANDLES; j++) if (!s_rm_open[j].h) { s_rm_open[j].h = h; s_rm_open[j].f = &s_rm[i]; break; }
++            ReleaseSRWLockExclusive(&s_rm_lock);
++            if (j == RM_HANDLES) xbox_log(XBOX_LOG_WARN, XBOX_LOG_FILE, "xbox_FileRemap: too many handles, one sees the file as it is");
++            return;
++        }
++}
++
++static void rm_closed(HANDLE h)
++{
++    int i;
++    if (!s_rm_count) return;
++    AcquireSRWLockExclusive(&s_rm_lock);
++    for (i = 0; i < RM_HANDLES; i++) if (s_rm_open[i].h == h) { s_rm_open[i].h = NULL; s_rm_open[i].f = NULL; }
++    ReleaseSRWLockExclusive(&s_rm_lock);
++}
++
++static rm_file *rm_for_path(const WCHAR *path)
++{
++    WCHAR full[MAX_PATH];
++    LONG i;
++    if (!s_rm_count || !GetFullPathNameW(path, MAX_PATH, full, NULL)) return NULL;
++    for (i = 0; i < s_rm_count; i++) if (!_wcsicmp(full, s_rm[i].path)) return &s_rm[i];
++    return NULL;
++}
++
++/* Bytes [off, off+len) of the remapped file into buf; the count read. */
++static DWORD rm_read(rm_file *f, unsigned long long off, void *buf, DWORD len)
++{
++    DWORD done = 0;
++    int lo = 0, hi = f->nsegs - 1;
++    if (off >= f->size) return 0;
++    if (len > f->size - off) len = (DWORD)(f->size - off);
++    while (lo < hi) {                   /* the last piece that starts at or before off */
++        int mid = (lo + hi + 1) / 2;
++        if (f->segs[mid].voff <= off) lo = mid; else hi = mid - 1;
++    }
++    while (done < len && lo < f->nsegs) {
++        const xbox_remap_seg *s = &f->segs[lo];
++        unsigned long long in = off + done - s->voff;
++        DWORD want, got = 0;
++        if (in >= s->len) { lo++; continue; }
++        want = (DWORD)(s->len - in < len - done ? s->len - in : len - done);
++        if (s->src < 0 || s->src >= f->nsrc) memset((uint8_t *)buf + done, 0, want);
++        else {
++            OVERLAPPED ov;
++            unsigned long long at = s->soff + in;
++            memset(&ov, 0, sizeof ov);
++            ov.Offset = (DWORD)at; ov.OffsetHigh = (DWORD)(at >> 32);
++            if (!ReadFile(f->src[s->src], (uint8_t *)buf + done, want, &got, &ov)) got = 0;
++            if (got < want) memset((uint8_t *)buf + done + got, 0, want - got);
++        }
++        done += want;
++        lo++;
++    }
++    return done;
++}
++
+ /* Translate an Xbox OBJECT_ATTRIBUTES path to a Win32 wide path */
+ static BOOL translate_obj_path(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes,
+                                WCHAR* win_path, DWORD buf_size)
+@@ -410,6 +553,8 @@ NTSTATUS __stdcall xbox_NtCreateFile(
+     }
+ 
+     *FileHandle = h;
++    if (!(CreateOptions & XBOX_FILE_DIRECTORY_FILE))
++        rm_opened(h);
+     if (IoStatusBlock) {
+         IoStatusBlock->Status = STATUS_SUCCESS;
+         IoStatusBlock->Information = (CreateDisposition == XBOX_FILE_CREATE) ? 2 : 1;
+@@ -440,6 +585,27 @@ NTSTATUS __stdcall xbox_NtReadFile(
+         return st;
+     }
+ 
++    {   /* a remapped file: its pieces (the handle's own position moves past them, as it would) */
++        rm_file *rf = rm_for_handle(FileHandle);
++        if (rf) {
++            LARGE_INTEGER pos, zero;
++            zero.QuadPart = 0;
++            if (ByteOffset && ByteOffset->QuadPart >= 0) pos = *ByteOffset;
++            else if (!SetFilePointerEx(FileHandle, zero, &pos, FILE_CURRENT)) pos.QuadPart = 0;
++            bytes_read = rm_read(rf, (unsigned long long)pos.QuadPart, Buffer, Length);
++            pos.QuadPart += bytes_read;
++            SetFilePointerEx(FileHandle, pos, NULL, FILE_BEGIN);
++            IoStatusBlock->Information = bytes_read;
++            if (bytes_read == 0 && Length > 0) {
++                IoStatusBlock->Status = STATUS_END_OF_FILE;
++                return STATUS_END_OF_FILE;
++            }
++            IoStatusBlock->Status = STATUS_SUCCESS;
++            if (Event) SetEvent(Event);
++            return STATUS_SUCCESS;
++        }
++    }
++
+     overwrite_settle(FileHandle);
+     if (ByteOffset && ByteOffset->QuadPart >= 0) {
+         memset(&ov, 0, sizeof(ov));
+@@ -522,6 +688,7 @@ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle)
+             return STATUS_SUCCESS;
+         overwrite_settle(Handle);
+         xbox_dir_context_drop(Handle);
++        rm_closed(Handle);
+         CloseHandle(Handle);
+         return STATUS_SUCCESS;
+     }
+@@ -628,6 +795,13 @@ NTSTATUS __stdcall xbox_NtQueryInformationFile(
+             info->AllocationSize.QuadPart = ((LONGLONG)fi.nFileSizeHigh << 32) | fi.nFileSizeLow;
+             info->AllocationSize.QuadPart = (info->AllocationSize.QuadPart + 4095) & ~4095LL;
+             info->EndOfFile.QuadPart = ((LONGLONG)fi.nFileSizeHigh << 32) | fi.nFileSizeLow;
++            {
++                rm_file *rf = rm_for_handle(FileHandle);
++                if (rf) {
++                    info->EndOfFile.QuadPart = (LONGLONG)rf->size;
++                    info->AllocationSize.QuadPart = ((LONGLONG)rf->size + 4095) & ~4095LL;
++                }
++            }
+             info->NumberOfLinks = fi.nNumberOfLinks;
+             info->DeletePending = FALSE;
+             info->Directory = (fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? TRUE : FALSE;
+@@ -659,6 +833,10 @@ NTSTATUS __stdcall xbox_NtQueryInformationFile(
+             info->LastWriteTime.HighPart  = fi.ftLastWriteTime.dwHighDateTime;
+             info->ChangeTime = info->LastWriteTime;
+             info->EndOfFile.QuadPart = ((LONGLONG)fi.nFileSizeHigh << 32) | fi.nFileSizeLow;
++            {
++                rm_file *rf = rm_for_handle(FileHandle);
++                if (rf) info->EndOfFile.QuadPart = (LONGLONG)rf->size;
++            }
+             info->AllocationSize.QuadPart = (info->EndOfFile.QuadPart + 4095) & ~4095LL;
+             info->FileAttributes = fi.dwFileAttributes;
+             IoStatusBlock->Status = STATUS_SUCCESS;
+@@ -888,6 +1066,10 @@ NTSTATUS __stdcall xbox_NtQueryFullAttributesFile(
+     FileInformation->LastWriteTime.HighPart  = fad.ftLastWriteTime.dwHighDateTime;
+     FileInformation->ChangeTime = FileInformation->LastWriteTime;
+     FileInformation->EndOfFile.QuadPart = ((LONGLONG)fad.nFileSizeHigh << 32) | fad.nFileSizeLow;
++    {
++        rm_file *rf = rm_for_path(win_path);
++        if (rf) FileInformation->EndOfFile.QuadPart = (LONGLONG)rf->size;
++    }
+     FileInformation->AllocationSize.QuadPart = (FileInformation->EndOfFile.QuadPart + 4095) & ~4095LL;
+     FileInformation->FileAttributes = fad.dwFileAttributes;
+     return STATUS_SUCCESS;
+@@ -1043,6 +1225,11 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
+     entry->LastWriteTime.HighPart = ctx->find_data.ftLastWriteTime.dwHighDateTime;
+     entry->ChangeTime = entry->LastWriteTime;
+     entry->EndOfFile.QuadPart = ((LONGLONG)ctx->find_data.nFileSizeHigh << 32) | ctx->find_data.nFileSizeLow;
++    {   /* a remapped file, known here by its name alone */
++        LONG r;
++        for (r = 0; r < s_rm_count; r++)
++            if (!_wcsicmp(ctx->find_data.cFileName, s_rm[r].name)) entry->EndOfFile.QuadPart = (LONGLONG)s_rm[r].size;
++    }
+     entry->AllocationSize.QuadPart = (entry->EndOfFile.QuadPart + 4095) & ~4095LL;
+     entry->FileAttributes = ctx->find_data.dwFileAttributes;
+     entry->FileNameLength = name_len;
+diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
+--- a/src/kernel/kernel.h
++++ b/src/kernel/kernel.h
+@@ -725,6 +725,11 @@ NTSTATUS __stdcall xbox_NtWriteFile(
+ 
+ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle);
+ void xbox_dir_context_drop(HANDLE FileHandle);
++/* A file shown to the game with other contents (Windows): voff..voff+len of it is read from sources[src] at soff,
++ * or is zeros when src < 0. segs in order, covering 0..size. The file itself is not changed. */
++typedef struct { unsigned long long voff, len, soff; int src; } xbox_remap_seg;
++int xbox_FileRemap(const char *path, unsigned long long size, const xbox_remap_seg *segs, int nsegs,
++                   const char *const *sources, int nsources);
+ 
+ NTSTATUS __stdcall xbox_NtDeleteFile(PXBOX_OBJECT_ATTRIBUTES ObjectAttributes);
+ 

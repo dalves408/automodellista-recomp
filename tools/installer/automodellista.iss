@@ -74,6 +74,8 @@ Source: "..\..\external\SDL3\LICENSE.txt"; DestDir: "{app}"; DestName: "SDL3-LIC
 ; the license (GPL v3) and the third-party notices go with the program
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
+; custom music: how to add your own songs; the songs and music.ini in that folder are the player's and are left alone
+Source: "music\README.md"; DestDir: "{app}\music"; Flags: ignoreversion
 ; the import tool only runs during setup; it is not installed
 Source: "{#BuildDir}\am_import.exe"; DestDir: "{tmp}"; Flags: ignoreversion deleteafterinstall
 #ifdef HasTextures

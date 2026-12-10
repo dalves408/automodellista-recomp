@@ -993,6 +993,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
         xbox_path_init(YOUR_GAME_DIR, resolve_save_dir());
     }
+    /* Custom music: the player's songs from the music folder in the game's music archive, before the game opens it. */
+    { extern void am_music_init(const char *game_dir, const char *save_dir); am_music_init(YOUR_GAME_DIR, resolve_save_dir()); }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */
     printf("Initializing kernel bridge...\n");

@@ -420,6 +420,16 @@ void am_menu_draw(HDC dc, int w, int h)
         x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[i]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
     }
     am_ui_legend(dc, &f, s.right - am_px(&f, 60), s.top + am_px(&f, 12), T("ok"), s_host.in_game ? T("back") : NULL);
+    if (s_host.music_now) {                       /* the song playing, above the panel's right end */
+        char now[64], line[96];
+        const char *m = s_host.music_now(now, sizeof now);
+        RECT mr;
+        if (m) {
+            snprintf(line, sizeof line, "%s %s", T("Music:"), m);
+            SetRect(&mr, x, s.top - am_px(&f, 30), s.right - am_px(&f, 30), s.top - am_px(&f, 4));
+            am_ui_text(dc, f.small, AM_C_WHITE, &mr, line, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        }
+    }
 
     if (s_page == PAGE_VIDEO) draw_video(dc, &f, &s, all.left, all.right);
     else draw_controls(dc, &f, &s);

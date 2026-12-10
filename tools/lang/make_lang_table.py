@@ -199,6 +199,7 @@ ROWS = [
       "すべてのキーを初期設定に戻しました。")),
     ("Cleared.", ("Borrado.", "Effacé.", "Gelöscht.", "Cancellato.", "解除しました。")),
     ("Saved.", ("Guardado.", "Enregistré.", "Gespeichert.", "Salvato.", "保存しました。")),
+    ("Music:", ("Música:", "Musique :", "Musik:", "Musica:", "BGM:")),
     ("Could not save automodellista.ini.",
      ("No se pudo guardar automodellista.ini.", "Impossible d'enregistrer automodellista.ini.",
       "automodellista.ini konnte nicht gespeichert werden.", "Impossibile salvare automodellista.ini.",
@@ -318,7 +319,7 @@ PT = {
     "Close this window. Everything is saved already.": "Fecha esta janela. Tudo já está salvo.",
     "Put every key back the way it came.": "Volta todas as teclas ao padrão.",
     "Every key is back to its default.": "Todas as teclas voltaram ao padrão.",
-    "Cleared.": "Apagado.", "Saved.": "Salvo.",
+    "Cleared.": "Apagado.", "Saved.": "Salvo.", "Music:": "Música:",
     "Could not save automodellista.ini.": "Não foi possível salvar automodellista.ini.",
     "Saved. The %s changes the next time you start the game.":
         "Salvo. %s muda na próxima vez que você iniciar o jogo.",

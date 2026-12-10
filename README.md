@@ -72,6 +72,7 @@ newest one to a bug report.
 - **System Link**: races between PCs on your network, a mode the game never had.
 - **Xbox Live** through [Insignia](https://insignia.live).
 - Optional **4x hi-res texture pack**; keyboard play and any controller SDL knows.
+- **Custom music**: your own songs in place of the game's, from a folder beside the exe.
 
 ## About
 
@@ -322,6 +323,25 @@ speaker yet; corrections are welcome on the
 and `spanish_strings.py` dump the game's text from your own disc into `work/lang` (git-ignored), `pt_check.py`
 checks codes, spacing and line lengths, and `make_pt.py` packs the translation and makes `src/am_lang_pt.h`.
 
+### Custom music
+
+Put .mp3, .ogg, .wav or .adx files in the `music` folder beside the exe, named after the song they replace and
+the name to show for them: `BGM 04 - My Song.mp3` replaces race song BGM 04 (the number on the select BGM
+screen) and shows "My Song" there, `main_menu.ogg` the main menu's music. The select BGM screen's names are a
+picture; `src/am_music_title.c` redraws it with the player's names when the game loads it. `music\README.md`, installed with the game
+(`tools/installer/music/README.md`), lists every name. A race song loops for as long as the race runs and also
+replaces the remix room's full version of it, which plays once. `music.ini` in that
+folder sets a loop point and the volume per song; .ogg LOOPSTART tags are read. Each song is made as loud as
+the track it replaces (BS.1770 loudness, gated), with a look-ahead limiter against clipping. The F1 menu shows the song playing.
+
+How it works (`src/am_music.c`): at start each song is decoded (dr_wav, dr_mp3, stb_vorbis), resampled to 48 kHz
+stereo and encoded to CRI ADX like the game's own, and kept in `SaveData\music_cache`. The game is shown an
+`afs00.afs` put together from the original file and those songs as it reads it (`xbox_FileRemap`,
+`patches/xboxrecomp-zzzzzzzz-file-remap.patch`), so the game's files are not changed. The game's CRI library
+finds an entry by adding up the sizes of the entries before it, so every entry after a new song moves and the
+archive's table is rewritten to match. Which entry plays where: the race BGM picker `sub_00013760`, the remix
+room's table at 0x3A2348, and the BGM channel's entry at 0x32A480 (set by `sub_000136D0`).
+
 ### Dumping the textures (for a hi-res texture pack)
 
 `AM_TEX_DUMP=1` saves every texture the game shows, once, as a PNG in
@@ -559,6 +579,8 @@ src/am_profiler.c        sampling profiler (and AM_HITCH_PROFILE)
 src/am_smaa.c            AM_AA=smaa: SMAA on the presented frame
 src/am_texpack.c         hi-res texture packs (textures\ next to the exe)
 src/am_texdump.c         AM_TEX_DUMP: every texture the game shows, as PNGs
+src/am_music.c           custom music: the music folder's songs in the game's music archive
+src/am_music_title.c     custom music: the player's song names on the select BGM screen
 tools/textures/          extract every texture from the disc, make pack files
 src/am_overlay.c         Esc and F1 menus over the game, pause, keyboard play
 src/am_menu.c            the settings pages (shared by the F1 menu and Config.exe)
@@ -580,6 +602,7 @@ patches/                 changes to the toolkit
 external/xboxrecomp      toolkit submodule
 external/SDL3            SDL3 3.4.20 SDK (headers, x64 import lib, DLL; zlib license)
 external/smaa            SMAA shader and lookup textures (iryoku/smaa; MIT license, LICENSE.txt)
+external/dr_libs, stb    audio decoders for custom music (public domain or MIT-0)
 docs/NOTES.md            engineering notes
 docs/ROADMAP.md          what's next
 docs/reference/          widescreen/HUD research notes

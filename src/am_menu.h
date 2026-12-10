@@ -17,6 +17,7 @@ typedef struct {
     void (*close)(void);                          /* "back to game" / "close" */
     void (*quit)(void);                           /* "quit game" (game) */
     void (*play)(void);                           /* "play" (Config.exe) */
+    const char *(*music_now)(char *buf, size_t n); /* the song playing (game), NULL: none known */
 } AmMenuHost;
 
 void am_menu_init(const AmMenuHost *host);
