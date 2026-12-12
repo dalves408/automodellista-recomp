@@ -130,8 +130,29 @@ static void sha_end(Sha *s, unsigned char out[32])
     BCryptCloseAlgorithmProvider(s->alg, 0);
 }
 
+/* The disc's three XBEs as manifest.h has them carry extract-xiso's "media patch": one byte, a jge (0x7D) after a
+ * media check turned into a jmp (0xEB). The manifest was made from such a copy, and the game was recompiled and
+ * tested from it, so a clean dump of the disc (Redump d5b510ed, default.xbe SHA-1 4094e271...) gets that byte set
+ * as it is copied, only where the 8 bytes around it are the disc's: the files end up the same as the manifest's,
+ * and an image that already has the patch is left as it is (issue 12). */
+static const struct { const char *path; unsigned long long at; } k_media[] = {
+    { "default.xbe", 0x16B91A }, { "update.xbe", 0x8E8C }, { "dashupdate.xbe", 0xC64E },
+};
+static const unsigned char k_media_clean[8] = { 0xE8, 0xCA, 0xFD, 0xFF, 0xFF, 0x85, 0xC0, 0x7D };
+static int g_media_fixed;           /* the last copy_checked set the media patch's byte */
+
+static void media_patch(int i, unsigned long long pos, unsigned char *buf, DWORD n)
+{
+    int k;
+    for (k = 0; k < (int)(sizeof k_media / sizeof k_media[0]); k++) {
+        unsigned long long at = k_media[k].at;
+        if (_stricmp(MANIFEST[i].path, k_media[k].path) || at < pos || at + 8 > pos + n) continue;
+        if (!memcmp(buf + (at - pos), k_media_clean, 8)) { buf[at - pos + 7] = 0xEB; g_media_fixed = 1; }
+    }
+}
+
 /* len bytes from `in` (positioned) to entry i in g_dest, or only hashed (write 0). 1 ok and the hash matches, 0 the
- * hash or size is wrong, -1 cannot write. */
+ * hash or size is wrong, -1 cannot write. A clean XBE gets the media patch's byte (above). */
 static int copy_checked(HANDLE in, unsigned long long len, int i, int write, int count)
 {
     static unsigned char buf[1 << 20];
@@ -141,6 +162,7 @@ static int copy_checked(HANDLE in, unsigned long long len, int i, int write, int
     unsigned long long left = len;
     DWORD n, w;
     Sha s;
+    g_media_fixed = 0;
     if (!sha_begin(&s)) return -1;
     if (write) {
         entry_path(g_dest, i, dst);
@@ -151,6 +173,7 @@ static int copy_checked(HANDLE in, unsigned long long len, int i, int write, int
     while (left) {
         DWORD want = left > sizeof buf ? (DWORD)sizeof buf : (DWORD)left;
         if (!ReadFile(in, buf, want, &n, NULL) || n == 0) break;
+        media_patch(i, len - left, buf, n);
         BCryptHashData(s.h, buf, n, 0);
         if (out != INVALID_HANDLE_VALUE && (!WriteFile(out, buf, n, &w, NULL) || w != n)) {
             CloseHandle(out); DeleteFileW(dst); sha_end(&s, got); return -1;
@@ -167,7 +190,7 @@ static int copy_checked(HANDLE in, unsigned long long len, int i, int write, int
 /* Why the disc's default.xbe is not the supported one, for the error line (Setup and RecompLauncher show it): its
  * size and SHA-1 beside the retail disc's, so a report says what the player has. */
 #define RETAIL_DISC "Auto Modellista (USA, Japan), Redump CRC d5b510ed"
-#define RETAIL_XBE_SHA1 "c462d414e535dd4643eba9c0fc71795e2b6b3fb0"
+#define RETAIL_XBE_SHA1 "4094e271290350248b06af87826896ffa84f2554"   /* as on the disc; with extract-xiso's media patch c462d414... */
 static char g_xbe_why[512];
 
 static void xbe_differs(HANDLE in, unsigned long long size)
@@ -194,8 +217,8 @@ static void xbe_differs(HANDLE in, unsigned long long size)
     }
     sprintf_s(g_xbe_why, sizeof g_xbe_why,
               "This disc's default.xbe is not the retail one: it is %llu bytes, SHA-1 %s (the supported disc, "
-              RETAIL_DISC ", has %llu bytes, SHA-1 " RETAIL_XBE_SHA1 "). A copy patched to run from a hard drive, "
-              "or with a title update, will not install: use a clean dump of the disc.",
+              RETAIL_DISC ", has %llu bytes, SHA-1 " RETAIL_XBE_SHA1 "; extract-xiso's media patch is fine). "
+              "A copy with any other patch, or with a title update, will not install: use a clean dump of the disc.",
               size, hex, MANIFEST[manifest_xbe()].size);
 }
 
@@ -206,14 +229,16 @@ static void xbe_missing(void)
               RETAIL_DISC ").");
 }
 
-static int file_ok(const WCHAR *path, int i, int count)
+/* strict: the file must be right as it is (a game folder kept without copying); else a clean XBE is right too (a
+ * source folder: it gets the media patch as it is copied). */
+static int file_ok(const WCHAR *path, int i, int count, int strict)
 {
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
     LARGE_INTEGER sz;
     int ok = 0;
     if (f == INVALID_HANDLE_VALUE) return 0;
     if (GetFileSizeEx(f, &sz) && (unsigned long long)sz.QuadPart == MANIFEST[i].size)
-        ok = copy_checked(f, MANIFEST[i].size, i, 0, count) == 1;
+        ok = copy_checked(f, MANIFEST[i].size, i, 0, count) == 1 && !(strict && g_media_fixed);
     CloseHandle(f);
     return ok;
 }
@@ -225,7 +250,7 @@ static void reuse_existing(const WCHAR *dir)
     WCHAR p[MAX_PATH], q[MAX_PATH];
     for (i = 0; i < MANIFEST_COUNT; i++) {
         entry_path(dir, i, p);
-        if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES || !file_ok(p, i, 1)) continue;
+        if (GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES || !file_ok(p, i, 1, 1)) continue;
         if (_wcsicmp(dir, g_dest)) {                 /* from the old folder into the staging one */
             entry_path(g_dest, i, q);
             if (!make_dirs_for(q) || !CopyFileW(p, q, FALSE)) continue;
@@ -373,7 +398,7 @@ static int import_folder(const WCHAR *source)
     int i, missing = 0, x = manifest_xbe();
     if (!find_root(source, root)) { xbe_missing(); printf("ERROR %s\n", g_xbe_why); return 4; }
     entry_path(root, x, t);
-    if (!file_ok(t, x, 0)) {
+    if (!file_ok(t, x, 0, 0)) {
         HANDLE f = CreateFileW(t, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
         LARGE_INTEGER sz;
         if (f != INVALID_HANDLE_VALUE && GetFileSizeEx(f, &sz)) xbe_differs(f, (unsigned long long)sz.QuadPart);
@@ -533,7 +558,7 @@ static int sdk_prepare(const WCHAR *source, const WCHAR *destination)
         for (i = 0; i < MANIFEST_COUNT && all; i++) {
             WCHAR p[MAX_PATH];
             entry_path(dest, i, p);
-            all = file_ok(p, i, 1);
+            all = file_ok(p, i, 1, 1);
         }
         g_text = "Copying game files";
         if (all) {
