@@ -8,6 +8,7 @@
  */
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "recomp/gen/recomp_types.h"
@@ -350,4 +351,31 @@ void sub_0002B270(void)
         return;
     }
     sub_0002B270_gen();
+}
+
+/* CRI's error handler, guest 0x001237D0: `jmp $`. The game registers it at
+ * sound setup (sub_00014450 -> sub_001237E0 -> sub_001B79F0, slot
+ * 0x795A98); CRI formats every error message at 0x956FC0 and calls it as
+ * handler(arg, message) (sub_001B7340, sub_001B7390, sub_001B73C0). The
+ * game's handler spins forever, so any CRI error hung the thread that
+ * reported it: the picture stopped with the game loop still running (on
+ * Proton, issue 11; "adxm_goto_mwidle_border" in docs/NOTES.md). Log the
+ * message and return, which is what CRI does with no handler set: the
+ * caller goes on. */
+__declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+void sub_001237D0(void)
+{
+    static volatile long told;
+    uint32_t msg = MEM32(g_esp + 8);
+    char text[160];
+    int i;
+    for (i = 0; i < (int)sizeof text - 1; i++) {
+        char c = msg ? (char)MEM8(msg + (uint32_t)i) : 0;
+        if (!c) break;
+        text[i] = (c == '\n' || c == '\r') ? ' ' : c;
+    }
+    text[i] = 0;
+    if (told++ < 50)
+        fprintf(stderr, "[ADX] CRI error (thread %lu), the game goes on: %s\n", GetCurrentThreadId(), text);
+    g_esp += 4;                         /* ret (the caller pops the arguments) */
 }
