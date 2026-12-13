@@ -48,6 +48,7 @@
 #include "am_smaa.h"
 #include "am_texdump.h"
 #include "am_texpack.h"
+#include "am_wheel.h"
 
 int am_music_named(void);                  /* am_music.c: the select BGM screen's names */
 uint32_t *am_music_title_sheet(uint64_t h, uint64_t hi, const uint32_t *src, uint32_t w, uint32_t hh, int *scale);
@@ -3292,6 +3293,7 @@ static void shot_maybe(Target *t)
     s_frame_wide_prev = s_frame_wide;
     s_frame_wide = 0;
     capture_flip(t);
+    am_wheel_frame();
     if (every < 0) {
         const char *d = getenv("AM_SHOT_DIR"), *e = getenv("AM_SHOT_EVERY"), *k = getenv("AM_SHOT_KEEP");
         every = 0;

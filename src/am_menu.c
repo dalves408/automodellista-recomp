@@ -8,8 +8,8 @@
 #include "am_lang.h"
 #include "am_ui.h"
 
-enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_COUNT };
-static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls" };
+enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_COUNT };
+static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel" };
 
 /* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, the
  * actions, "restore defaults". */
@@ -20,6 +20,8 @@ static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls" };
 #define C_ACTION0  1
 #define C_DEFAULTS (am_action_count + 1)
 #define C_COUNT    (am_action_count + 2)
+/* WHEEL: the wheel options, one row each. */
+#define W_COUNT    (OPT_COUNT - OPT_WHEEL)
 
 static AmMenuHost s_host;
 static int s_page, s_sel, s_slot, s_listen;
@@ -33,7 +35,7 @@ static int s_hover = -1, s_hover_slot = -1;
 static RECT s_tab_r[PAGE_COUNT];
 static RECT s_item_r[64], s_prev_r[64], s_next_r[64], s_slot_r[64][AM_KEY_SLOTS];
 
-static int item_count(void) { return s_page == PAGE_VIDEO ? V_COUNT : C_COUNT; }
+static int item_count(void) { return s_page == PAGE_VIDEO ? V_COUNT : s_page == PAGE_WHEEL ? W_COUNT : C_COUNT; }
 
 void am_menu_init(const AmMenuHost *host)
 {
@@ -115,6 +117,7 @@ static void activate(void)
         else if (s_sel == V_BTN2) { if (s_host.in_game) { if (s_host.quit) s_host.quit(); } else if (s_host.close) s_host.close(); }
         return;
     }
+    if (s_page == PAGE_WHEEL) { nudge(OPT_WHEEL + s_sel, 1); return; }
     if (s_sel == C_KEYBOARD) nudge(OPT_KEYBOARD, 1);
     else if (s_sel == C_DEFAULTS) {
         am_keys_defaults(&s_map);
@@ -148,7 +151,9 @@ static void sideways(int dir)
     if (s_sel < 0) { set_page(s_page + dir); return; }
     if (s_page == PAGE_VIDEO) {
         if (s_sel < OPT_VIDEO_COUNT) nudge(s_sel, dir);
-    } else if (s_sel == C_KEYBOARD)
+    } else if (s_page == PAGE_WHEEL)
+        nudge(OPT_WHEEL + s_sel, dir);
+    else if (s_sel == C_KEYBOARD)
         nudge(OPT_KEYBOARD, dir);
     else if (s_sel >= C_ACTION0 && s_sel < C_DEFAULTS)
         s_slot = dir > 0 ? 1 : 0;
@@ -259,7 +264,9 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
         return 1;
     }
     {
-        int opt = s_page == PAGE_VIDEO ? (item < OPT_VIDEO_COUNT ? item : -1) : (item == C_KEYBOARD ? OPT_KEYBOARD : -1);
+        int opt = s_page == PAGE_VIDEO ? (item < OPT_VIDEO_COUNT ? item : -1)
+                : s_page == PAGE_WHEEL ? OPT_WHEEL + item
+                : (item == C_KEYBOARD ? OPT_KEYBOARD : -1);
         if (opt >= 0) {
             if (msg == WM_RBUTTONDOWN || PtInRect(&s_prev_r[item], p)) nudge(opt, -1);
             else nudge(opt, 1);
@@ -285,6 +292,11 @@ static void help_for(char *out, size_t n)
         else
             snprintf(out, n, "%s", T(s_host.in_game ? "Leave Auto Modellista. Asks once more."
                                                      : "Close this window. Everything is saved already."));
+        return;
+    }
+    if (s_page == PAGE_WHEEL) {
+        const AmOption *o = &am_options[OPT_WHEEL + s_sel];
+        snprintf(out, n, "%s%s", T(o->help), o->when == AM_NEXT_START && s_host.in_game ? T(" (Next start.)") : "");
         return;
     }
     if (s_sel == C_KEYBOARD) snprintf(out, n, "%s", T(am_options[OPT_KEYBOARD].help));
@@ -317,6 +329,56 @@ static void draw_video(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int 
                                         : (s_host.in_game ? "quit game" : "close");
             am_ui_button(dc, f, &row, T(t), i == s_sel, i == s_hover && i != s_sel, i == s_sel ? rail_l : 0, rail_r);
         }
+    }
+}
+
+/* WHEEL: the wheel found and where its steering is, then the options. */
+static void draw_wheel(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
+{
+    int i, x0 = s->left + am_px(f, 74), x1 = x0 + am_px(f, 470);
+    int top = s->top + am_px(f, 92), pitch = am_px(f, 29), rh = am_px(f, 27);
+    char line[160];
+    RECT st;
+    double steer = 0;
+    int have = 0;
+    if (s_host.wheel_now) {
+        char name[96];
+        have = s_host.wheel_now(name, sizeof name, &steer);
+        if (have) snprintf(line, sizeof line, "%s %s", T("Wheel:"), name);
+        else snprintf(line, sizeof line, "%s", T("No wheel found. Plug it in; it is picked up within a second."));
+    } else
+        snprintf(line, sizeof line, "%s", T("The wheel is found when the game starts."));
+    SetRect(&st, x0, s->top + am_px(f, 46), x1, s->top + am_px(f, 68));
+    am_ui_text(dc, f->small, AM_C_NAVY, &st, line, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if (have) {   /* the steering the game gets: a bar, centre mark, full lock at the ends */
+        RECT bar, fill;
+        HBRUSH bg = CreateSolidBrush(RGB(160, 166, 206)), fg = CreateSolidBrush(AM_C_GOLD), mk = CreateSolidBrush(AM_C_NAVY);
+        int cx, w;
+        if (steer < -1) steer = -1;
+        if (steer > 1) steer = 1;
+        SetRect(&bar, x0, s->top + am_px(f, 70), x1, s->top + am_px(f, 80));
+        cx = (bar.left + bar.right) / 2;
+        w = (int)(steer * (bar.right - bar.left) / 2);
+        FillRect(dc, &bar, bg);
+        SetRect(&fill, w < 0 ? cx + w : cx, bar.top, w < 0 ? cx : cx + w, bar.bottom);
+        FillRect(dc, &fill, fg);
+        SetRect(&fill, cx - 1, bar.top - am_px(f, 2), cx + 1, bar.bottom + am_px(f, 2));
+        FillRect(dc, &fill, mk);
+        DeleteObject(bg); DeleteObject(fg); DeleteObject(mk);
+    }
+    for (i = 0; i < W_COUNT; i++) {
+        const AmOption *o = &am_options[OPT_WHEEL + i];
+        RECT row;
+        char v[64];
+        int y = top + i * pitch;
+        SetRect(&row, x0, y, x1, y + rh);
+        s_item_r[i] = row;
+        SetRect(&s_prev_r[i], 0, 0, 0, 0);
+        SetRect(&s_next_r[i], 0, 0, 0, 0);
+        snprintf(v, sizeof v, "%s%s", T(o->text[s_val[OPT_WHEEL + i]]),
+                 s_host.in_game && o->when == AM_NEXT_START && s_val[OPT_WHEEL + i] != s_start_val[OPT_WHEEL + i] ? "*" : "");
+        am_ui_row(dc, f, &row, T(o->label), v, i == s_sel, i == s_hover && i != s_sel,
+                  i == s_sel ? rail_l : 0, rail_r, &s_prev_r[i], &s_next_r[i]);
     }
 }
 
@@ -432,6 +494,7 @@ void am_menu_draw(HDC dc, int w, int h)
     }
 
     if (s_page == PAGE_VIDEO) draw_video(dc, &f, &s, all.left, all.right);
+    else if (s_page == PAGE_WHEEL) draw_wheel(dc, &f, &s, all.left, all.right);
     else draw_controls(dc, &f, &s);
 
     SetRect(&info, s.left + am_px(&f, 60), s.bottom - am_px(&f, 82), s.right - am_px(&f, 60), s.bottom - am_px(&f, 16));

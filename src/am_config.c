@@ -27,6 +27,26 @@ static const char *const LANG_INI[] = { "en", "es", "fr", "de", "it", "ja", "pt"
 static const char *const LANG_TXT[] = { "English", "Espa\xC3\xB1ol", "Fran\xC3\xA7" "ais", "Deutsch", "Italiano",
                                         "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", "Portugu\xC3\xAAs" };   /* UTF-8 */
 static const int LANG_XC[] = { 1, 5, 4, 3, 6, 2, 5 };   /* the Xbox dashboard's numbers (Portuguese: Spanish) */
+static const char *const OFF0_INI[] = { "0", "1" };
+static const char *const OFFON_TXT[] = { "off", "on" };
+#define DEG "\xC2\xB0"   /* UTF-8 degree sign */
+static const char *const LOCK_INI[] = { "180", "200", "240", "270", "360", "450", "540", "720", "900", "1080" };
+static const char *const LOCK_TXT[] = { "180" DEG, "200" DEG, "240" DEG, "270" DEG, "360" DEG, "450" DEG,
+                                        "540" DEG, "720" DEG, "900" DEG, "1080" DEG };
+static const char *const RANGE_INI[] = { "90", "120", "150", "180", "210", "240", "270", "300", "360", "450",
+                                         "540", "720", "900" };
+static const char *const RANGE_TXT[] = { "90" DEG, "120" DEG, "150" DEG, "180" DEG, "210" DEG, "240" DEG,
+                                         "270" DEG, "300" DEG, "360" DEG, "450" DEG, "540" DEG, "720" DEG,
+                                         "900" DEG };
+static const char *const FFB_INI[] = { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" };
+static const char *const FFB_TXT[] = { "off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+static const char *const GDZ_INI[] = { "24", "0" };
+static const char *const GDZ_TXT[] = { "removed", "kept  original" };
+static const char *const WDZ_INI[] = { "0", "1", "2", "3", "4", "5", "6", "8", "10" };
+static const char *const WDZ_TXT[] = { "off", "1%", "2%", "3%", "4%", "5%", "6%", "8%", "10%" };
+static const char *const PULSE_TXT[] = { "off", "pulse" };
+static const char *const TYPE_INI[] = { "a", "c" };
+static const char *const TYPE_TXT[] = { "type A", "type C" };
 static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 
@@ -55,6 +75,24 @@ const AmOption am_options[OPT_COUNT] = {
       "Every course and car, the secret ones too, and every tuning level. Your save's own progress is kept." },
     { "AM_KEYBOARD", "keyboard play", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Drive with the keys below. A controller works alongside it either way." },
+    { "AM_WHEEL", "racing wheel", 2, 0, ON1_INI, ONOFF_TXT, AM_NEXT_START,
+      "Logitech and other racing wheels drive the first controller, with force feedback." },
+    { "AM_WHEEL_LOCK", "wheel rotation", 10, 8, LOCK_INI, LOCK_TXT, AM_LIVE,
+      "Set this to the rotation in G HUB or your wheel's own software. If they differ, steering is too quick or too slow." },
+    { "AM_WHEEL_RANGE", "steering lock", 13, 6, RANGE_INI, RANGE_TXT, AM_LIVE,
+      "How far you turn the wheel for the car's full lock, half each way. Lower is quicker steering." },
+    { "AM_WHEEL_FFB", "force feedback", 11, 7, FFB_INI, FFB_TXT, AM_LIVE,
+      "Strength of the wheel's forces: centring that firms up with speed, and a shake over kerbs and on hits." },
+    { "AM_WHEEL_GAME_DEADZONE", "game dead zone", 2, 0, GDZ_INI, GDZ_TXT, AM_LIVE,
+      "The game ignores the middle quarter of the stick. Removed, the car turns as soon as the wheel does." },
+    { "AM_WHEEL_DEADZONE", "centre dead zone", 9, 0, WDZ_INI, WDZ_TXT, AM_LIVE,
+      "A dead zone of your own at the centre, for a wheel that doesn't sit still there." },
+    { "AM_WHEEL_PULSE", "part pedal", 2, 0, OFF0_INI, PULSE_TXT, AM_LIVE,
+      "The game reads the pedals as on or off. Pulse lets a pedal part-way down count for part." },
+    { "AM_WHEEL_CLUTCH", "shifter clutch", 2, 0, OFF0_INI, OFFON_TXT, AM_LIVE,
+      "On: the H shifter changes gear only with the clutch pedal more than half down." },
+    { "AM_WHEEL_TYPE", "game controls", 2, 0, TYPE_INI, TYPE_TXT, AM_LIVE,
+      "Match the controller type picked in the game's options (type A is the game's default)." },
 };
 
 void am_language_env(int index)

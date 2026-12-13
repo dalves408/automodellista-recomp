@@ -19,6 +19,10 @@
 #                                    the old walk)
 #   xboxrecomp-zzzzz-pad-hidden.patch  first-controller buttons the game never sees (g_xbox_pad_hidden:
 #                                    the capture keeps RB)
+#   xboxrecomp-zzzzzz-wheel.patch    racing wheels: g_sdl3pad_skip keeps a wheel out of the pad layer,
+#                                    g_xbox_input_extra / g_xbox_rumble_extra merge it into the first
+#                                    controller and pass the game's rumble on (src/am_wheel.c,
+#                                    docs/wheels.md)
 #   xboxrecomp-zzzzzzz-texq.patch    projected texture coordinates (s/q, t/q) on the CPU vertex path
 #                                    (the GPU path divides per pixel in src/am_vsh_hlsl.c)
 #   xboxrecomp-zzzzzzzz-file-remap.patch  xbox_FileRemap: a file shown to the game put together from

@@ -890,6 +890,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     apply_default_settings();
     am_language_env(am_opt_get(OPT_LANGUAGE, 1));   /* the game's language: the console setting it reads */
     log_settings_line();
+    {   /* racing wheels into the first controller (am_wheel.c) */
+        extern void am_wheel_install(void);
+        am_wheel_install();
+    }
     {   /* AM_ACCT=recover (Setup Insignia): read the gamertag and number off the
          * pipe now, before anything else (am_account.c) */
         extern int am_account_enabled(void);
