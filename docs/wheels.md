@@ -157,5 +157,8 @@ hat 1             hat: 1 up, 2 right, 4 down, 8 left
 gear 3            H shifter: 1-6, r, n
 ```
 
+With `AM_WHEEL_SIM_SILENT=1` every axis reads 0 until the file moves it, as a real G29 does until its first
+report; the pedals' rest is only taken once an axis reads something other than 0.
+
 `AM_RAMDUMP=<file>`: when that file appears, the game's memory (0x10000 to 0x4000000) is written to
 `<file>.<n>.bin` and the file is deleted; used to find the addresses above.

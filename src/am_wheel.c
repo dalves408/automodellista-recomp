@@ -476,10 +476,14 @@ static void sim_start_locked(void)
         s_sim_id = 0;
         return;
     }
+    /* AM_WHEEL_SIM_SILENT=1 leaves every axis at 0 until the file moves one,
+     * as a G29 reads before its first report. */
     SDL_SetJoystickVirtualAxis(s_sim, 0, 0);
-    SDL_SetJoystickVirtualAxis(s_sim, 1, 32767);
-    SDL_SetJoystickVirtualAxis(s_sim, 2, 32767);
-    SDL_SetJoystickVirtualAxis(s_sim, 3, 32767);
+    if (!env_num("AM_WHEEL_SIM_SILENT", 0)) {
+        SDL_SetJoystickVirtualAxis(s_sim, 1, 32767);
+        SDL_SetJoystickVirtualAxis(s_sim, 2, 32767);
+        SDL_SetJoystickVirtualAxis(s_sim, 3, 32767);
+    }
     fprintf(stderr, "  [WHEEL] simulated wheel from %s\n", s_cfg.sim);
 }
 
@@ -566,11 +570,12 @@ static double axis_frac(int a)
 }
 
 /* A pedal, 0 up to 1 down, whichever way its axis runs: the first reading
- * is taken as the pedal at rest. */
+ * after the wheel's first report is taken as the pedal at rest; up till then
+ * the pedals read 0. */
 static double pedal(int a)
 {
     double v, p;
-    if (a < 0 || a >= SDL_GetNumJoystickAxes(s_joy) || a >= 16) return 0.0;
+    if (a < 0 || a >= SDL_GetNumJoystickAxes(s_joy) || a >= 16 || !s_rest_known) return 0.0;
     v = SDL_GetJoystickAxis(s_joy, a);
     if (s_rest[a] > 16000)       p = (s_rest[a] - v) / (s_rest[a] + 32768.0);
     else if (s_rest[a] < -16000) p = (v - s_rest[a]) / (32767.0 - s_rest[a]);
@@ -731,9 +736,18 @@ static int input_hook(DWORD port, XBOX_INPUT_STATE *st)
         double steer, gas, brake, clutch;
         Uint8 hat;
         int a, na = SDL_GetNumJoystickAxes(s_joy);
+        /* Until the wheel's first report every axis reads exactly 0 (a G29
+         * takes a moment after opening): taking that as the pedals' rest
+         * turns them upside down, so wait for a reading that isn't all 0. */
         if (!s_rest_known) {
-            for (a = 0; a < na && a < 16; a++) s_rest[a] = SDL_GetJoystickAxis(s_joy, a);
-            s_rest_known = 1;
+            for (a = 0; a < na && a < 16; a++)
+                if (SDL_GetJoystickAxis(s_joy, a) != 0) s_rest_known = 1;
+            if (s_rest_known) {
+                for (a = 0; a < na && a < 16; a++) s_rest[a] = SDL_GetJoystickAxis(s_joy, a);
+                fprintf(stderr, "  [WHEEL] pedals at rest:");
+                for (a = 0; a < na && a < 16; a++) fprintf(stderr, " %d:%+.2f", a, s_rest[a] / 32767.0);
+                fprintf(stderr, "\n");
+            }
         }
         steer = steer_now();
         s_last_steer = steer;                     /* what the game steers, for the log */
