@@ -45,6 +45,8 @@ static const char *const GDZ_TXT[] = { "removed", "kept  original" };
 static const char *const WDZ_INI[] = { "0", "1", "2", "3", "4", "5", "6", "8", "10" };
 static const char *const WDZ_TXT[] = { "off", "1%", "2%", "3%", "4%", "5%", "6%", "8%", "10%" };
 static const char *const PULSE_TXT[] = { "off", "pulse" };
+static const char *const CURVE_INI[] = { "100", "150", "200" };
+static const char *const CURVE_TXT[] = { "linear", "gentle", "gentler" };
 static const char *const TYPE_INI[] = { "a", "c" };
 static const char *const TYPE_TXT[] = { "type A", "type C" };
 static const char *const FS_INI[] = { "0", "1" };
@@ -87,6 +89,8 @@ const AmOption am_options[OPT_COUNT] = {
       "The game ignores the middle quarter of the stick. Removed, the car turns as soon as the wheel does." },
     { "AM_WHEEL_DEADZONE", "centre dead zone", 9, 0, WDZ_INI, WDZ_TXT, AM_LIVE,
       "A dead zone of your own at the centre, for a wheel that doesn't sit still there." },
+    { "AM_WHEEL_CURVE", "steering curve", 3, 0, CURVE_INI, CURVE_TXT, AM_LIVE,
+      "Gentle and gentler steer less for small turns of the wheel, for calmer straights; full lock stays the same." },
     { "AM_WHEEL_PULSE", "part pedal", 2, 0, OFF0_INI, PULSE_TXT, AM_LIVE,
       "The game reads the pedals as on or off. Pulse lets a pedal part-way down count for part." },
     { "AM_WHEEL_CLUTCH", "shifter clutch", 2, 0, OFF0_INI, OFFON_TXT, AM_LIVE,

@@ -89,6 +89,7 @@ the game gets. They are saved to `automodellista.ini` like the rest; the others 
 | `AM_WHEEL_LOCK` | `900` | The wheel's rotation lock to lock, in degrees, as set in the driver software (G HUB, Logitech Gaming Software). It must match: a G29 set to 270 there needs `AM_WHEEL_LOCK=270`, or the steering is 3.3 times too quick. |
 | `AM_WHEEL_RANGE` | `270` | Degrees of wheel rotation for the game's full lock (half each way). Lower is quicker steering. |
 | `AM_WHEEL_DEADZONE` | `0` | Steering dead zone at the centre, %. |
+| `AM_WHEEL_CURVE` | `100` | Steering curve: the steering is raised to the power curve/100. `100` linear, `150` gentle, `200` gentler: small turns of the wheel steer less, full lock is unchanged. |
 | `AM_WHEEL_GAME_DEADZONE` | `24` | The game's own stick dead zone, %, which the wheel cancels so steering starts as soon as the wheel turns. `0` leaves the game's dead zone in. |
 | `AM_WHEEL_PEDAL_DEADZONE` | `3` | Pedal dead zone at both ends, %. |
 | `AM_WHEEL_FFB` | `70` | Force feedback strength, %; `0` turns it off. |

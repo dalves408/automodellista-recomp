@@ -122,6 +122,7 @@ static struct {
     double lock;             /* AM_WHEEL_LOCK: the wheel's rotation, lock to lock, degrees */
     double range;            /* AM_WHEEL_RANGE: degrees of rotation for the game's full lock */
     double deadzone;         /* AM_WHEEL_DEADZONE: centre dead zone, % */
+    double curve;            /* AM_WHEEL_CURVE: steering ^ (curve / 100), 100 = linear */
     double game_dz;          /* the game's own stick dead zone, cancelled (AM_WHEEL_GAME_DEADZONE, %) */
     double pedal_dz;         /* AM_WHEEL_PEDAL_DEADZONE: %, at both ends */
     int    ffb;              /* AM_WHEEL_FFB: strength %, 0 off */
@@ -158,6 +159,8 @@ static void read_settings(void)
     s_cfg.lock = env_num("AM_WHEEL_LOCK", 900);
     s_cfg.range = env_num("AM_WHEEL_RANGE", 270);
     s_cfg.deadzone = env_num("AM_WHEEL_DEADZONE", 0);
+    s_cfg.curve = env_num("AM_WHEEL_CURVE", 100);
+    if (!(s_cfg.curve >= 100 && s_cfg.curve <= 300)) s_cfg.curve = 100;
     s_cfg.game_dz = env_num("AM_WHEEL_GAME_DEADZONE", 24) / 100.0;
     if (s_cfg.game_dz < 0 || s_cfg.game_dz > 0.9) s_cfg.game_dz = 0;
     s_cfg.pedal_dz = env_num("AM_WHEEL_PEDAL_DEADZONE", 3);
@@ -588,13 +591,15 @@ static double pedal(int a)
 }
 
 /* The steering, -1..1: full lock at AM_WHEEL_RANGE/2 either way, less the
- * centre dead zone (AM_WHEEL_DEADZONE). */
+ * centre dead zone (AM_WHEEL_DEADZONE), bent by AM_WHEEL_CURVE: above 100 the
+ * middle of the wheel steers less and full lock stays full lock. */
 static double steer_now(void)
 {
     double half = s_cfg.range / s_cfg.lock, dz = s_cfg.deadzone / 100.0;
     double steer = axis_frac(s_L.steer) / half, m = fabs(steer);
     m = m <= dz ? 0 : (m - dz) / (1 - dz);
     if (m > 1) m = 1;
+    if (s_cfg.curve > 100) m = pow(m, s_cfg.curve / 100.0);
     return steer < 0 ? -m : m;
 }
 
@@ -949,8 +954,8 @@ void am_wheel_settings_changed(void)
         }
     }
     fprintf(stderr, "  [WHEEL] settings: wheel %.0f deg, full lock at %.0f deg, force feedback %d%%, "
-            "game dead zone %s, dead zone %.0f%%, type %s%s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb,
-            s_cfg.game_dz > 0 ? "removed" : "kept", s_cfg.deadzone, s_cfg.type_c ? "C" : "A",
+            "game dead zone %s, dead zone %.0f%%, curve %.0f, type %s%s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb,
+            s_cfg.game_dz > 0 ? "removed" : "kept", s_cfg.deadzone, s_cfg.curve, s_cfg.type_c ? "C" : "A",
             s_cfg.pulse ? ", pedals pulse" : "", s_cfg.clutch_shift ? ", shifter needs the clutch" : "");
     ReleaseSRWLockExclusive(&s_lock);
 }
