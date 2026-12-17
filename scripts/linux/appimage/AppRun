@@ -1,0 +1,125 @@
+#!/bin/sh
+# AppRun: Auto Modellista Recomp for Linux (desktop and Steam Deck). One AppImage is both Setup and the game (as NHL
+# Hitz Pro's and Halo 2 Recomp's):
+#
+#   AutoModellista-Recomp-*.AppImage   in a folder holding the installed game (game/default.xbe beside it): plays;
+#                                       anywhere else: opens Setup (usr/share/automodellista-recomp/setup.py), which
+#                                       installs into a folder the player chooses and puts a copy of the AppImage there
+#   ... --setup                         Setup even when the game is installed (repair, textures, menu entries)
+#   ... --play                          play, never Setup
+#   ... --config                        the settings program (Config)
+#   ... --insignia                      Setup Insignia (your console identity and Insignia account)
+#   ... --install <folder> [--iso <disc image or folder>] [--no-menu] [--textures]
+#                                       install without a window (headless: scripts, SSH)
+#   ... --prepare <disc image or folder> <game folder>
+#                                       RecompLauncher's setup step (recomplauncher.json "prepare"): am_import, no
+#                                       window, "progress" lines
+#
+# Everything the game writes (settings, saves, logs, textures, music) stays in the install folder: the programs are
+# told it with AM_ROOT. AM_DIR=<folder>: the install folder instead of the AppImage's own.
+# RecompLauncher (RECOMPLAUNCHER=1) runs this unpacked, in the game's folder (APPDIR; no APPIMAGE): that folder is the
+# install folder, and it never opens Setup (no window, no copy of the AppImage, no menu entries or Steam shortcut).
+
+HERE=$(dirname "$(readlink -f "$0")")
+BIN="$HERE/usr/bin"
+[ "$1" = --prepare ] && exec "$BIN/am_import" "$@"
+SHARE="$HERE/usr/share/automodellista-recomp"
+PY="$HERE/usr/python/bin/python3"
+SELF=${APPIMAGE:-$HERE/AppRun}
+OWN=$(dirname "$SELF")
+
+MODE=auto
+prev=
+n=$#
+for a in "$@"; do
+    case "$prev" in
+        --iso|-iso) AM_GAME_ISO=$(readlink -f "$a"); export AM_GAME_ISO ;;
+    esac
+    case "$a" in
+        --iso=*) AM_GAME_ISO=$(readlink -f "${a#--iso=}"); export AM_GAME_ISO ;;
+        --install|--install=*) MODE=install ;;
+        -h|--help) MODE=help ;;
+    esac
+    case "$a" in
+        --setup) [ "$MODE" = auto ] && MODE=setup ;;
+        --play) [ "$MODE" = auto ] && MODE=play ;;
+        --config) [ "$MODE" = auto ] && MODE=config ;;
+        --insignia) [ "$MODE" = auto ] && MODE=insignia ;;
+        *) set -- "$@" "$a" ;;
+    esac
+    prev=$a
+done
+shift "$n"
+
+if [ "$MODE" = help ]; then
+    cat <<EOF
+Auto Modellista Recomp: the original Xbox Auto Modellista, native on Linux.
+
+  $(basename "$SELF")                 play (in an installed folder), else open Setup
+  $(basename "$SELF") --setup         open Setup (repair, hi-res textures, menu entries, Steam)
+  $(basename "$SELF") --play          play, never Setup
+  $(basename "$SELF") --config        the settings program
+  $(basename "$SELF") --insignia      Setup Insignia (Xbox Live through Insignia)
+  $(basename "$SELF") --install <folder> [--iso <disc image or folder>] [--no-menu] [--textures]
+                                      install without a window (--textures: also the hi-res texture pack, a
+                                      772 MB download)
+
+The disc image (.iso, .xiso, or a folder with the disc's files) is found by itself when it is beside the AppImage,
+in the current folder or in the install folder. Saves, settings and logs stay in the install folder.
+EOF
+    exit 0
+fi
+DIR=${AM_DIR:-$OWN}
+if [ "$RECOMPLAUNCHER" = 1 ]; then
+    DIR=$HERE
+    case "$MODE" in
+        auto) MODE=play ;;
+        setup|install) echo "RecompLauncher sets the game up: use Set Up Again on the game's page." >&2; exit 1 ;;
+    esac
+fi
+[ "$MODE" = install ] && exec "$PY" "$SHARE/setup.py" "$@"
+
+if [ "$MODE" = config ] || [ "$MODE" = insignia ]; then
+    export AM_ROOT="$DIR"
+    # the window's app id names Setup's menu entry, so the desktop shows its icon
+    [ "$MODE" = config ] && SDL_APP_ID=${SDL_APP_ID:-automodellista-recomp-config} exec "$BIN/automodellista_config" "$@"
+    SDL_APP_ID=${SDL_APP_ID:-automodellista-recomp-insignia} exec "$BIN/setup_insignia" "$@"
+fi
+
+# ---- play ----
+if [ "$MODE" != setup ] && [ -f "$DIR/game/default.xbe" ]; then
+    export AM_ROOT="$DIR"
+    # Setup's menu entries follow the AppImage when the one they named is gone (moved or renamed)
+    if [ -n "$APPIMAGE" ]; then
+        for E in "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/automodellista-recomp*.desktop; do
+            [ -f "$E" ] || continue
+            old=$(sed -n 's/^Exec="\([^"]*\)".*$/\1/p' "$E" | head -n 1)
+            if [ -n "$old" ] && [ ! -e "$old" ]; then
+                q=$(printf '%s' "$APPIMAGE" | sed 's/[|&\\]/\\&/g')
+                sed -i "s|^Exec=\"[^\"]*\"|Exec=\"$q\"|" "$E" 2>/dev/null
+            fi
+        done
+    fi
+    cd "$DIR" || exit 1                 # the kernel layer's xbox_kernel.log goes to the current folder
+    SDL_APP_ID=${SDL_APP_ID:-automodellista-recomp} exec "$BIN/automodellista_recomp" "$@"
+fi
+if [ "$MODE" = play ]; then
+    if [ "$RECOMPLAUNCHER" = 1 ]; then
+        echo "No game files in $DIR/game: set the game up again in RecompLauncher (Set Up Again)." >&2
+    else
+        echo "No game files in $DIR. Start the AppImage without --play to open Setup." >&2
+    fi
+    exit 1
+fi
+
+# ---- Setup: the window, else headless ----
+if [ -n "$DISPLAY$WAYLAND_DISPLAY" ]; then
+    "$PY" "$SHARE/setup.py" "$@"
+    rc=$?
+    [ "$rc" = 2 ] || exit "$rc"         # 2: no window could be opened
+fi
+T=$OWN
+[ -w "$T" ] || T="$HOME/Games/Auto Modellista Recomp"
+echo "Auto Modellista Recomp: no game files yet. Setting them up in $T without a window" \
+     "(run with --install <folder> to choose another folder)." >&2
+exec "$PY" "$SHARE/setup.py" --install "$T" "$@"
