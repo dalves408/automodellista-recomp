@@ -43,6 +43,17 @@ DWORD GetModuleFileNameA(HMODULE m, LPSTR buf, DWORD size)
     n = readlink("/proc/self/exe", p, sizeof p - 1);
     if (n <= 0) { buf[0] = 0; return 0; }
     p[n] = 0;
+    {
+        /* AM_ROOT: the install folder, when the programs run from elsewhere (the AppImage: a read-only mount).
+         * Everything found beside the program (settings, saves, textures, music, logs) is then found there. */
+        const char *root = getenv("AM_ROOT");
+        if (root && *root) {
+            const char *base = strrchr(p, '/');
+            char q[4096];
+            snprintf(q, sizeof q, "%s/%s", root, base ? base + 1 : p);
+            snprintf(p, sizeof p, "%s", q);
+        }
+    }
     for (c = p; *c; c++) if (*c == '/') *c = '\\';   /* see windows.h */
     snprintf(buf, size, "%s", p);
     return (DWORD)strlen(buf);

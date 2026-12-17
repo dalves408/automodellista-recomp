@@ -1660,7 +1660,13 @@ static void recover(void)
 
     if (!verified()) { tell("Recover is locked until your identity is verified (steps 1-3).", T_WARN); return; }
     if (!save_identity()) return;
-    snprintf(exe, sizeof exe, "%s/%s", s_root, GAME_BIN);
+    {   /* the game beside this program (in the AppImage it is not in the install folder) */
+        char self[PATH_MAX], *sl;
+        ssize_t sn = readlink("/proc/self/exe", self, sizeof self - 1);
+        if (sn > 0) { self[sn] = 0; if ((sl = strrchr(self, '/')) != NULL) *sl = 0; }
+        else snprintf(self, sizeof self, "%s", s_root);
+        snprintf(exe, sizeof exe, "%s/%s", self, GAME_BIN);
+    }
     if (access(exe, X_OK) != 0) { tell(GAME_BIN " was not found beside Setup Insignia.", T_ERROR); return; }
     if (!ask_recover(tag, sizeof tag, num, sizeof num)) { wipe(num, sizeof num); return; }
     for (i = 0; num[i]; i++) if (num[i] >= '0' && num[i] <= '9') digits++;

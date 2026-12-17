@@ -94,7 +94,9 @@ static void exe_dir(void)
 {
     ssize_t n = readlink("/proc/self/exe", g_exe_dir, sizeof g_exe_dir - 1);
     char *sl;
-    if (n <= 0) { strcpy(g_exe_dir, "."); }
+    const char *root = getenv("AM_ROOT");   /* the install folder when run from elsewhere (the AppImage) */
+    if (root && *root) { snprintf(g_exe_dir, sizeof g_exe_dir, "%s", root); }
+    else if (n <= 0) { strcpy(g_exe_dir, "."); }
     else {
         g_exe_dir[n] = 0;
         sl = strrchr(g_exe_dir, '/');

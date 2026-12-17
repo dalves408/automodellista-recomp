@@ -12,7 +12,8 @@
  * are kept (a repair reads them instead of copying them again).
  *
  * --prepare never asks anything. The files go to a staging folder beside <dest_dir> that is swapped in at the end, so
- * a failed run never leaves a half-written game folder. A folder that already holds every file is kept with no copy:
+ * a failed run never leaves a half-written game folder (what a stopped run left there is cleaned up at the next start).
+ * A folder that already holds every file is kept with no copy:
  * a stamp (<dest_dir>/.am-prepared, written last) with every file unchanged says "Already built" at once; without
  * one, every file is read and checked.
  *
@@ -686,6 +687,36 @@ static void remove_tree(const char *dir)
     rmdir(dir);
 }
 
+/* A run that was stopped (the launcher's Cancel ends the whole process tree) leaves its staging folder, or the old
+ * game folder it had just set aside: that one goes back when the game folder is gone; the rest is removed. */
+static void clean_leftovers(const char *dest)
+{
+    char dir[PMAX], p[PMAX], *sl;
+    const char *base;
+    size_t n;
+    DIR *d;
+    struct dirent *e;
+    struct stat st;
+    snprintf(dir, sizeof dir, "%s", dest);
+    if (!(sl = strrchr(dir, '/'))) return;
+    base = dest + (sl - dir) + 1;
+    if (sl == dir) sl++;
+    *sl = 0;
+    n = strlen(base);
+    if (!n || !(d = opendir(dir))) return;
+    while ((e = readdir(d)) != NULL) {
+        int old;
+        if (strncmp(e->d_name, base, n)) continue;
+        if (!strncmp(e->d_name + n, ".stage-", 7)) old = 0;
+        else if (!strncmp(e->d_name + n, ".old-", 5)) old = 1;
+        else continue;
+        if (snprintf(p, sizeof p, "%s/%s", dir, e->d_name) >= (int)sizeof p) continue;
+        if (old && lstat(dest, &st) && errno == ENOENT && !rename(p, dest)) continue;
+        remove_tree(p);
+    }
+    closedir(d);
+}
+
 /* ---- a launcher's setup step ------------------------------------------------------------------------------------- */
 static int sdk_prepare(const char *source, const char *destination)
 {
@@ -703,6 +734,7 @@ static int sdk_prepare(const char *source, const char *destination)
     }
     snprintf(parent, sizeof parent, "%s", dest);
     if ((sl = strrchr(parent, '/')) != NULL && sl != parent) { *sl = 0; mkdir_p(parent); }
+    clean_leftovers(dest);
     exists = lstat(dest, &st) == 0;
     manifest_id(id);
     if (exists && S_ISDIR(st.st_mode)) {
