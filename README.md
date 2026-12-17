@@ -2,10 +2,10 @@
   <img src="docs/images/banner.jpg" alt="Auto Modellista Recomp" width="100%">
 </p>
 
-<h1 align="center">Auto Modellista: static recompilation for Windows</h1>
+<h1 align="center">Auto Modellista Recomp</h1>
 
 <p align="center">
-  Capcom's cel-shaded racer from 2003, recompiled to run natively on Windows:<br>
+  Capcom's cel-shaded racer from 2003, statically recompiled to run natively on Windows, Linux and the Steam Deck:<br>
   widescreen, up to 4x resolution, System Link on your network, Xbox Live through Insignia, seven languages,<br>
   and your own music in place of the game's.
 </p>
@@ -14,11 +14,12 @@
   <a href="https://github.com/dalves408/automodellista-recomp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dalves408/automodellista-recomp?label=release&color=2a5aa8"></a>
   <a href="https://github.com/dalves408/automodellista-recomp/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dalves408/automodellista-recomp/total?color=f2b01e"></a>
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-5a3ea0">
+  <img alt="Linux x86-64 and Steam Deck" src="https://img.shields.io/badge/Linux-x86--64%20%7C%20Steam%20Deck-5a3ea0">
   <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-2e8b57"></a>
 </p>
 
 <p align="center">
-  <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+  <a href="https://recomplauncher.com/game/automodellista-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
   <a href="https://decompbuddy.com/games/auto-modellista-xbox"><img alt="Install With Decomp Buddy" src="https://decompbuddy.com/install-button.svg" height="48"></a>
 </p>
 
@@ -43,7 +44,13 @@ title update, is refused (Setup shows its size and SHA-1); dump the disc again.
    language and control settings.
 3. For Xbox Live through [Insignia](https://insignia.live), run **Auto Modellista Recomp Insignia Setup** first.
 
-Or install it from [RecompLauncher](https://recomplauncher.com): drop in your disc image and press Play. Or from
+**Linux and Steam Deck:** download `AutoModellista-Recomp-<version>-x86_64.AppImage`, make it executable and open
+it. Its Setup window asks for a folder (the default is `~/Games/Auto Modellista Recomp`) and your disc image or folder,
+copies the game files, and can add the hi-res texture pack, menu entries and a Steam shortcut; the AppImage in that
+folder then starts the game. It needs a 64-bit Linux from 2022 or newer with Vulkan, nothing else installed. More in
+[docs/linux-player.md](docs/linux-player.md).
+
+Or install it from [RecompLauncher](https://recomplauncher.com/game/automodellista-recomp): drop in your disc image and press Play. Or from
 [Decomp Buddy](https://decompbuddy.com/games/auto-modellista-xbox), or by unpacking the portable
 `AutoModellista-Recomp-v<version>-Windows-x64.zip` yourself: the program is `automodellista_recomp.exe`, and the first
 time it starts it asks for your disc image or folder and copies the game files into a `game` folder beside it, each

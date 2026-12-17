@@ -9,33 +9,49 @@ disc's files in a folder.
 ## Requirements
 
 - A 64-bit x86 PC or a Steam Deck, with a Vulkan driver (Mesa RADV, ANV or NVIDIA).
-- glibc 2.39 or newer (SteamOS 3.6+, Ubuntu 24.04+, Fedora 40+, Arch, Nobara, Bazzite...).
-- For setup: `curl` and `7z` or `bsdtar` (texture pack), `kdialog` or `zenity` (the disc picker; both optional).
+- A Linux from 2022 or newer (glibc 2.35+: SteamOS, Ubuntu 22.04+, Fedora, Arch, Nobara, Bazzite...). Nothing else
+  needs to be installed: the AppImage brings SDL3, 7-Zip and its own Python for the Setup window.
 
 ## Install
 
-1. Unpack the archive anywhere you can write to, for example `~/Games/`:
-   `tar xf automodellista-recomp-<version>-linux-x86_64.tar.gz`
-2. In the new folder run `./setup.sh` (or `./setup.sh /path/to/disc.iso`). It copies the game's files from your
-   disc into `game/` (every file is checked), adds **Auto Modellista** and **Auto Modellista Config** to the
-   application menu, and offers the hi-res texture pack.
-3. Start **Auto Modellista** from the application menu, or `./automodellista_recomp` in the folder.
+1. Download `AutoModellista-Recomp-<version>-x86_64.AppImage` from the
+   [releases](https://github.com/dalves408/automodellista-recomp/releases), make it executable (file properties, or
+   `chmod +x AutoModellista-Recomp-*.AppImage`) and open it.
+2. Its **Setup** window asks for a folder (the default is `~/Games/Auto Modellista Recomp`) and your disc image or
+   folder (one next to the AppImage is found on its own). It copies the game's files into `game/` and checks every
+   one, puts a copy of the AppImage in the folder as `AutoModellista-Recomp.AppImage`, and can add **Auto
+   Modellista**, its **Config** and **Insignia Setup** to the application menu, add the game to Steam and install
+   the hi-res texture pack.
+3. Start **Auto Modellista** from the application menu, or the AppImage in the game folder.
+
+Opening the AppImage in the game folder plays; opening it anywhere else, or with `--setup`, opens Setup again (to
+repair the files or add the texture pack). Other options: `--config`, `--insignia`, and
+`--install <folder> --iso <disc> [--textures] [--no-menu]` to install from a terminal without a window. `-h` lists
+them.
+
+Without FUSE (some containers) run it with `APPIMAGE_EXTRACT_AND_RUN=1`, or unpack the
+`AutoModellista-Recomp-v<version>-Linux-x64.tar.gz` release and run its `AppRun` the same way.
 
 ### Steam Deck
 
-1. Switch to **Desktop Mode**, unpack the archive (for example into `~/Games/`), open the folder in Dolphin and run
-   `setup.sh` (right-click, Run in Konsole). Put the disc image on the Deck or a microSD card first.
-2. In the application menu, right-click **Auto Modellista** and choose **Add to Steam**.
+1. Switch to **Desktop Mode**, put the disc image on the Deck or a microSD card (next to the AppImage is easiest),
+   and open the AppImage from Dolphin.
+2. Setup ticks **Add to Steam** on a Deck; Steam closes for a moment and starts again to show it.
 3. Back in Gaming Mode the game is in your library under Non-Steam. The Deck's controls work as an Xbox pad; the
    default Steam Input "Gamepad" layout is right. Press **View + Menu** (BACK + START) for the settings menu.
 4. The game, Config and Setup Insignia also work in Desktop Mode. There Steam's desktop layout turns controller
    presses into keys as well (A Enter, B Escape, the D-pad the arrow keys); on a Deck those copies are dropped, so
    menus do not skip and B does not ask to quit. A keyboard or mouse still works. `AM_DECK_KEYS=1` turns this off.
 
+### RecompLauncher
+
+[RecompLauncher](https://recomplauncher.com) installs the Linux build too: drop in your disc image and press Play.
+It keeps the game, settings and saves in its own folder for the game, and updates it itself.
+
 ## Settings
 
 - **F1** (or BACK + START on a pad) in the game: the settings menu (video, controls, music). **Esc**: quit.
-- **Auto Modellista Config** (`./automodellista_config`): the same menu before starting the game, with a play
+- **Auto Modellista Config** (or the AppImage with `--config`): the same menu before starting the game, with a play
   button.
 - Everything is stored in `automodellista.ini` next to the game, exactly as on Windows; the two builds read the
   same file.
@@ -43,9 +59,10 @@ disc's files in a folder.
 
 ## Hi-res texture pack
 
-`./install-textures.sh` downloads the pack (about 770 MB; 4054 textures, 2.1 GB unpacked), checks it and puts it
-in `textures/`. Run it again after an interruption: the download resumes. When the previous revision is installed
-it fetches only the small update. `--repair` reinstalls. Hi-res textures can be turned off in Config.
+Tick it in Setup (open the AppImage with `--setup` to add it later). It downloads the pack (about 770 MB; 4054
+textures, 2.1 GB unpacked), checks it and puts it in `textures/`. Stop it or lose the connection and the next try
+resumes the download; with the previous revision installed only the small update is fetched. Texture parts placed
+next to the AppImage are used instead of downloading. Hi-res textures can be turned off in Config.
 
 ## Custom music
 
@@ -60,13 +77,14 @@ Put songs in the `music` folder; see `music/README.md` for the names (the same a
   `sudo firewall-cmd --permanent --add-port=30740/udp && sudo firewall-cmd --reload`.
   Ubuntu with ufw: `sudo ufw allow 30740/udp`. SteamOS has no firewall by default.
 - **Xbox Live on Insignia** needs your own console's identity: run **Auto Modellista Insignia Setup**
-  (`./setup_insignia`), as on Windows. An identity already set up on Windows can be copied instead: the
+  (or the AppImage with `--insignia`), as on Windows. An identity already set up on Windows can be copied instead: the
   `SaveData/Identity` folder and `SaveData/DiskConfig.bin`.
 
 ## Files
 
 | Path | What |
 |---|---|
+| `AutoModellista-Recomp.AppImage` | the program: the game, Config, Insignia Setup and Setup |
 | `game/` | the game's files, from your disc |
 | `SaveData/` | saves, `Identity/`, `DiskConfig.bin`, `logs/`, `Downloads/` (texture pack parts) |
 | `textures/` | the hi-res texture pack |
