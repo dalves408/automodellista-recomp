@@ -517,6 +517,40 @@ static void install_fault_handler(void)
     sigaction(SIGBUS, &sa, &s_prev_bus);
 }
 
+/* ---- quit signals -------------------------------------------------------- */
+
+/* SIGTERM (Steam's "Exit game", a session ending, kill), SIGINT (Ctrl+C) and SIGHUP (its terminal closed) end the
+ * game as closing its window does. SDL would make them a quit event, but the toolkit's pad reader turns SDL's
+ * signal handlers off (SDL_HINT_NO_SIGNAL_HANDLERS), so they ended the process on the spot. The handler only notes
+ * the signal: the window's event pump (d3d11_backend.c, every frame and under the menu) quits with the log written.
+ * If it is not reached within 5 s (a long load, a hang) SIGALRM's default action ends the process, and a second
+ * signal ends it at once. */
+static volatile sig_atomic_t s_quit_signal;
+
+int am_quit_signal(void)
+{
+    return (int)s_quit_signal;
+}
+
+static void quit_signal(int sig)
+{
+    if (s_quit_signal) _exit(128 + sig);
+    s_quit_signal = sig;
+    alarm(5);
+}
+
+static void install_quit_signals(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = quit_signal;
+    sa.sa_flags = SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
+}
+
 static int load_xbe(const char *path, void **out, size_t *size)
 {
     FILE *f = fopen(path, "rb");
@@ -569,6 +603,7 @@ int main(int argc, char **argv)
 
     printf("=== Auto Modellista - Static Recompilation (Linux) ===\n");
     install_fault_handler();
+    install_quit_signals();
 
     if (!load_xbe(g_game_xbe, &xbe, &xbe_size)) {
         fprintf(stderr, "[BOOT] no default.xbe. Put the game files in a 'game' folder next to this program,\n"

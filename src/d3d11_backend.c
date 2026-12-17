@@ -47,6 +47,7 @@
 #include <SDL3/SDL.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <signal.h>
 #include "keyboard_sdl.h"
 #include "linux/am_deck_keys.h"
 #include "linux/am_icon.h"
@@ -588,8 +589,17 @@ static void deck_deliver(const SDL_Event *ev, void *ctx)
 static void pump(void)
 {
     extern unsigned long long sdl3pad_last_press_ns(void);   /* the toolkit's pad reader */
+    extern int am_quit_signal(void);                          /* main_linux.c: SIGTERM, SIGINT or SIGHUP */
     SDL_Event ev;
     int deck = am_deck_active();
+    int sig = am_quit_signal();
+    if (sig) {
+        extern void am_log_drain(void);   /* main_linux.c */
+        fprintf(stderr, "[EXIT] quit by signal %d (%s)\n", sig,
+                sig == SIGTERM ? "SIGTERM" : sig == SIGINT ? "SIGINT" : sig == SIGHUP ? "SIGHUP" : "?");
+        am_log_drain();
+        _exit(0);
+    }
     /* Steam Deck, Desktop Mode: Steam's keys for controller presses are dropped (linux/am_deck_keys.c). The game
      * reads the pads itself (no controller events), so their presses are sampled here. */
     if (deck) { unsigned long long p = sdl3pad_last_press_ns(); if (p) am_deck_pad_pressed(p); }
