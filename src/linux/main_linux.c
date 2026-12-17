@@ -443,7 +443,7 @@ static void log_start(void)
 
 static void log_settings_line(void)
 {
-    static const char *const keys[] = { "AM_RENDER_SCALE", "AM_ASPECT", "AM_HUD", "AM_AA", "AM_ANISO",
+    static const char *const keys[] = { "AM_RENDER_SCALE", "AM_RENDER_SCALE_LIMIT", "AM_ASPECT", "AM_HUD", "AM_AA", "AM_ANISO",
         "AM_TEX_PACK", "AM_PRESENT_FILTER", "AM_FULLSCREEN", "AM_VSYNC", "RECOMP_KEYBOARD", "RECOMP_NET",
         "AM_UNCAPPED", "AM_UNLOCK_ALL", "AM_VK_API", "AM_VK_DEVICE" };
     char line[1024];

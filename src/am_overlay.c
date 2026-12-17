@@ -89,6 +89,8 @@ static volatile LONG s_kb_on = 1;
 /* "unlock everything" (AM_UNLOCK_ALL): am_overrides.c's lock check reads it. */
 static volatile LONG s_unlock = 0;
 int am_unlock_all(void) { return s_unlock != 0; }
+/* The Esc or F1 menu is up (the frame rate then says nothing about the GPU): d3d11_backend.c's match display check. */
+int am_overlay_open(void) { return s_mode != MODE_NONE; }
 
 static void keys_recompute(void)
 {
