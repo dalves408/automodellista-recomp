@@ -78,6 +78,7 @@ static IDXGIAdapter3 *s_adapter3;
 static ID3D11Device           *s_dev;
 static ID3D11DeviceContext    *s_ctx;
 static IDXGISwapChain         *s_swap;
+void am_d3d11_release(void);
 static int                     s_tearing;   /* AM_UNCAPPED */
 static ID3D11RenderTargetView *s_back_rtv;
 static int                     s_resize_pending;
@@ -487,6 +488,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_CLOSE: {
         extern void am_log_drain(void);   /* main.c */
         fprintf(stderr, "[EXIT] window closed\n");
+        am_d3d11_release();
         am_log_drain();
         ExitProcess(0);
     }
@@ -496,6 +498,37 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     return DefWindowProcA(h, m, w, l);
+}
+
+/* Before the process ends: the GPU's work finished and the swap chain
+ * released. Ending with frames still queued (ExitProcess at once, as every
+ * quit did) left Windows in a state where the next start's frames were never
+ * shown: at 3x and above every other start stalled at the first logos, each
+ * Present waiting 3 s with the GPU idle, at 0.33 fps for good, on an RTX 3070
+ * and a Radeon 680M alike (v1.0.9 too, at 3x). On the window's thread, which
+ * is this one's (window close, the menu's quit, its restart). Once. */
+void am_d3d11_release(void)
+{
+    static int done;
+    ID3D11Query *q = NULL;
+    D3D11_QUERY_DESC qd = { D3D11_QUERY_EVENT, 0 };
+    BOOL idle = FALSE;
+    int ms = 0;
+    if (done || !s_ctx || !s_swap) return;
+    done = 1;
+    ID3D11DeviceContext_ClearState(s_ctx);
+    if (SUCCEEDED(ID3D11Device_CreateQuery(s_dev, &qd, &q))) {
+        ID3D11DeviceContext_End(s_ctx, (ID3D11Asynchronous *)q);
+        ID3D11DeviceContext_Flush(s_ctx);
+        while (ms < 2000 && ID3D11DeviceContext_GetData(s_ctx, (ID3D11Asynchronous *)q, &idle, sizeof idle, 0) == S_FALSE) {
+            Sleep(1);
+            ms++;
+        }
+        ID3D11Query_Release(q);
+    }
+    IDXGISwapChain_Release(s_swap);
+    s_swap = NULL;
+    fprintf(stderr, "[EXIT] GPU idle after %d ms, swap chain released\n", ms);
 }
 
 static void pump(void)

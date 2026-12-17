@@ -52,6 +52,9 @@ extern DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
 #endif
 /* d3d11_backend.c */
 extern void am_d3d11_pump(void);
+#ifdef _WIN32
+extern void am_d3d11_release(void);   /* the GPU idle and the swap chain released, before quitting */
+#endif
 extern void am_d3d11_set_present_filter(int index);
 extern void am_d3d11_set_vsync(int on);
 extern void am_d3d11_set_render_scale(unsigned scale);
@@ -199,6 +202,9 @@ static void close_menu(void)
 static void quit_now(void)
 {
     fprintf(stderr, "[EXIT] quit from the menu\n");
+#ifdef _WIN32
+    am_d3d11_release();
+#endif
     am_log_drain();
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), 0);
@@ -223,6 +229,7 @@ static void restart_now(void)
         _putenv_s(am_options[i].key, am_options[i].ini[v]);
     }
     am_language_env(am_opt_get(OPT_LANGUAGE, 0));
+    am_d3d11_release();                       /* before the new run starts its own */
     ZeroMemory(&si, sizeof si);
     si.cb = sizeof si;
     if (GetModuleFileNameW(NULL, exe, MAX_PATH) &&
