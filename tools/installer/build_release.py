@@ -24,13 +24,20 @@ import sys
 import zipfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:     # only Setup's pictures need Pillow: --json-only runs without it (the Linux AppImage build)
+    Image = ImageDraw = ImageFont = None
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'Release'
 INSTALLER = ROOT / 'tools' / 'installer'
 OUTPUT = INSTALLER / 'Output'
 REPO = 'dalves408/automodellista-recomp'
+# The Linux release (scripts/linux/appimage/build_appimage.sh): the AppImage, and a tarball of the same folder. The
+# launcher unpacks the AppImage into the game's folder and starts its AppRun (an .AppImage entry is rebound to the
+# downloaded file's real name); installed from the tarball, the same AppRun is at the top of the folder.
+LINUX_APPIMAGE = 'AutoModellista-Recomp-x86_64.AppImage'
 SMALL_SIZES = (55, 64, 80, 96, 128)
 TARGETS = ('automodellista_recomp', 'am_config', 'setup_insignia', 'am_import', 'am_texture_download')
 # The release ZIP: name in the ZIP <- name in build/Release
@@ -193,9 +200,11 @@ def recomplauncher_manifest():
             'formats': [{'type': 'file', 'extensions': ['iso', 'xiso']}, {'type': 'folder'}],
             'check': {'file': 'default.xbe', 'xdvdfs': 'default.xbe'},
         }],
-        'start': {'program': ['automodellista_recomp.exe']},
+        # AppRun (Linux) plays from {install}: it gives the programs that folder (AM_ROOT), so the paths below are
+        # the same on both systems, and never Setup's window under the launcher.
+        'start': {'program': ['automodellista_recomp.exe', LINUX_APPIMAGE, 'AppRun']},
         'prepare': {
-            'program': ['am_import.exe'],
+            'program': ['am_import.exe', LINUX_APPIMAGE, 'AppRun'],     # AppRun --prepare runs usr/bin/am_import
             'args': ['--prepare', '{input:game}', '{install}/game'],
             'label': 'Game files from your disc, each checked against the retail disc',
             'done': ['{install}/game/.am-prepared'],
@@ -220,7 +229,9 @@ def recomplauncher_manifest():
             {'id': 'open-logs', 'label': 'Open the logs folder', 'open': 'logs',
              'help': 'One log per run, the newest five kept. Attach the newest to a problem report.'},
         ],
-        'system': {'windows': {'version': '10', 'graphics': {'d3d11': '11_0'}}},
+        'system': {'windows': {'version': '10', 'graphics': {'d3d11': '11_0'}},
+                   # built on Ubuntu 22.04 (jammy_build.sh); the Vulkan renderer needs 1.1 (src/vk/am_vk.c)
+                   'linux': {'glibc': '2.35', 'graphics': {'vulkan': '1.1'}}},
         'looks': {'graphics': 'd3d11', 'lines': 480},
     }
 
