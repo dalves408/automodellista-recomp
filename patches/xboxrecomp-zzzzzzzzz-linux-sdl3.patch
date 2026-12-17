@@ -1515,7 +1515,7 @@ index 0000000..ae32631
 +#endif
 +#endif
 diff --git a/src/platform/win32_compat.c b/src/platform/win32_compat.c
-index deeb2c2..1106112 100644
+index deeb2c2..420b2d2 100644
 --- a/src/platform/win32_compat.c
 +++ b/src/platform/win32_compat.c
 @@ -270,6 +270,14 @@ typedef struct w32_object {
@@ -1533,7 +1533,12 @@ index deeb2c2..1106112 100644
      int             manual_reset;
  
      /* semaphore */
-@@ -291,6 +299,7 @@ typedef struct w32_object {
+@@ -287,10 +295,12 @@ typedef struct w32_object {
+     int             exited;
+     DWORD           exit_code;
+     int             suspend_count;
++    int             resume_credit;  /* a resume that found it running; see SuspendThread */
+     pthread_cond_t  gate;
      LPTHREAD_START_ROUTINE start;
      LPVOID          start_param;
      int             priority;
@@ -1541,7 +1546,7 @@ index deeb2c2..1106112 100644
      PAPCFUNC        apc_func[W32_MAX_APC];
      ULONG_PTR       apc_data[W32_MAX_APC];
      int             apc_count;
-@@ -737,11 +746,13 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+@@ -737,11 +747,13 @@ static DWORD wait_single(w32_object *o, DWORD ms)
  
      pthread_mutex_lock(&o->lock);
      DWORD result = WAIT_OBJECT_0;
@@ -1556,7 +1561,7 @@ index deeb2c2..1106112 100644
          case K_THREAD: ready = o->exited;   break;
          case K_SEM:    ready = (o->sem_count > 0); break;
          case K_MUTEX:
-@@ -769,6 +780,7 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+@@ -769,6 +781,7 @@ static DWORD wait_single(w32_object *o, DWORD ms)
          }
      }
  
@@ -1564,7 +1569,7 @@ index deeb2c2..1106112 100644
      if (result == WAIT_OBJECT_0) {
          switch (o->kind) {
          case K_EVENT: if (!o->manual_reset) o->signaled = 0; break;
-@@ -906,6 +918,7 @@ BOOL SetEvent(HANDLE h)
+@@ -906,6 +919,7 @@ BOOL SetEvent(HANDLE h)
      if (!o || o->kind != K_EVENT) return FALSE;
      pthread_mutex_lock(&o->lock);
      o->signaled = 1;
@@ -1572,7 +1577,7 @@ index deeb2c2..1106112 100644
      pthread_cond_broadcast(&o->cond);
      pthread_mutex_unlock(&o->lock);
      return TRUE;
-@@ -925,10 +938,19 @@ BOOL PulseEvent(HANDLE h)
+@@ -925,10 +939,19 @@ BOOL PulseEvent(HANDLE h)
  {
      w32_object *o = obj_from_handle(h);
      if (!o || o->kind != K_EVENT) return FALSE;
@@ -1595,7 +1600,7 @@ index deeb2c2..1106112 100644
      pthread_mutex_unlock(&o->lock);
      return TRUE;
  }
-@@ -1039,11 +1061,49 @@ static DWORD_PTR process_mask_capture(void)
+@@ -1039,11 +1062,49 @@ static DWORD_PTR process_mask_capture(void)
      return mask;
  }
  
@@ -1645,7 +1650,55 @@ index deeb2c2..1106112 100644
  
  #if defined(__linux__)
      /* The process mask, not the creator's: see process_mask_capture. */
-@@ -1185,7 +1245,18 @@ BOOL SetThreadPriority(HANDLE h, int priority)
+@@ -1141,6 +1202,8 @@ DWORD ResumeThread(HANDLE h)
+     DWORD prev = (DWORD)o->suspend_count;
+     if (o->suspend_count > 0 && --o->suspend_count == 0)
+         pthread_cond_broadcast(&o->gate);
++    else if (o->suspend_count == 0 && !o->exited)
++        o->resume_credit = 1;       /* kept for its next self-suspend (SuspendThread) */
+     pthread_mutex_unlock(&o->lock);
+     return prev;
+ }
+@@ -1152,13 +1215,37 @@ DWORD SuspendThread(HANDLE h)
+      * different matter: it is at a known point, and it parks on the same gate
+      * CREATE_SUSPENDED uses until a ResumeThread brings the count to zero.
+      * Worker pools idle that way; returning at once turned one title's pool
+-     * into a suspend/check spin of millions of calls a second. */
++     * into a suspend/check spin of millions of calls a second.
++     *
++     * Such a pool is woken by a ResumeThread that, on the console, always
++     * found the worker asleep: one CPU, and the waker raises the worker's
++     * priority first, so the worker runs, finishes and suspends before the
++     * waker goes on. Here priorities are not strict and the waker can get in
++     * while the worker is still finishing its last job; that resume found
++     * nothing to undo, the worker then slept with the new job queued, and
++     * whoever waited on the job waited for good (Auto Modellista's CRI
++     * worker, sub_001AF650 woken by sub_001AF590: about one start in 20 froze
++     * in the intro or the menus). So a resume that finds a live thread
++     * running is kept, one deep, and that thread's next self-suspend uses it
++     * up instead of sleeping: the order the console would have had. A worker
++     * that is woken with nothing to do just looks for work once more. */
+     if (h == PSEUDO_CURRENT_THREAD) h = GetCurrentThread();
+     w32_object *o = obj_from_handle(h);
+     if (!o || o->kind != K_THREAD)
+         return (DWORD)-1;
+     pthread_mutex_lock(&o->lock);
+     DWORD prev = (DWORD)o->suspend_count;
++    if (o == t_self_obj && prev == 0 && o->resume_credit) {
++        static int logged;
++        o->resume_credit = 0;       /* the resume that came early: suspended and resumed at once */
++        pthread_mutex_unlock(&o->lock);
++        if (logged < 3) {
++            logged++;
++            fprintf(stderr, "  [THREAD] thread %u was resumed while still running; its suspend"
++                            " returns at once (would have slept with work queued)\n", (unsigned)o->tid);
++        }
++        return prev;
++    }
+     o->suspend_count++;
+     if (o == t_self_obj)
+         while (o->suspend_count > 0)
+@@ -1185,7 +1272,18 @@ BOOL SetThreadPriority(HANDLE h, int priority)
  {
      w32_object *o = (h == PSEUDO_CURRENT_THREAD) ? t_self_obj : obj_from_handle(h);
      if (o && o->kind == K_THREAD) o->priority = priority;

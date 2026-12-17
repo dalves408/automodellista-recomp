@@ -89,8 +89,83 @@ extern __declspec(thread) uint32_t g_esp;   /* thread-local, as recomp_types.h h
  */
 #include "am_account.h"
 
+#if !defined(_WIN32)
+/* ── CRI's SVM lock, made a lock (Linux) ─────────────────────────────────
+ *
+ * CRI's middleware (ADX sound, Sofdec movies, the file streams) serialises
+ * its server with svm_lock/svm_unlock (sub_001B7290/sub_001B77D0), and this
+ * game hands it the pair it calls for the actual exclusion: sub_001AF4F0 and
+ * sub_001AF540, registered as function pointers (0x795904/0x79590C) and
+ * reached only through them. They lock by priority: the first raises the
+ * caller to CRI's top priority (and wakes a helper), the second puts it
+ * back. On the console's one CPU nothing below that priority runs until the
+ * unlock, so that was a lock. Windows keeps it so (one core, strict
+ * priorities); Linux does not apply a raised priority, so another CRI thread
+ * could get in and take the lock as well, the nest count and the lock type
+ * mixed, and CRI stopped the game on "svm_unlock: lock type miss match" (the
+ * error hook, sub_001237D0, is a loop that never returns): a freeze about one
+ * start in 40, in the intro or the menus.
+ *
+ * So around the two a real lock is held, one deep per thread (the server
+ * nests). It is waited for at most 250 ms: whatever is holding it then is
+ * not coming back soon, and going in anyway is what happened before, where
+ * a wait for ever would be a hang of its own. */
+#include <errno.h>
+#include <pthread.h>
+#include <time.h>
+
+extern void sub_001AF4F0(void);
+extern void sub_001AF540(void);
+
+static pthread_mutex_t s_svm_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_svm_cv = PTHREAD_COND_INITIALIZER;
+static int s_svm_held;                          /* a thread has it */
+static __thread int t_svm_depth, t_svm_own;     /* this thread's nesting; whether it got the lock */
+
+static void am_svm_lock(void)
+{
+    if (t_svm_depth++ == 0) {
+        static int late, waits;
+        struct timespec until;
+        int timed_out = 0;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 250000000L;
+        if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+        pthread_mutex_lock(&s_svm_mx);
+        if (s_svm_held && waits < 3) {
+            waits++;
+            fprintf(stderr, "  [CRI] SVM lock: a CRI thread waits for another (on the console its priority kept it out)\n");
+        }
+        while (s_svm_held && !timed_out)
+            timed_out = pthread_cond_timedwait(&s_svm_cv, &s_svm_mx, &until) == ETIMEDOUT;
+        t_svm_own = !s_svm_held;
+        if (t_svm_own) s_svm_held = 1;
+        pthread_mutex_unlock(&s_svm_mx);
+        if (!t_svm_own && late++ < 3)
+            fprintf(stderr, "  [CRI] the SVM lock was held for 250 ms; going in without it\n");
+    }
+    sub_001AF4F0();
+}
+
+static void am_svm_unlock(void)
+{
+    sub_001AF540();
+    if (t_svm_depth > 0 && --t_svm_depth == 0 && t_svm_own) {
+        t_svm_own = 0;
+        pthread_mutex_lock(&s_svm_mx);
+        s_svm_held = 0;
+        pthread_cond_signal(&s_svm_cv);
+        pthread_mutex_unlock(&s_svm_mx);
+    }
+}
+#endif
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
+#if !defined(_WIN32)
+    if (xbox_va == 0x001AF4F0u) return am_svm_lock;
+    if (xbox_va == 0x001AF540u) return am_svm_unlock;
+#endif
     /* Insignia account recovery (AM_ACCT, am_account.c): its thread's routine
      * and its step on KeQuerySystemTime, both synthetic kernel-range addresses.
      * Nothing else is looked up here: every other address goes to the
