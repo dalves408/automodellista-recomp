@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <SDL3/SDL.h>
 #include "am_deck_keys.h"
+#include "am_icon.h"
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -214,6 +215,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "Config: no window: %s\n", SDL_GetError());
         return 1;
     }
+    am_set_window_icon(s_win);
     SDL_SetWindowMinimumSize(s_win, 720, 520);
     r = SDL_CreateRenderer(s_win, NULL);
     if (!r) {

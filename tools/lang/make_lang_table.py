@@ -50,6 +50,8 @@ ROWS = [
     ("unlock everything", ("desbloquear todo", "tout débloquer", "alles freischalten", "sblocca tutto",
                            "すべて解放")),
     # values
+    ("match display", ("igualar pantalla", "selon l'écran", "wie Bildschirm", "come lo schermo",
+                       "画面に合わせる")),
     ("auto  desktop", ("auto  escritorio", "auto  bureau", "auto  Desktop", "auto  desktop",
                        "自動  デスクトップ")),
     ("4:3  original", ("4:3  original", "4:3  d'origine", "4:3  Original", "4:3  originale",
@@ -90,12 +92,16 @@ ROWS = [
     ("menu right, steer", ("menú →, girar", "menu →, tourner", "Menü →, lenken",
                            "menu →, sterza", "メニュー→、ハンドル")),
     # each setting's help
-    ("Draws the 3D at this multiple of the Xbox's 640x480. Sharper; costs GPU only.",
-     ("Dibuja el 3D a este múltiplo de los 640x480 de Xbox. Más nítido; solo cuesta GPU.",
-      "Dessine la 3D à ce multiple du 640x480 de la Xbox. Plus net ; ne coûte que du GPU.",
-      "Zeichnet das 3D im Vielfachen der 640x480 der Xbox. Schärfer; kostet nur GPU.",
-      "Disegna il 3D a questo multiplo dei 640x480 di Xbox. Più nitido; pesa solo sulla GPU.",
-      "3DをXboxの640x480の何倍で描くか。高いほど鮮明（GPUのみ使用）。")),
+    ("Match display picks the multiple of the Xbox's 640x480 that suits your screen. Higher is sharper; costs GPU only.",
+     ("Igualar pantalla elige el múltiplo de los 640x480 de Xbox que va con tu pantalla. Más alto, más nítido; "
+      "solo cuesta GPU.",
+      "Selon l'écran choisit le multiple du 640x480 de la Xbox adapté à votre écran. Plus haut, plus net ; "
+      "ne coûte que du GPU.",
+      "Wie Bildschirm wählt das Vielfache der 640x480 der Xbox, das zu deinem Bildschirm passt. Höher ist "
+      "schärfer; kostet nur GPU.",
+      "Come lo schermo sceglie il multiplo dei 640x480 di Xbox adatto al tuo schermo. Più alto, più nitido; "
+      "pesa solo sulla GPU.",
+      "「画面に合わせる」は画面に合うXboxの640x480の倍率を選びます。高いほど鮮明（GPUのみ使用）。")),
     ("Auto matches your desktop. Widescreen shows more track at the sides (Hor+); 4:3 is the original.",
      ("Auto usa la forma de tu escritorio. En panorámico ves más pista a los lados (Hor+); 4:3 es el original.",
       "Auto suit votre bureau. En écran large, plus de piste sur les côtés (Hor+) ; 4:3 est l'original.",
@@ -276,7 +282,7 @@ PT = {
     "anti-aliasing": "antisserrilhado", "texture filtering": "filtro de texturas", "hi-res textures": "texturas HD",
     "picture scaling": "escala da imagem", "display": "tela", "vsync": "vsync", "language": "idioma",
     "keyboard play": "jogar no teclado", "unlock everything": "desbloquear tudo",
-    "auto  desktop": "auto  monitor", "4:3  original": "4:3  original", "screen edges": "bordas",
+    "match display": "igual à tela", "auto  desktop": "auto  monitor", "4:3  original": "4:3  original", "screen edges": "bordas",
     "centered": "centralizado", "off": "não", "on": "sim", "smooth": "suave", "sharp pixels": "pixels nítidos",
     "window": "janela", "fullscreen": "tela cheia",
     "accelerator": "acelerador", "brake": "freio", "emergency brake": "freio de mão",
@@ -285,8 +291,9 @@ PT = {
     "hazard lights": "pisca-alerta", "horn": "buzina", "start / pause": "início / pausa",
     "menu up": "menu acima", "menu down": "menu abaixo", "menu left, steer": "menu ←, virar",
     "menu right, steer": "menu →, virar",
-    "Draws the 3D at this multiple of the Xbox's 640x480. Sharper; costs GPU only.":
-        "Desenha o 3D neste múltiplo dos 640x480 do Xbox. Mais nítido; só usa a GPU.",
+    "Match display picks the multiple of the Xbox's 640x480 that suits your screen. Higher is sharper; costs GPU only.":
+        "Igual à tela escolhe o múltiplo dos 640x480 do Xbox que combina com sua tela. Mais alto, mais nítido; "
+        "só usa a GPU.",
     "Auto matches your desktop. Widescreen shows more track at the sides (Hor+); 4:3 is the original.":
         "Auto segue sua área de trabalho. Em widescreen você vê mais pista nas laterais (Hor+); 4:3 é o original.",
     "Where a wide screen puts position, times, laps and the course map.":

@@ -74,7 +74,7 @@ newest one to a bug report.
 </table>
 
 - **Widescreen** at any shape (Hor+: more track at the sides, original proportions), or a full-screen 4:3.
-- **Render scale** up to 4x, SMAA, anisotropic filtering, vsync, borderless fullscreen: every video setting
+- **Render scale** matched to your display (or set from 1x to 4x), SMAA, anisotropic filtering, vsync, borderless fullscreen: every video setting
   changes live from the F1 menu.
 - **Languages**: English, Spanish, French, German, Italian and Japanese from the game itself, and Portuguese
   (Brazil) as a custom add-on.
@@ -236,7 +236,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 
 | Setting | Values | What it does |
 |---|---|---|
-| `AM_RENDER_SCALE` | 1 (default) to 4 | Draws at that multiple of the Xbox's 640x480: 2 = 1280x960, 3 = 1920x1440 (wider at 16:9). Sharper 3D, HUD and menus; GPU cost only. |
+| `AM_RENDER_SCALE` | match (default), 1 to 4 | Draws at that multiple of the Xbox's 640x480: 2 = 1280x960, 3 = 1920x1440 (wider at 16:9). Sharper 3D, HUD and menus; GPU cost only. `match` picks the smallest multiple at least as sharp as the screen it is on: 1080p and 1440p 3x, a Steam Deck 2x, 4K 4x (the log's `[D3D11] render scale: match display` line says which). |
 | `AM_ANISO` | 0 (default), 2, 4, 8, 16 | Anisotropic filtering: sharper road and walls at a slant. |
 | `AM_MIPMAPS` | 1 (default), 0 | Full mip chains for the textures the game mip-mapped: less shimmer in the distance. |
 | `AM_PRESENT_FILTER` | linear (default), nearest | How the picture is scaled to the screen: smooth, or sharp square pixels. |
@@ -262,7 +262,8 @@ edge (an occasional repeated frame).
 The log names the GPU the game got (`[D3D11] adapter: ...`). If it says
 "Microsoft Basic Render Driver", Windows is drawing in software, usually
 because the graphics card is disabled or has no driver: everything above
-render scale 1 will be slow until it is enabled in Device Manager.
+render scale 1 will be slow until it is enabled in Device Manager. On a slow GPU pick a fixed, lower render scale
+instead of match.
 
 For example, for a sharp 1440p picture:
 

@@ -165,8 +165,10 @@ def recomplauncher_manifest():
 
     settings = [
         setting('scale', 'Render scale', 'AM_RENDER_SCALE',
-                [('1x (640x480)', '1'), ('2x (1280x960)', '2'), ('3x (1920x1440)', '3'), ('4x (2560x1920)', '4')], '1',
-                "Draws the 3D at this multiple of the Xbox's 640x480. Sharper; costs graphics card time only."),
+                [('Match display', 'match'), ('1x (640x480)', '1'), ('2x (1280x960)', '2'), ('3x (1920x1440)', '3'),
+                 ('4x (2560x1920)', '4')], 'match',
+                "Match display picks the multiple of the Xbox's 640x480 that suits your screen (3x on a 1080p one). "
+                'Higher is sharper; costs graphics card time only.'),
         setting('aspect', 'Screen shape', 'AM_ASPECT',
                 [('Auto (desktop)', 'auto'), ('4:3 (original)', '4:3'), ('16:10', '16:10'), ('16:9', '16:9'),
                  ('21:9', '21:9')], 'auto',

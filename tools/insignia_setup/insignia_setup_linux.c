@@ -49,6 +49,7 @@
 #include "am_ui.h"
 #include "insignia_crypto.h"
 #include "linux/am_deck_keys.h"
+#include "linux/am_icon.h"
 
 extern char **environ;
 
@@ -2044,6 +2045,7 @@ int main(int argc, char **argv)
         SDL_Quit();
         return 1;
     }
+    am_set_window_icon(s_win);
     SDL_SetWindowMinimumSize(s_win, 480, 400);
     SDL_SetRenderVSync(s_ren, 1);
     load_current();

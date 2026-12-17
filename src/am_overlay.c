@@ -151,7 +151,7 @@ static void pause_set(int on)
 static void host_apply(int opt, int index)
 {
     switch (opt) {
-    case OPT_SCALE: am_d3d11_set_render_scale((unsigned)atoi(am_options[OPT_SCALE].ini[index])); break;
+    case OPT_SCALE: am_d3d11_set_render_scale((unsigned)atoi(am_options[OPT_SCALE].ini[index])); break;   /* match: 0 */
     case OPT_ASPECT: am_d3d11_set_aspect(am_options[OPT_ASPECT].ini[index]); break;
     case OPT_HUD: am_hud_set_edges(index == 0); break;
     case OPT_ANISO: am_d3d11_set_aniso((unsigned)atoi(am_options[OPT_ANISO].ini[index])); break;

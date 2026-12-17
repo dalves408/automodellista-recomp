@@ -30,6 +30,14 @@ if(NOT RECOMP_GEN_SOURCES)
                         "(scripts/regen.ps1 makes it on Windows).")
 endif()
 
+# assets/icon-1024.png as a C array: each window's icon (src/linux/am_icon.c).
+set(AM_ICON_PNG ${CMAKE_CURRENT_SOURCE_DIR}/assets/icon-1024.png)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${AM_ICON_PNG})
+file(READ ${AM_ICON_PNG} _icon_hex HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _icon_hex "${_icon_hex}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/am_icon_png.h
+    "/* Generated from assets/icon-1024.png. */\nstatic const unsigned char s_am_icon_png[] = { ${_icon_hex} };\n")
+
 set(GAME_SOURCES
     src/linux/main_linux.c
     src/linux/am_win32_extra.c
@@ -96,6 +104,7 @@ if(AM_VULKAN)
         src/am_texdump.c        # AM_TEX_DUMP (PNG through stb_image_write)
         src/linux/am_stb.c
         src/linux/am_deck_keys.c  # Steam Deck: drops Steam's desktop-layout keys for controller presses
+        src/linux/am_icon.c     # the window's icon
         src/am_music_title.c    # the player's song names on the select BGM screen
         src/linux/am_linux_render_stubs.c)
     target_compile_definitions(automodellista_recomp PRIVATE AM_HAVE_RENDERER AM_INPUT_SDL3)
@@ -108,14 +117,15 @@ endif()
 # build's Config.exe is src/config_main.c.
 if(AM_VULKAN)
     add_executable(am_config src/linux/config_linux.c src/am_menu.c src/am_ui.c src/am_config.c src/am_lang.c
-        src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c)
+        src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c src/linux/am_icon.c)
     set_target_properties(am_config PROPERTIES OUTPUT_NAME "automodellista_config"
         BUILD_RPATH "$ORIGIN;${SDL3_DIR}/../.." INSTALL_RPATH "$ORIGIN")
     target_include_directories(am_config PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${XBOXRECOMP_DIR}/include
-        ${XBOXRECOMP_DIR}/src)
+        ${XBOXRECOMP_DIR}/src
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
     target_compile_definitions(am_config PRIVATE _GNU_SOURCE AM_CONFIG_TOOL)
     target_compile_options(am_config PRIVATE -fno-strict-aliasing -Wno-unused-parameter
         -include ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include/am_linux_compat.h)
@@ -132,14 +142,15 @@ target_include_directories(am_import PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # "Setup Insignia.exe" is tools/insignia_setup/insignia_setup.c).
 if(AM_VULKAN)
     add_executable(am_setup_insignia tools/insignia_setup/insignia_setup_linux.c src/am_ui.c
-        src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c)
+        src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c src/linux/am_icon.c)
     set_target_properties(am_setup_insignia PROPERTIES OUTPUT_NAME "setup_insignia"
         BUILD_RPATH "$ORIGIN;${SDL3_DIR}/../.." INSTALL_RPATH "$ORIGIN")
     target_include_directories(am_setup_insignia PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${XBOXRECOMP_DIR}/include
-        ${XBOXRECOMP_DIR}/src)
+        ${XBOXRECOMP_DIR}/src
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
     target_compile_definitions(am_setup_insignia PRIVATE _GNU_SOURCE)
     target_compile_options(am_setup_insignia PRIVATE -fno-strict-aliasing -Wno-unused-parameter
         -include ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include/am_linux_compat.h)

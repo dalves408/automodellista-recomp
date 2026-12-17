@@ -49,6 +49,7 @@
 #include <pthread.h>
 #include "keyboard_sdl.h"
 #include "linux/am_deck_keys.h"
+#include "linux/am_icon.h"
 static SDL_Window *s_win;
 static volatile int s_fs_req = -1;          /* the menu's display setting, for the window's thread */
 static volatile int s_pix_w, s_pix_h;       /* the window's size in pixels, for the menu */
@@ -759,6 +760,7 @@ static int init(void)
             fprintf(stderr, "[D3D11] window: %s\n", SDL_GetError());
             return 0;
         }
+        am_set_window_icon(s_win);
         hr = am11_create(s_win, s_vsync ? 1 : 0, &s_dev, &s_ctx, &s_swap);
         if (FAILED(hr)) {
             fprintf(stderr, "[D3D11] Vulkan could not start; back end disabled\n");
@@ -960,9 +962,11 @@ static Target *target_find(uint32_t va)
 static float s_hp_k = 1.0f;       /* 1: Hor+ off */
 
 /* ---- Picture options (automodellista.ini [settings], or the environment) --
- *   AM_RENDER_SCALE   1-4: every render target drawn at that multiple of the
- *                     guest's size (2 = 1280x960 for a 640x480 frame). Sharper
- *                     3D and 2D; costs GPU only (the vertices are the same).
+ *   AM_RENDER_SCALE   match (the default): the multiple that matches the
+ *                     display (match_scale). 1-4: every render target drawn
+ *                     at that multiple of the guest's size (2 = 1280x960 for
+ *                     a 640x480 frame). Sharper 3D and 2D; costs GPU only
+ *                     (the vertices are the same).
  *   AM_MIPMAPS        1 (default): textures the game gave mip levels get a
  *                     full GPU-made mip chain; less shimmer in the distance.
  *   AM_ANISO          0, 2, 4, 8, 16: anisotropic filtering on those textures
@@ -972,6 +976,7 @@ static float s_hp_k = 1.0f;       /* 1: Hor+ off */
  *   AM_VSYNC          1 (default): present on the monitor's refresh (no tearing);
  *                     0: present at once, tearing allowed where the display can. */
 static unsigned s_scale = 1, s_aniso = 0;
+static int s_scale_match = 1;     /* AM_RENDER_SCALE=match: s_scale follows the display */
 static int s_mips = 1, s_present_filter = 1, s_fullscreen = 1;
 static volatile LONG s_vsync = 1;
 
@@ -996,10 +1001,12 @@ static float shape_k(const char *e);
 static volatile LONG s_want_scale, s_want_aniso = -1, s_want_shape;
 static float s_want_k = 1.0f;
 
+/* 0: match the display (worked out on the renderer's thread, where the
+ * window is). */
 void am_d3d11_set_render_scale(unsigned scale)
 {
     hp_config();
-    if (scale >= 1 && scale <= 4) InterlockedExchange(&s_want_scale, (LONG)scale);
+    if (scale <= 4) InterlockedExchange(&s_want_scale, scale ? (LONG)scale : -1);
 }
 
 void am_d3d11_set_aniso(unsigned aniso)
@@ -1060,6 +1067,56 @@ static float shape_k(const char *e)
     return 1.0f;
 }
 
+/* Match display: the smallest multiple whose 3D is at least as sharp as the
+ * screen shows it. The picture (4:3, or as wide as Hor+ makes it) is fitted
+ * to the display the window is on (the primary one before there is a
+ * window); its height there, over the guest's 480 lines, rounded up: 1080p
+ * 3x (1440 lines, scaled down), a Steam Deck's 800 2x, 1440p 3x, 4K 4x. */
+static unsigned match_scale(void)
+{
+    long w = 0, h = 0;
+    double shown, aspect = (4.0 / 3.0) / (double)s_hp_k;
+    unsigned n;
+#ifdef _WIN32
+    MONITORINFOEXA mi;
+    DEVMODEA dm;
+    POINT origin = { 0, 0 };
+    HMONITOR mon = s_hwnd ? MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTOPRIMARY)
+                          : MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (GetMonitorInfoA(mon, (MONITORINFO *)&mi)) {
+        if (EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) {   /* pixels, whatever the DPI scale */
+            w = (long)dm.dmPelsWidth; h = (long)dm.dmPelsHeight;
+        } else {
+            w = mi.rcMonitor.right - mi.rcMonitor.left; h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+        }
+    }
+#else
+    const SDL_DisplayMode *dm = NULL;
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        SDL_DisplayID id = s_win ? SDL_GetDisplayForWindow(s_win) : 0;
+        dm = SDL_GetDesktopDisplayMode(id ? id : SDL_GetPrimaryDisplay());
+    }
+    if (dm) {
+        float d = dm->pixel_density > 0.0f ? dm->pixel_density : 1.0f;
+        w = (long)(dm->w * d + 0.5f); h = (long)(dm->h * d + 0.5f);
+    }
+#endif
+    if (w <= 0 || h <= 0) {
+        fprintf(stderr, "[D3D11] render scale: match display, no display size; 2x\n");
+        return 2;
+    }
+    shown = (double)w / aspect < (double)h ? (double)w / aspect : (double)h;
+    n = (unsigned)ceil(shown / 480.0 - 0.02);
+    n = n < 1 ? 1 : n > 4 ? 4 : n;
+    fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %ux (%u lines for %.0f)\n",
+            w, h, n, 480 * n, shown);
+    return n;
+}
+
 static void hp_config(void)
 {
     static int done;
@@ -1067,7 +1124,11 @@ static void hp_config(void)
     if (done) return;   /* before any getenv: this runs per draw */
     done = 1;
     e = getenv("AM_ASPECT");
-    s_scale = opt_uint("AM_RENDER_SCALE", 1, 1, 4);
+    {
+        const char *sc = getenv("AM_RENDER_SCALE");
+        s_scale_match = !sc || !*sc || !_stricmp(sc, "match") || atoi(sc) < 1;
+        s_scale = opt_uint("AM_RENDER_SCALE", 1, 1, 4);
+    }
     s_aniso = opt_uint("AM_ANISO", 0, 0, 16);
     s_mips = (int)opt_uint("AM_MIPMAPS", 1, 0, 1);
     s_fullscreen = (int)opt_uint("AM_FULLSCREEN", 1, 0, 1);
@@ -1076,11 +1137,12 @@ static void hp_config(void)
         const char *f = getenv("AM_PRESENT_FILTER");
         s_present_filter = (f && !_stricmp(f, "nearest")) ? 0 : 1;
     }
-    fprintf(stderr, "[D3D11] picture: render scale %ux, mipmaps %s, anisotropic %ux, present %s%s%s\n",
-            s_scale, s_mips ? "on" : "off", s_aniso,
+    s_hp_k = shape_k(e);
+    if (s_scale_match) s_scale = match_scale();
+    fprintf(stderr, "[D3D11] picture: render scale %ux%s, mipmaps %s, anisotropic %ux, present %s%s%s\n",
+            s_scale, s_scale_match ? " (match display)" : "", s_mips ? "on" : "off", s_aniso,
             s_present_filter == 0 ? "nearest" : "linear",
             s_fullscreen ? ", fullscreen" : "", s_vsync ? ", vsync" : "");
-    s_hp_k = shape_k(e);
 }
 
 /* For am_hud.c: the side padding of a 640-wide frame in guest pixels (the
@@ -3563,9 +3625,14 @@ static void live_apply(void)
         s_aniso = (unsigned)want_aniso;
         fprintf(stderr, "[D3D11] texture filtering: anisotropic %ux\n", s_aniso);
     }
-    if ((!want_scale || (unsigned)want_scale == s_scale) && (!shape || s_want_k == s_hp_k)) return;
+    if (want_scale) s_scale_match = want_scale < 0;
+    if (shape) {
+        if (s_want_k == s_hp_k) shape = 0;
+        else s_hp_k = s_want_k;
+    }
+    if (s_scale_match && (want_scale || shape)) want_scale = (LONG)match_scale();   /* the shape changes the fit */
+    if ((!want_scale || (unsigned)want_scale == s_scale) && !shape) return;
     if (want_scale) s_scale = (unsigned)want_scale;
-    if (shape) s_hp_k = s_want_k;
     ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
     s_bound = NULL;
     for (i = 0; i < MAX_TARGETS; i++) {
