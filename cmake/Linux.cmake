@@ -106,6 +106,7 @@ if(AM_VULKAN)
         src/linux/am_deck_keys.c  # Steam Deck: drops Steam's desktop-layout keys for controller presses
         src/linux/am_icon.c     # the window's icon
         src/am_music_title.c    # the player's song names on the select BGM screen
+        src/am_wheel.c          # racing wheels: steering, pedals, shifter, force feedback (SDL3)
         src/linux/am_linux_render_stubs.c)
     target_compile_definitions(automodellista_recomp PRIVATE AM_HAVE_RENDERER AM_INPUT_SDL3)
     target_link_libraries(automodellista_recomp PRIVATE am_vk)

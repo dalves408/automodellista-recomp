@@ -600,6 +600,12 @@ int main(int argc, char **argv)
     apply_default_settings();
     am_language_env(am_opt_get(OPT_LANGUAGE, 1));
     log_settings_line();
+#ifdef AM_HAVE_RENDERER
+    {   /* racing wheels into the first controller (am_wheel.c), as on Windows */
+        extern void am_wheel_install(void);
+        am_wheel_install();
+    }
+#endif
 
     printf("=== Auto Modellista - Static Recompilation (Linux) ===\n");
     install_fault_handler();

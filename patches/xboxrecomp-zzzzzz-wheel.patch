@@ -1,0 +1,85 @@
+# Racing wheels (src/am_wheel.c): a device merged into the first controller, the title's rumble
+# passed on (force feedback), and joysticks the SDL3 pad scan leaves alone. Named to apply last.
+diff --git a/src/input/sdl3_pad.c b/src/input/sdl3_pad.c
+--- a/src/input/sdl3_pad.c
++++ b/src/input/sdl3_pad.c
+@@ -28,6 +28,10 @@
+ static XINPUT_GAMEPAD s_last[NPADS];
+ static Uint64         s_last_update, s_last_scan;
+ 
++/* Joysticks a project drives itself (Auto Modellista's racing wheels): never
++ * opened as pads, even when SDL has a gamepad mapping for them. */
++int (*g_sdl3pad_skip)(unsigned int joystick_id);
++
+ static void start_locked(void)
+ {
+     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+@@ -76,6 +80,8 @@
+         SDL_Gamepad *gp;
+         if (slot_of(ids[i]) >= 0)
+             continue;
++        if (g_sdl3pad_skip && g_sdl3pad_skip((unsigned int)ids[i]))
++            continue;
+         for (slot = 0; slot < NPADS && s_pad[slot]; slot++)
+             ;
+         if (slot == NPADS)
+diff --git a/src/input/sdl3_pad.h b/src/input/sdl3_pad.h
+--- a/src/input/sdl3_pad.h
++++ b/src/input/sdl3_pad.h
+@@ -28,6 +28,9 @@
+ DWORD sdl3pad_set_state(DWORD port, XINPUT_VIBRATION *vib);
+ DWORD sdl3pad_get_caps(DWORD port, DWORD flags, XINPUT_CAPABILITIES *caps);
+ 
++/* Set by a project: joysticks it reads itself, left out of the pads. */
++extern int (*g_sdl3pad_skip)(unsigned int joystick_id);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
+--- a/src/input/xinput_device.c
++++ b/src/input/xinput_device.c
+@@ -72,6 +72,13 @@
+  * keeps them for itself (Auto Modellista's AM_CAPTURE takes RB). */
+ volatile WORD g_xbox_pad_hidden;
+ 
++/* A project's own device on the first controller (Auto Modellista: a racing
++ * wheel). Merged into port 0 after the pad and the keyboard; nonzero when it
++ * supplied the port, which then counts as connected with no pad. The rumble
++ * hook sees every vibration the title sends. */
++int  (*g_xbox_input_extra)(DWORD dwPort, XBOX_INPUT_STATE *pState);
++void (*g_xbox_rumble_extra)(DWORD dwPort, WORD wLeft, WORD wRight);
++
+ /* The keyboard on port 0 (RECOMP_KEYBOARD=1) comes from keyboard.c, shared
+  * with the SDL backend; the GDI window in fb_present.c records the keys. */
+ 
+@@ -103,6 +110,10 @@
+             kb = xbox_InputKeyboardPoll(pState);
+             if (mkb_merge(dwPort, pState))
+                 g_controller_connected[dwPort] = TRUE;
++            if (g_xbox_input_extra && g_xbox_input_extra(dwPort, pState)) {
++                g_controller_connected[dwPort] = TRUE;
++                return ERROR_SUCCESS;
++            }
+             if (kb || mkb_enabled())
+                 return ERROR_SUCCESS;
+         }
+@@ -146,6 +157,9 @@
+     if (dwPort == 0)
+         mkb_merge(dwPort, pState);
+ 
++    if (dwPort == 0 && g_xbox_input_extra)
++        g_xbox_input_extra(dwPort, pState);
++
+     return ERROR_SUCCESS;
+ }
+ 
+@@ -158,6 +172,8 @@
+ 
+     xi_vib.wLeftMotorSpeed = pVibration->wLeftMotorSpeed;
+     xi_vib.wRightMotorSpeed = pVibration->wRightMotorSpeed;
++    if (g_xbox_rumble_extra)
++        g_xbox_rumble_extra(dwPort, xi_vib.wLeftMotorSpeed, xi_vib.wRightMotorSpeed);
+     return XInputSetState(dwPort, &xi_vib);
+ }
+ 

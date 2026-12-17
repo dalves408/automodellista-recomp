@@ -86,6 +86,7 @@ set(GAME_SOURCES
     src/am_hud.c            # race HUD at the edges of a wide screen (wrappers in am_overrides.c)
     src/am_profiler.c       # RECOMP_PROFILE=1 sampling profiler
     src/am_smaa.c           # AM_AA=smaa: SMAA on the presented frame (external/smaa)
+    src/am_wheel.c          # racing wheels: steering, pedals, shifter, force feedback
     src/am_music.c          # custom music: the player's songs in place of the game's (music folder)
     src/am_music_dec.c      # its decoders (external/dr_libs, external/stb)
     src/am_music_title.c    # the player's song names on the select BGM screen
@@ -144,6 +145,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 
 if(AM_INPUT_SDL3)
     target_compile_definitions(${PROJECT_NAME} PRIVATE AM_INPUT_SDL3=1)   # am_overlay.c reads the pad there
+    target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3-shared)       # am_wheel.c: wheels, force feedback
     # SDL3.dll beside the exe, or it fails to start (0xC0000135).
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

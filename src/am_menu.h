@@ -1,5 +1,5 @@
 /*
- * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS): what they show,
+ * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS, WHEEL): what they show,
  * and keys, mouse and pad on them. The same pages are the game's F1 menu
  * (am_overlay.c) and Config.exe's window (config_main.c); the host says
  * which and supplies the actions that differ.
@@ -18,6 +18,7 @@ typedef struct {
     void (*quit)(void);                           /* "quit game" (game) */
     void (*play)(void);                           /* "play" (Config.exe) */
     const char *(*music_now)(char *buf, size_t n); /* the song playing (game), NULL: none known */
+    int (*wheel_now)(char *name, size_t n, double *steer); /* the wheel in use and its steering -1..1 (game); 0: none */
 } AmMenuHost;
 
 void am_menu_init(const AmMenuHost *host);

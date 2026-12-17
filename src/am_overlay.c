@@ -35,6 +35,7 @@
 #include "am_ui.h"
 #include "am_smaa.h"
 #include "am_texpack.h"
+#include "am_wheel.h"
 
 /* toolkit */
 extern void xbox_InputKeySet(int vk, int down);
@@ -171,6 +172,12 @@ static void host_apply(int opt, int index)
 #endif
     case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
     case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
+    default:
+        if (opt > OPT_WHEEL && opt < OPT_COUNT) {   /* the wheel reads its settings from the environment */
+            _putenv_s(am_options[opt].key, am_options[opt].ini[index]);
+            am_wheel_settings_changed();
+        }
+        break;
     }
 }
 
@@ -719,6 +726,7 @@ void am_overlay_start(HWND game)
     {
         extern const char *am_music_now(char *buf, size_t n);
         host.music_now = am_music_now;
+        host.wheel_now = am_wheel_now;
     }
     am_menu_init(&host);
     am_keys_load(&s_keys);
