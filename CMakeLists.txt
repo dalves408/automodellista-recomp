@@ -15,6 +15,12 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX)
 
+# Linux (and the Steam Deck): its own build, cmake/Linux.cmake.
+if(NOT WIN32)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Linux.cmake)
+    return()
+endif()
+
 set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/xboxrecomp" CACHE PATH
     "Path to the xboxrecomp toolkit root directory")
 if(NOT EXISTS "${XBOXRECOMP_DIR}/CMakeLists.txt")

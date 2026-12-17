@@ -25,6 +25,10 @@
 #include <xinput.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#include <SDL3/SDL.h>
+#endif
 
 #include "am_menu.h"
 #include "am_lang.h"
@@ -55,6 +59,14 @@ extern void am_d3d11_set_aniso(unsigned aniso);
 extern void am_d3d11_set_aspect(const char *shape);
 extern void am_hud_set_edges(int on);
 extern void am_log_drain(void);              /* main.c */
+#ifndef _WIN32
+/* d3d11_backend.c, Linux: the menu's picture over the game, the window's size, fullscreen */
+extern void am_d3d11_overlay_set(const unsigned int *px, int w, int h);
+extern void am_d3d11_window_pixels(int *w, int *h);
+extern void am_d3d11_request_fullscreen(int on);
+extern int xbox_InputSdlKeyToVk(int key);
+extern int xbox_InputSdlKeyToSideVk(int key);
+#endif
 
 #define WM_AM_FULLSCREEN (WM_APP + 41)       /* posted to the game's window: AM_FULLSCREEN changed */
 
@@ -100,6 +112,7 @@ static void keys_release_all(void)
     keys_recompute();
 }
 
+#ifdef _WIN32
 static int side_vk(WPARAM vk, LPARAM l)
 {
     int ext = (int)((l >> 24) & 1);
@@ -109,6 +122,7 @@ static int side_vk(WPARAM vk, LPARAM l)
     if (vk == VK_MENU) return ext ? VK_RMENU : VK_LMENU;
     return (int)vk;
 }
+#endif
 
 /* ---- the menu's host side ------------------------------------------------------ */
 
@@ -145,7 +159,11 @@ static void host_apply(int opt, int index)
     case OPT_FILTER: am_d3d11_set_present_filter(index); break;
     case OPT_VSYNC: am_d3d11_set_vsync(index == 0); break;
     case OPT_TEXPACK: am_texpack_set_active(index == 0); break;
+#ifdef _WIN32
     case OPT_FS: if (s_game) PostMessageA(s_game, WM_AM_FULLSCREEN, (WPARAM)index, 0); break;
+#else
+    case OPT_FS: am_d3d11_request_fullscreen(index != 0); break;
+#endif
     case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
     case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
     }
@@ -180,13 +198,18 @@ static void quit_now(void)
 {
     fprintf(stderr, "[EXIT] quit from the menu\n");
     am_log_drain();
+#ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), 0);
+#else
+    _exit(0);
+#endif
 }
 
 /* Start the game again (the same exe and command line, in this folder), then
  * quit. The new run inherits this one's environment, where each setting is
  * still its value at start and wins over the ini: every option is set to
  * what the ini holds now, the language with it. */
+#ifdef _WIN32
 static void restart_now(void)
 {
     WCHAR exe[MAX_PATH];
@@ -209,6 +232,32 @@ static void restart_now(void)
         fprintf(stderr, "[EXIT] restart failed (%lu): quitting\n", GetLastError());
     quit_now();
 }
+#else
+/* Linux: the same program again in place of this one (exec keeps the
+ * process; the environment carries the settings, as on Windows). */
+static void restart_now(void)
+{
+    char exe[4096];
+    ssize_t n;
+    int i;
+    for (i = 0; i < OPT_COUNT; i++) {
+        int v = am_opt_get(i, 0);
+        setenv(am_options[i].key, am_options[i].ini[v], 1);
+    }
+    am_language_env(am_opt_get(OPT_LANGUAGE, 0));
+    n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) {
+        char *argv[2];
+        exe[n] = 0;
+        argv[0] = exe; argv[1] = NULL;
+        fprintf(stderr, "[EXIT] restart for the language (%s)\n", getenv("AM_LANGUAGE"));
+        am_log_drain();
+        execv(exe, argv);
+    }
+    fprintf(stderr, "[EXIT] restart failed: quitting\n");
+    quit_now();
+}
+#endif
 
 /* The prompt's yes: quit, or restart. */
 static void prompt_yes(void)
@@ -269,6 +318,7 @@ static void draw_quit(HDC dc, int w, int h, RECT *box)
     am_fonts_free(&f);
 }
 
+#ifdef _WIN32
 static void paint(void)
 {
     RECT cr, wr;
@@ -341,6 +391,8 @@ static void layout(void)
                  SWP_NOACTIVATE | (s_mode != MODE_NONE ? SWP_SHOWWINDOW : 0));
 }
 
+#endif
+
 /* ---- input from the game's window ------------------------------------------------- */
 
 static void quit_key(int vk)
@@ -351,6 +403,57 @@ static void quit_key(int vk)
     else if (vk == VK_RETURN || vk == VK_SPACE) { if (s_quit_yes) prompt_yes(); close_menu(); }
 }
 
+/* A key (with its side), down or up; repeat: held down. Returns 1 when the
+ * menu took it. Under s_lock. */
+static int on_key(int vk, int down, int repeat, int alt_f4)
+{
+    int mode = (int)s_mode, handled = 0;
+    if (down && !repeat) {
+        if (mode == MODE_SET && am_menu_listening()) {
+            am_menu_key(vk);
+            handled = 1;
+        } else if (vk == VK_ESCAPE) {
+            if (mode == MODE_NONE) open_mode(MODE_QUIT); else close_menu();
+            handled = 1;
+        } else if (vk == VK_F1) {
+            if (mode == MODE_SET) close_menu(); else open_mode(MODE_SET);
+            handled = 1;
+        } else if (mode == MODE_QUIT) {
+            quit_key(vk);
+            handled = 1;
+        } else if (mode == MODE_SET) {
+            if (!alt_f4) { am_menu_key(vk); handled = 1; }
+        }
+        InterlockedExchange(&s_dirty, 1);
+    }
+    if (!handled) {
+        if (mode == MODE_NONE && vk > 0 && vk < 256) {
+            s_phys[vk] = (unsigned char)down;
+            keys_recompute();
+        } else if (mode != MODE_NONE && !alt_f4)
+            handled = 1;                      /* the menu has the keys */
+    }
+    return handled;
+}
+
+/* The mouse over the menu, in the drawing's pixels. Under s_lock. */
+static void on_mouse(UINT m, int x, int y, int wheel)
+{
+    POINT p;
+    p.x = x; p.y = y;
+    if (s_mode == MODE_QUIT) {
+        int i;
+        for (i = 0; i < 2; i++)
+            if (PtInRect(&s_quit_r[i], p)) {
+                s_quit_yes = i;
+                if (m == WM_LBUTTONDOWN) { if (i) prompt_yes(); close_menu(); }
+                InterlockedExchange(&s_dirty, 1);
+            }
+    } else if (am_menu_mouse(m, p.x, p.y, wheel))
+        InterlockedExchange(&s_dirty, 1);
+}
+
+#ifdef _WIN32
 int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
 {
     int down = (m == WM_KEYDOWN || m == WM_SYSKEYDOWN);
@@ -365,49 +468,18 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
     }
     EnterCriticalSection(&s_lock);
     mode = (int)s_mode;
-    if (down && !(l & (1L << 30))) {
+    if (down || up) {
         int vk = side_vk(w, l);
-        if (mode == MODE_SET && am_menu_listening()) {
-            am_menu_key(vk);
-            handled = 1;
-        } else if (w == VK_ESCAPE) {
-            if (mode == MODE_NONE) open_mode(MODE_QUIT); else close_menu();
-            handled = 1;
-        } else if (w == VK_F1) {
-            if (mode == MODE_SET) close_menu(); else open_mode(MODE_SET);
-            handled = 1;
-        } else if (mode == MODE_QUIT) {
-            quit_key(vk);
-            handled = 1;
-        } else if (mode == MODE_SET) {
-            if (!(m == WM_SYSKEYDOWN && w == VK_F4)) { am_menu_key(vk); handled = 1; }
-        }
-        InterlockedExchange(&s_dirty, 1);
-    }
-    if ((down || up) && !handled) {
-        int vk = side_vk(w, l);
-        if (mode == MODE_NONE && vk > 0 && vk < 256) {
-            s_phys[vk] = (unsigned char)down;
-            keys_recompute();
-        } else if (mode != MODE_NONE && !(m == WM_SYSKEYDOWN && w == VK_F4))
-            handled = 1;                      /* the menu has the keys */
+        if (w == VK_ESCAPE || w == VK_F1) vk = (int)w;
+        handled = on_key(vk, down, down && (l & (1L << 30)) != 0, m == WM_SYSKEYDOWN && w == VK_F4);
     }
     if (mode != MODE_NONE && (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MOUSEWHEEL
                               || m == WM_LBUTTONUP || m == WM_RBUTTONUP || m == WM_LBUTTONDBLCLK)) {
         POINT p;
         p.x = (short)LOWORD(l); p.y = (short)HIWORD(l);
         if (m == WM_MOUSEWHEEL) ScreenToClient(s_game, &p);
-        if (mode == MODE_QUIT) {
-            int i;
-            for (i = 0; i < 2; i++)
-                if (PtInRect(&s_quit_r[i], p)) {
-                    s_quit_yes = i;
-                    if (m == WM_LBUTTONDOWN) { if (i) prompt_yes(); close_menu(); }
-                    InterlockedExchange(&s_dirty, 1);
-                }
-        } else if (am_menu_mouse(m == WM_LBUTTONDBLCLK ? WM_LBUTTONDOWN : m, p.x, p.y,
-                                 m == WM_MOUSEWHEEL ? (GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1) : 0))
-            InterlockedExchange(&s_dirty, 1);
+        on_mouse(m == WM_LBUTTONDBLCLK ? WM_LBUTTONDOWN : m, p.x, p.y,
+                 m == WM_MOUSEWHEEL ? (GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1) : 0);
         handled = 1;
     }
     if (mode != MODE_NONE && m == WM_SETCURSOR && LOWORD(l) == HTCLIENT) {
@@ -420,6 +492,56 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
      * overlay thread, which may be waiting for s_lock in paint(). */
     return handled;
 }
+#else
+/* Linux: the game window's SDL events (d3d11_backend.c), first. scale: the
+ * window's pixels per SDL coordinate. Returns 1 when the event is the
+ * menu's; keys are always taken (keyboard play presses the toolkit's). */
+int am_overlay_sdl_event(const SDL_Event *ev, float scale)
+{
+    int handled = 0;
+    if (!s_inited) return 0;
+    switch (ev->type) {
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        keys_release_all();
+        return 0;
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP: {
+        int vk = xbox_InputSdlKeyToSideVk((int)ev->key.key);
+        if (!vk) vk = xbox_InputSdlKeyToVk((int)ev->key.key);
+        if (!vk) return 1;
+        EnterCriticalSection(&s_lock);
+        on_key(vk, ev->type == SDL_EVENT_KEY_DOWN, ev->key.repeat,
+               ev->key.key == SDLK_F4 && (ev->key.mod & SDL_KMOD_ALT));
+        LeaveCriticalSection(&s_lock);
+        return 1;
+    }
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+    case SDL_EVENT_MOUSE_WHEEL: {
+        UINT m;
+        float x, y;
+        int wheel = 0;
+        if (s_mode == MODE_NONE) return 0;
+        if (ev->type == SDL_EVENT_MOUSE_MOTION) { m = WM_MOUSEMOVE; x = ev->motion.x; y = ev->motion.y; }
+        else if (ev->type == SDL_EVENT_MOUSE_WHEEL) {
+            m = WM_MOUSEWHEEL; x = ev->wheel.mouse_x; y = ev->wheel.mouse_y;
+            wheel = ev->wheel.y > 0 ? 1 : -1;
+        } else {
+            int dn = ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN, right = ev->button.button == SDL_BUTTON_RIGHT;
+            m = right ? (dn ? WM_RBUTTONDOWN : WM_RBUTTONUP) : (dn ? WM_LBUTTONDOWN : WM_LBUTTONUP);
+            x = ev->button.x; y = ev->button.y;
+        }
+        EnterCriticalSection(&s_lock);
+        on_mouse(m, (int)(x * scale), (int)(y * scale), wheel);
+        LeaveCriticalSection(&s_lock);
+        handled = 1;
+        break;
+    }
+    }
+    return handled;
+}
+#endif
 
 /* ---- the overlay's own thread ------------------------------------------------------ */
 
@@ -456,6 +578,7 @@ static void poll_pad(void)
     LeaveCriticalSection(&s_lock);
 }
 
+#ifdef _WIN32
 static LRESULT CALLBACK overlay_proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_TIMER) {
@@ -503,6 +626,73 @@ static DWORD WINAPI overlay_thread(LPVOID unused)
     }
     return 0;
 }
+#else
+/* Linux: the menu drawn into a picture at the window's size, handed to the
+ * renderer, which puts it over the game (and shows it while paused). */
+static void paint_linux(void)
+{
+    BITMAPINFO bi;
+    unsigned int *px = NULL;
+    HDC mem;
+    HBITMAP bm;
+    int w = 0, h = 0, mode = (int)s_mode;
+    am_d3d11_window_pixels(&w, &h);
+    if (mode == MODE_NONE || w <= 0 || h <= 0) return;
+    mem = CreateCompatibleDC(NULL);
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
+    bm = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+    if (!bm || !px) { DeleteDC(mem); return; }
+    SelectObject(mem, bm);
+    EnterCriticalSection(&s_lock);
+    if (mode == MODE_SET) {
+        int i;
+        am_menu_draw(mem, w, h);
+        for (i = 0; i < w * h; i++) px[i] |= 0xFF000000u;
+    } else {
+        RECT box;
+        int x, y;
+        draw_quit(mem, w, h, &box);
+        for (y = 0; y < h; y++)
+            for (x = 0; x < w; x++) {
+                unsigned int *p = &px[(size_t)y * w + x];
+                if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) *p |= 0xFF000000u;
+                else *p = 0xA0000000u;
+            }
+    }
+    LeaveCriticalSection(&s_lock);
+    am_d3d11_overlay_set(px, w, h);
+    DeleteObject(bm);
+    DeleteDC(mem);
+}
+
+static DWORD WINAPI overlay_thread(LPVOID unused)
+{
+    DWORD last_paint = 0;
+    int shown = 0, lw = 0, lh = 0;
+    (void)unused;
+    fprintf(stderr, "[MENU] ready: Esc quit, F1 (or BACK + START) settings\n");
+    for (;;) {
+        Sleep(16);
+        poll_pad();
+        if (s_mode != MODE_NONE) {
+            int w = 0, h = 0;
+            am_d3d11_window_pixels(&w, &h);
+            if (!shown || w != lw || h != lh) { shown = 1; lw = w; lh = h; InterlockedExchange(&s_dirty, 1); }
+            if (InterlockedExchange(&s_dirty, 0) || GetTickCount() - last_paint > 250) {
+                paint_linux();
+                last_paint = GetTickCount();
+            }
+        } else if (shown) {
+            am_d3d11_overlay_set(NULL, 0, 0);
+            shown = 0;
+        }
+    }
+    return 0;
+}
+#endif
 
 /* d3d11_backend.c, once its window exists (on the GPU model's thread). */
 void am_overlay_start(HWND game)

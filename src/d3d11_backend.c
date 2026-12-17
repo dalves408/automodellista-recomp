@@ -42,6 +42,17 @@
 #include <string.h>
 #include <stddef.h>
 #include <math.h>
+#ifndef _WIN32
+/* Linux: D3D11 is the Vulkan layer (src/vk/am_d3d11vk.c), the window SDL3's. */
+#include <SDL3/SDL.h>
+#include <unistd.h>
+#include <pthread.h>
+#include "keyboard_sdl.h"
+#include "linux/am_deck_keys.h"
+static SDL_Window *s_win;
+static volatile int s_fs_req = -1;          /* the menu's display setting, for the window's thread */
+static volatile int s_pix_w, s_pix_h;       /* the window's size in pixels, for the menu */
+#endif
 
 #include "../external/xboxrecomp/src/kernel/nv2a_backend.h"
 #include "am_vsh_hlsl.h"
@@ -276,7 +287,8 @@ static const char s_hlsl[] =
 "BO blit_vs(uint id : SV_VertexID) {\n"
 "  BO o; float2 t = float2((id << 1) & 2, id & 2);\n"
 "  o.pos = float4(t * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = t; return o; }\n"
-"float4 blit_ps(BO i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); }\n";
+"float4 blit_ps(BO i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); }\n"
+"float4 ov_ps(BO i) : SV_Target { return T.Sample(S, i.uv); }\n";
 
 /* The combiner evaluator reads its registers by index. With the program in
  * a constant buffer the GPU has to keep them in an indexable scratch array,
@@ -426,6 +438,7 @@ static ID3D11PixelShader *rc_ps_for(const uint32_t st[8][4], const uint32_t fin[
  * the window, without its frame, over the whole monitor it is on. No mode
  * change, so switching and alt-tabbing are instant. */
 static int s_is_full;
+#ifdef _WIN32
 static WINDOWPLACEMENT s_win_place = { sizeof(WINDOWPLACEMENT) };
 
 static void toggle_fullscreen(HWND h)
@@ -497,6 +510,88 @@ void am_d3d11_pump(void)
 {
     if (s_hwnd) pump();
 }
+#else
+static void toggle_fullscreen(HWND h)
+{
+    (void)h;
+    s_is_full = !s_is_full;
+    SDL_SetWindowFullscreen(s_win, s_is_full ? true : false);
+}
+
+static void sdl_event(const SDL_Event *ev)
+{
+    extern int am_overlay_sdl_event(const SDL_Event *ev, float scale);   /* am_overlay.c */
+    /* The menus and keyboard play have the keys (they press the toolkit's for
+     * the bound ones, as on Windows); the rest goes to the pad stand-in. */
+    if (!am_overlay_sdl_event(ev, s_win ? SDL_GetWindowPixelDensity(s_win) : 1.0f))
+        xbox_InputSdlEvent(ev);
+    switch (ev->type) {
+    case SDL_EVENT_QUIT:
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED: {
+        extern void am_log_drain(void);   /* main_linux.c */
+        fprintf(stderr, "[EXIT] window closed\n");
+        am_log_drain();
+        _exit(0);
+    }
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        s_resize_pending = 1;
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        if (!ev->key.repeat && (ev->key.key == SDLK_F11 || (ev->key.key == SDLK_RETURN && (ev->key.mod & SDL_KMOD_ALT))))
+            toggle_fullscreen(NULL);
+        break;
+    }
+}
+
+static void deck_deliver(const SDL_Event *ev, void *ctx)
+{
+    (void)ctx;
+    sdl_event(ev);
+}
+
+static void pump(void)
+{
+    extern unsigned long long sdl3pad_last_press_ns(void);   /* the toolkit's pad reader */
+    SDL_Event ev;
+    int deck = am_deck_active();
+    /* Steam Deck, Desktop Mode: Steam's keys for controller presses are dropped (linux/am_deck_keys.c). The game
+     * reads the pads itself (no controller events), so their presses are sampled here. */
+    if (deck) { unsigned long long p = sdl3pad_last_press_ns(); if (p) am_deck_pad_pressed(p); }
+    while (SDL_PollEvent(&ev))
+        if (!am_deck_filter(&ev)) sdl_event(&ev);
+    if (deck) {
+        unsigned long long p = sdl3pad_last_press_ns();
+        if (p) am_deck_pad_pressed(p);
+        am_deck_flush(deck_deliver, NULL);
+    }
+    if (s_fs_req >= 0) {
+        int on = s_fs_req;
+        s_fs_req = -1;
+        if ((on != 0) != (s_is_full != 0)) toggle_fullscreen(NULL);
+    }
+}
+
+void am_d3d11_request_fullscreen(int on) { s_fs_req = on ? 1 : 0; }
+
+void am_d3d11_window_pixels(int *w, int *h) { *w = s_pix_w; *h = s_pix_h; }
+
+static void present_again(void);
+static volatile int s_ov_on, s_ov_new;
+static DWORD s_ov_last;
+
+/* While the game is paused under the menu (am_overlay.c's idle hook, on
+ * this thread): the window's events, and the last frame shown again with
+ * the menu's new picture over it. */
+void am_d3d11_pump(void)
+{
+    if (!s_win) return;
+    pump();
+    if (s_ov_on && (s_ov_new || GetTickCount() - s_ov_last > 100)) {
+        s_ov_last = GetTickCount();
+        present_again();
+    }
+}
+#endif
 
 static void make_back_rtv(void)
 {
@@ -511,6 +606,7 @@ static void make_back_rtv(void)
 /* Hor+ and the picture options (defined with the render targets below). */
 static float s_hp_k;
 static int s_fullscreen;
+static volatile LONG s_vsync;
 static void hp_config(void);
 
 static int init(void)
@@ -532,6 +628,7 @@ static int init(void)
     hp_config();
     r.right = (LONG)(960.0f * (4.0f / 3.0f) / s_hp_k + 0.5f);   /* 1280 at 4:3, 1707 at 16:9 */
 
+#ifdef _WIN32
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wndproc;
     wc.hInstance = GetModuleHandleA(NULL);
@@ -639,6 +736,50 @@ static int init(void)
         extern void am_overlay_start(HWND game);
         am_overlay_start(s_hwnd);
     }
+#else
+    (void)wc; (void)sd; (void)gpu;
+    {
+        int ww = (int)r.right, wh = 960;
+        const char *u = getenv("AM_UNCAPPED");
+        s_tearing = u && *u && strcmp(u, "0") != 0;
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+            fprintf(stderr, "[D3D11] no display (%s); back end disabled\n", SDL_GetError());
+            return 0;
+        }
+        {   /* fit the desktop: a Steam Deck is 1280x800 */
+            SDL_Rect ub;
+            if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &ub) && ub.h > 0 && wh > ub.h * 9 / 10) {
+                float f = (float)(ub.h * 9 / 10) / (float)wh;
+                ww = (int)((float)ww * f); wh = (int)((float)wh * f);
+            }
+        }
+        s_win = SDL_CreateWindow("Auto Modellista [Vulkan]", ww, wh,
+                                 SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+        if (!s_win) {
+            fprintf(stderr, "[D3D11] window: %s\n", SDL_GetError());
+            return 0;
+        }
+        hr = am11_create(s_win, s_vsync ? 1 : 0, &s_dev, &s_ctx, &s_swap);
+        if (FAILED(hr)) {
+            fprintf(stderr, "[D3D11] Vulkan could not start; back end disabled\n");
+            return 0;
+        }
+        fprintf(stderr, "[D3D11] adapter: %s\n", am11_adapter_name());
+        xbox_InputSdlInit(s_win);
+        s_hwnd = (HWND)s_win;
+        if (s_fullscreen) toggle_fullscreen(s_hwnd);
+        make_back_rtv();
+        {
+            int pw = 0, ph = 0;
+            SDL_GetWindowSizeInPixels(s_win, &pw, &ph);
+            s_pix_w = pw; s_pix_h = ph;
+        }
+        {
+            extern void am_overlay_start(HWND game);
+            am_overlay_start(s_hwnd);
+        }
+    }
+#endif
     am_texpack_init(s_dev);                   /* textures\ next to the exe, if there */
 
     vs = compile("vs_main", "vs_5_0");  ps = compile("ps_main", "ps_5_0");
@@ -686,8 +827,12 @@ static int init(void)
     ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_scissor);
     rd.DepthBias = POSTER_BIAS;
     ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_scissor_poster);
+#ifdef _WIN32
     if (FAILED(ID3D11DeviceContext_QueryInterface(s_ctx, &s_iid_ctx1, (void **)&s_ctx1)))
         s_ctx1 = NULL;
+#else
+    s_ctx1 = s_ctx;
+#endif
 
     memset(&smp, 0, sizeof smp);
     smp.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -884,6 +1029,7 @@ static float shape_k(const char *e)
 {
     float a = 4.0f / 3.0f;
     if (!e || !*e || !_stricmp(e, "auto")) {
+#ifdef _WIN32
         MONITORINFO mi = { sizeof mi };
         POINT origin = { 0, 0 };
         if (GetMonitorInfoA(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi)) {
@@ -891,6 +1037,14 @@ static float shape_k(const char *e)
             if (w > 0 && h > 0) a = (float)w / (float)h;
             fprintf(stderr, "[D3D11] screen shape: auto, the desktop's %ldx%ld (%.4f)\n", w, h, a);
         }
+#else
+        const SDL_DisplayMode *dm = NULL;
+        if (SDL_InitSubSystem(SDL_INIT_VIDEO)) dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+        if (dm && dm->w > 0 && dm->h > 0) {
+            a = (float)dm->w / (float)dm->h;
+            fprintf(stderr, "[D3D11] screen shape: auto, the desktop's %dx%d (%.4f)\n", dm->w, dm->h, a);
+        }
+#endif
         e = "auto";
     } else {
         float n = 0, d = 0;
@@ -3221,12 +3375,16 @@ static void capture_flip(Target *t)
     }
     if (!on) return;
     cap_printf("# end of frame %u: %u draws\n", frame, s_cap_draw);
+#ifdef _WIN32
     {
         HWND fg = GetForegroundWindow();
         DWORD pid = 0;
         if (fg) GetWindowThreadProcessId(fg, &pid);
         down = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_DELETE) & 0x8000);
     }
+#else
+    down = s_win && SDL_GetKeyboardFocus() == s_win && SDL_GetKeyboardState(NULL)[SDL_SCANCODE_DELETE];
+#endif
     {   /* or RB on the first controller */
         XINPUT_STATE st;
         memset(&st, 0, sizeof st);
@@ -3442,15 +3600,25 @@ static void live_apply(void)
     fprintf(stderr, "[D3D11] render scale %ux, Hor+ %.3f: the render targets made again\n", s_scale, 1.0f / s_hp_k);
 }
 
+static void show_frame(int again);
+static void fps_count(void);
+static void overlay_draw(int w, int h);
+
+/* The resize the window asked for, before drawing into it. */
+static void resize_now(void)
+{
+    if (!s_resize_pending) return;
+    s_resize_pending = 0;
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
+    s_bound = NULL;
+    if (s_back_rtv) { ID3D11RenderTargetView_Release(s_back_rtv); s_back_rtv = NULL; }
+    IDXGISwapChain_ResizeBuffers(s_swap, 0, 0, 0, DXGI_FORMAT_UNKNOWN,
+                                 s_tearing ? 2048u : 0u);
+    make_back_rtv();
+}
+
 static void be_flip(void)
 {
-    static DWORD fps_t0;
-    static unsigned fps_frames;
-    RECT cr;
-    D3D11_VIEWPORT vp;
-    float black[4] = { 0, 0, 0, 1 };
-    ID3D11ShaderResourceView *none = NULL;
-
     if (!init()) return;
     {
         extern void am_hitch_flip_thread(void);
@@ -3458,21 +3626,8 @@ static void be_flip(void)
     }
     pump();
     live_apply();
-    if (s_resize_pending) {
-        s_resize_pending = 0;
-        ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
-        s_bound = NULL;
-        if (s_back_rtv) { ID3D11RenderTargetView_Release(s_back_rtv); s_back_rtv = NULL; }
-        IDXGISwapChain_ResizeBuffers(s_swap, 0, 0, 0, DXGI_FORMAT_UNKNOWN,
-                                     s_tearing ? 2048u : 0u);
-        make_back_rtv();
-    }
+    resize_now();
     if (!s_back_rtv) return;
-
-    GetClientRect(s_hwnd, &cr);
-    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &s_back_rtv, NULL);
-    s_bound = NULL;
-    ID3D11DeviceContext_ClearRenderTargetView(s_ctx, s_back_rtv, black);
 
     /* A flip whose surface got no draws since the last flip would show a
      * cleared, empty frame: the occasional one-frame black flash seen in
@@ -3484,6 +3639,40 @@ static void be_flip(void)
         s_frame++;
         return;
     }
+    show_frame(0);
+    pace_log();
+    am_texpack_frame();                       /* hi-res pack: a new frame's upload budget */
+    {
+        int i;
+        for (i = 0; i < MAX_TARGETS; i++) s_targets[i].draws_since_flip = 0;
+    }
+    s_frame++;
+    fps_count();
+}
+
+/* The frame (s_present) scaled into the window, the menu over it, presented.
+ * again: the same frame once more (the game paused under the menu). */
+static void show_frame(int again)
+{
+    RECT cr;
+    D3D11_VIEWPORT vp;
+    float black[4] = { 0, 0, 0, 1 };
+    ID3D11ShaderResourceView *none = NULL;
+
+#ifdef _WIN32
+    GetClientRect(s_hwnd, &cr);
+#else
+    {
+        int pw = 0, ph = 0;
+        SDL_GetWindowSizeInPixels(s_win, &pw, &ph);
+        cr.left = cr.top = 0; cr.right = pw; cr.bottom = ph;
+        s_pix_w = pw; s_pix_h = ph;
+    }
+#endif
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &s_back_rtv, NULL);
+    s_bound = NULL;
+    ID3D11DeviceContext_ClearRenderTargetView(s_ctx, s_back_rtv, black);
+
     if (s_present && cr.right > 0 && cr.bottom > 0) {
         /* AM_AA=smaa: the frame anti-aliased at its own size (am_smaa.c),
          * then scaled to the window like the plain one. */
@@ -3515,7 +3704,8 @@ static void be_flip(void)
         ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
         ID3D11DeviceContext_Draw(s_ctx, 3, 0);
         ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
-        if (shown != s_present->srv) {      /* the screenshot is what was shown */
+        if (again) ;
+        else if (shown != s_present->srv) {      /* the screenshot is what was shown */
             ID3D11Resource *res = NULL;
             Target shot = *s_present;
             ID3D11ShaderResourceView_GetResource(shown, &res);
@@ -3525,28 +3715,36 @@ static void be_flip(void)
         } else
             shot_maybe(s_present);
     }
+    overlay_draw(cr.right, cr.bottom);
     if (s_vsync)                              /* AM_VSYNC: on the monitor's refresh */
         IDXGISwapChain_Present(s_swap, 1, 0);
     else
         IDXGISwapChain_Present(s_swap, 0, s_tearing ? 0x200u /* DXGI_PRESENT_ALLOW_TEARING */ : 0u);
-    pace_log();
-    am_texpack_frame();                       /* hi-res pack: a new frame's upload budget */
-    {
-        int i;
-        for (i = 0; i < MAX_TARGETS; i++) s_targets[i].draws_since_flip = 0;
-    }
-    s_frame++;
+}
 
+/* The window title's frame rate, and the periodic statistics. */
+static void fps_count(void)
+{
+    static DWORD fps_t0;
+    static unsigned fps_frames;
     fps_frames++;
     if (!fps_t0) fps_t0 = GetTickCount();
     if (GetTickCount() - fps_t0 >= 1000) {
         char title[96];
+#ifdef _WIN32
         snprintf(title, sizeof title, "Auto Modellista [D3D11] | FPS: %.1f",
+#else
+        snprintf(title, sizeof title, "Auto Modellista [Vulkan] | FPS: %.1f",
+#endif
                  fps_frames * 1000.0 / (GetTickCount() - fps_t0));
         {
             LARGE_INTEGER a, z, f;
             QueryPerformanceCounter(&a);
+#ifdef _WIN32
             SetWindowTextA(s_hwnd, title);
+#else
+            SDL_SetWindowTitle(s_win, title);
+#endif
             QueryPerformanceCounter(&z); QueryPerformanceFrequency(&f);
             if (s_pace_on && (z.QuadPart - a.QuadPart) * 1000 > f.QuadPart * 4)
                 fprintf(stderr, "[PACE] window title took %.1f ms\n",
@@ -3585,6 +3783,113 @@ static void be_flip(void)
         fps_frames = 0;
     }
 }
+
+#ifdef _WIN32
+static void overlay_draw(int w, int h) { (void)w; (void)h; }   /* the menu is a window of its own */
+#else
+/* ---- Linux: the Esc and F1 menus' picture over the frame (am_overlay.c) ---- */
+static pthread_mutex_t s_ov_lock = PTHREAD_MUTEX_INITIALIZER;
+static unsigned int *s_ov_px;
+static int s_ov_w, s_ov_h, s_ov_tw, s_ov_th;
+static ID3D11Texture2D *s_ov_tex;
+static ID3D11ShaderResourceView *s_ov_srv;
+static ID3D11BlendState *s_ov_blend;
+static ID3D11PixelShader *s_ov_ps;
+
+/* The menu's thread: a new picture (premultiplied 0xAARRGGBB), or NULL: none. */
+void am_d3d11_overlay_set(const unsigned int *px, int w, int h)
+{
+    pthread_mutex_lock(&s_ov_lock);
+    if (!px || w <= 0 || h <= 0) s_ov_on = 0;
+    else {
+        if (w * h != s_ov_w * s_ov_h || !s_ov_px) {
+            free(s_ov_px);
+            s_ov_px = (unsigned int *)malloc((size_t)w * h * 4);
+        }
+        if (s_ov_px) {
+            memcpy(s_ov_px, px, (size_t)w * h * 4);
+            s_ov_w = w; s_ov_h = h;
+            s_ov_on = 1;
+        }
+    }
+    s_ov_new = 1;
+    pthread_mutex_unlock(&s_ov_lock);
+}
+
+static void overlay_draw(int w, int h)
+{
+    int on;
+    D3D11_VIEWPORT vp;
+    ID3D11ShaderResourceView *none = NULL;
+    if (!s_ov_on && !s_ov_new) return;
+    if (!s_ov_ps) {
+        ID3DBlob *b = compile("ov_ps", "ps_5_0");
+        D3D11_BLEND_DESC bd;
+        if (b) {
+            ID3D11Device_CreatePixelShader(s_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &s_ov_ps);
+            ID3D10Blob_Release(b);
+        }
+        memset(&bd, 0, sizeof bd);
+        bd.RenderTarget[0].BlendEnable = TRUE;
+        bd.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+        bd.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        bd.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        bd.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        bd.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        ID3D11Device_CreateBlendState(s_dev, &bd, &s_ov_blend);
+        if (!s_ov_ps || !s_ov_blend) { fprintf(stderr, "[MENU] cannot draw the menu over the game\n"); s_ov_on = 0; return; }
+    }
+    pthread_mutex_lock(&s_ov_lock);
+    on = s_ov_on;
+    if (s_ov_new && on) {
+        if (!s_ov_tex || s_ov_tw != s_ov_w || s_ov_th != s_ov_h) {
+            D3D11_TEXTURE2D_DESC td;
+            if (s_ov_srv) { ID3D11ShaderResourceView_Release(s_ov_srv); s_ov_srv = NULL; }
+            if (s_ov_tex) { ID3D11Texture2D_Release(s_ov_tex); s_ov_tex = NULL; }
+            memset(&td, 0, sizeof td);
+            td.Width = (UINT)s_ov_w; td.Height = (UINT)s_ov_h; td.MipLevels = 1; td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (SUCCEEDED(ID3D11Device_CreateTexture2D(s_dev, &td, NULL, &s_ov_tex)))
+                ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)s_ov_tex, NULL, &s_ov_srv);
+            s_ov_tw = s_ov_w; s_ov_th = s_ov_h;
+        }
+        if (s_ov_tex)
+            ID3D11DeviceContext_UpdateSubresource(s_ctx, (ID3D11Resource *)s_ov_tex, 0, NULL, s_ov_px,
+                                                  (UINT)s_ov_w * 4, 0);
+    }
+    s_ov_new = 0;
+    pthread_mutex_unlock(&s_ov_lock);
+    if (!on || !s_ov_srv || w <= 0 || h <= 0) return;
+    memset(&vp, 0, sizeof vp);
+    vp.Width = (float)w; vp.Height = (float)h; vp.MaxDepth = 1.0f;
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &s_back_rtv, NULL);
+    s_bound = NULL;
+    ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+    ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(s_ctx, s_ov_ps, NULL, 0);
+    ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &s_ov_srv);
+    ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, s_point_sampler ? &s_point_sampler : &s_blit_sampler);
+    ID3D11DeviceContext_RSSetState(s_ctx, s_rs);
+    ID3D11DeviceContext_OMSetBlendState(s_ctx, s_ov_blend, NULL, 0xFFFFFFFF);
+    ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
+    ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+    ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
+    ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
+}
+
+static void present_again(void)
+{
+    if (!s_ready) return;
+    resize_now();
+    if (!s_back_rtv) return;
+    show_frame(1);
+}
+#endif
 
 /* With AM_PACE_LOG, the time the back end spends on each frame's draws. */
 static void be_draw_timed(const Nv2aSurface *s, const Nv2aBatch *b)

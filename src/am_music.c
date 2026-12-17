@@ -38,6 +38,9 @@
 #include <math.h>
 #include <wchar.h>
 #include <stddef.h>
+#ifndef _WIN32
+#include "am_wide.h"            /* Linux: these W functions on wchar_t (src/linux) */
+#endif
 
 #include "../external/dr_libs/dr_wav.h"
 #include "../external/dr_libs/dr_mp3.h"

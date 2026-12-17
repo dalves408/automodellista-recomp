@@ -1,0 +1,1709 @@
+diff --git a/src/apu/CMakeLists.txt b/src/apu/CMakeLists.txt
+index 7e96f14..86e1834 100644
+--- a/src/apu/CMakeLists.txt
++++ b/src/apu/CMakeLists.txt
+@@ -44,7 +44,7 @@ if(WIN32)
+     target_link_libraries(xbox_apu PRIVATE platform kernel32 winmm xaudio2_8 ole32)
+ else()
+     # POSIX (macOS, Linux): platform layer (Win32 primitives on POSIX),
+-    # SDL2 for the audio device (apu_sdl2.c) and libm
+-    find_package(SDL2 REQUIRED)
+-    target_link_libraries(xbox_apu PRIVATE platform SDL2::SDL2 m)
++    # SDL3 for the audio device (apu_sdl2.c, ported to SDL3) and libm
++    find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
++    target_link_libraries(xbox_apu PRIVATE platform SDL3::SDL3-shared m)
+ endif()
+diff --git a/src/apu/apu_sdl2.c b/src/apu/apu_sdl2.c
+index 7eca83d..cf0ee39 100644
+--- a/src/apu/apu_sdl2.c
++++ b/src/apu/apu_sdl2.c
+@@ -1,10 +1,10 @@
+ /**
+- * SDL2 Audio Output Backend (POSIX hosts)
++ * SDL3 Audio Output Backend (POSIX hosts)
+  *
+  * The xa2_* contract of apu_xaudio2.h on macOS and Linux: the APU frame
+  * thread hands over one EP period (256 stereo frames) at a time, and the
+  * device queue paces it (mcpx_apu_pace_step reads xa2_queued_samples).
+- * SDL's push API (SDL_QueueAudio) is the queue; its device thread pulls one
++ * An SDL3 audio stream (SDL_PutAudioStreamData) is the queue; its device thread pulls one
+  * device buffer per callback and pads a short pull with silence, which is
+  * why the pacing marks keep at least one device buffer queued.
+  *
+@@ -23,7 +23,7 @@
+ 
+ #if !defined(_WIN32)
+ 
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ #include <time.h>
+ 
+ #define SDLA_SAMPLE_RATE   48000
+@@ -38,7 +38,7 @@
+ #define SDLA_NUM_BUFS_MIN        2
+ #define SDLA_NUM_BUFS_MAX        8
+ 
+-static SDL_AudioDeviceID g_dev;
++static SDL_AudioStream *g_dev;
+ static int       g_buf_samples = SDLA_BUF_SAMPLES_DEFAULT;
+ static int       g_num_bufs    = SDLA_NUM_BUFS_DEFAULT;
+ static int       g_initialized;
+@@ -71,6 +71,8 @@ int xa2_init(void)
+ {
+     SDL_AudioSpec want, have;
+     const char *e, *driver;
++    char frames[16];
++    int have_frames = 0;
+ 
+     if (g_initialized) return 1;
+ 
+@@ -88,11 +90,11 @@ int xa2_init(void)
+      * before the audio subsystem starts; 0 keeps an existing value. */
+     e = getenv("RECOMP_HEADLESS");
+     if (e && *e && *e != '0')
+-        SDL_setenv("SDL_AUDIODRIVER", "dummy", 0);
++        SDL_setenv_unsafe("SDL_AUDIODRIVER", "dummy", 0);
+ 
+     if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+-            fprintf(stderr, "[SDL2] audio init failed: %s\n", SDL_GetError());
++        if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
++            fprintf(stderr, "[SDL3] audio init failed: %s\n", SDL_GetError());
+             return 0;
+         }
+         g_audio_opened = 1;
+@@ -100,23 +102,26 @@ int xa2_init(void)
+ 
+     memset(&want, 0, sizeof(want));
+     want.freq     = SDLA_SAMPLE_RATE;
+-    want.format   = AUDIO_S16SYS;
++    want.format   = SDL_AUDIO_S16;
+     want.channels = SDLA_CHANNELS;
+-    want.samples  = (Uint16)g_buf_samples;
+-    want.callback = NULL;                       /* push: SDL_QueueAudio */
+-
+-    /* No format changes allowed: the mixer's 48 kHz s16 stereo is what the
+-     * queue takes, and SDL converts for the device if it has to. */
+-    g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+-    if (g_dev == 0) {
+-        fprintf(stderr, "[SDL2] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
++    /* The device buffer size is a hint in SDL3, set before the device opens. */
++    snprintf(frames, sizeof frames, "%d", g_buf_samples);
++    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, frames);
++
++    /* The mixer's 48 kHz s16 stereo is what the stream takes, and SDL
++     * converts for the device if it has to. */
++    g_dev = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, NULL, NULL);
++    if (!g_dev) {
++        fprintf(stderr, "[SDL3] SDL_OpenAudioDeviceStream failed: %s\n", SDL_GetError());
+         if (g_audio_opened) { SDL_QuitSubSystem(SDL_INIT_AUDIO); g_audio_opened = 0; }
+         return 0;
+     }
+-    if (have.samples > 0 && have.samples != g_buf_samples) {
+-        fprintf(stderr, "[SDL2] device buffer is %d samples (asked %d)\n",
+-                have.samples, g_buf_samples);
+-        g_buf_samples = have.samples;
++    if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(g_dev), &have, &have_frames))
++        have_frames = 0;
++    if (have_frames > 0 && have_frames != g_buf_samples) {
++        fprintf(stderr, "[SDL3] device buffer is %d samples (asked %d)\n",
++                have_frames, g_buf_samples);
++        g_buf_samples = have_frames;
+         /* The queue marks and the pacer's stall window assume buffers no
+          * larger than the env limit. A driver that grants more is still
+          * fed, against marks sized for the limit, and may underrun. */
+@@ -128,10 +133,10 @@ int xa2_init(void)
+     g_samples_queued = 0;
+     g_dry = 0;
+     g_initialized = 1;
+-    SDL_PauseAudioDevice(g_dev, 0);
++    SDL_ResumeAudioStreamDevice(g_dev);
+ 
+     driver = SDL_GetCurrentAudioDriver();
+-    fprintf(stderr, "[SDL2] audio initialized: driver %s (%d Hz stereo 16-bit, %d x %d-sample buffers, %.1f ms queued max)%s\n",
++    fprintf(stderr, "[SDL3] audio initialized: driver %s (%d Hz stereo 16-bit, %d x %d-sample buffers, %.1f ms queued max)%s\n",
+             driver ? driver : "?", SDLA_SAMPLE_RATE, g_num_bufs, g_buf_samples,
+             1000.0 * g_num_bufs * g_buf_samples / SDLA_SAMPLE_RATE,
+             driver && !strcmp(driver, "dummy") ? " [silent: no device output]" : "");
+@@ -141,17 +146,17 @@ int xa2_init(void)
+ void xa2_shutdown(void)
+ {
+     if (g_dev) {
+-        SDL_PauseAudioDevice(g_dev, 1);
+-        SDL_ClearQueuedAudio(g_dev);
+-        SDL_CloseAudioDevice(g_dev);
+-        g_dev = 0;
++        SDL_PauseAudioStreamDevice(g_dev);
++        SDL_ClearAudioStream(g_dev);
++        SDL_DestroyAudioStream(g_dev);
++        g_dev = NULL;
+     }
+     if (g_audio_opened) {
+         SDL_QuitSubSystem(SDL_INIT_AUDIO);
+         g_audio_opened = 0;
+     }
+     if (g_initialized)
+-        fprintf(stderr, "[SDL2] shut down (%d periods written, %u underruns)\n",
++        fprintf(stderr, "[SDL3] shut down (%d periods written, %u underruns)\n",
+                 g_frames_written, g_underruns);
+     g_initialized = 0;
+ }
+@@ -167,9 +172,9 @@ int xa2_is_active(void)
+ int xa2_submit_samples(const int16_t *samples, int num_samples)
+ {
+     if (!g_initialized || !g_dev || num_samples <= 0) return 0;
+-    if (SDL_QueueAudio(g_dev, samples,
+-                       (Uint32)num_samples * SDLA_CHANNELS * sizeof(int16_t)) != 0) {
+-        fprintf(stderr, "[SDL2] SDL_QueueAudio failed: %s\n", SDL_GetError());
++    if (!SDL_PutAudioStreamData(g_dev, samples,
++                                (int)(num_samples * SDLA_CHANNELS * sizeof(int16_t)))) {
++        fprintf(stderr, "[SDL3] SDL_PutAudioStreamData failed: %s\n", SDL_GetError());
+         return 0;
+     }
+     g_frames_written++;
+@@ -196,10 +201,11 @@ int xa2_get_buffer_count(void)
+  * (the frame thread pausing) is not one. */
+ int xa2_queued_samples(void)
+ {
+-    Uint32 bytes;
++    int bytes;
+ 
+     if (!g_initialized || !g_dev) return 0;
+-    bytes = SDL_GetQueuedAudioSize(g_dev);
++    bytes = SDL_GetAudioStreamQueued(g_dev);
++    if (bytes < 0) bytes = 0;
+     if (bytes == 0 && g_frames_written > 0) {
+         if (!g_dry) {
+             int64_t now = now_ms();
+@@ -207,7 +213,7 @@ int xa2_queued_samples(void)
+             g_underruns++;
+             if (now - g_underrun_logged_ms >= 1000) {
+                 g_underrun_logged_ms = now;
+-                fprintf(stderr, "[SDL2] underrun x%u\n", g_underruns);
++                fprintf(stderr, "[SDL3] underrun x%u\n", g_underruns);
+             }
+         }
+     } else {
+@@ -233,7 +239,7 @@ uint64_t xa2_samples_played(void)
+     uint64_t queued;
+ 
+     if (!g_initialized || !g_dev) return 0;
+-    queued = SDL_GetQueuedAudioSize(g_dev) / (SDLA_CHANNELS * sizeof(int16_t));
++    { int b = SDL_GetAudioStreamQueued(g_dev); queued = (b > 0 ? (uint64_t)b : 0) / (SDLA_CHANNELS * sizeof(int16_t)); }
+     return g_samples_queued > queued ? g_samples_queued - queued : 0;
+ }
+ 
+diff --git a/src/input/CMakeLists.txt b/src/input/CMakeLists.txt
+index 7135773..242777d 100644
+--- a/src/input/CMakeLists.txt
++++ b/src/input/CMakeLists.txt
+@@ -37,10 +37,13 @@ if(WIN32)
+             $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>)
+     endif()
+ else()
+-    find_package(SDL2 REQUIRED)
+-    # The SDL window's key and focus events into that table.
+-    target_sources(xbox_input PRIVATE keyboard_sdl.c)
+-    target_link_libraries(xbox_input PUBLIC platform SDL2::SDL2)
++    # Linux and macOS: SDL3 for the pads (sdl3_pad.c, as on Windows with
++    # XBOX_INPUT_SDL3) and for the window's key and focus events into the
++    # key table (keyboard_sdl.c).
++    find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
++    target_sources(xbox_input PRIVATE keyboard_sdl.c sdl3_pad.c)
++    target_compile_definitions(xbox_input PRIVATE XBOX_INPUT_SDL3=1)
++    target_link_libraries(xbox_input PUBLIC platform SDL3::SDL3-shared)
+ endif()
+ 
+ if(MSVC)
+diff --git a/src/input/keyboard_sdl.c b/src/input/keyboard_sdl.c
+index 56cee63..4ed0b6f 100644
+--- a/src/input/keyboard_sdl.c
++++ b/src/input/keyboard_sdl.c
+@@ -14,9 +14,9 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ 
+-/* SDL2's keycodes are ABI-stable; the letter and digit arithmetic below
++/* SDL3's keycodes are ABI-stable; the letter and digit arithmetic below
+  * relies on these. */
+-_Static_assert(SDLK_a == 'a' && SDLK_z == 'z' && SDLK_0 == '0' && SDLK_9 == '9',
++_Static_assert(SDLK_A == 'a' && SDLK_Z == 'z' && SDLK_0 == '0' && SDLK_9 == '9',
+                "SDL letter and digit keycodes are their ASCII codes");
+ _Static_assert(SDLK_RETURN == '\r' && SDLK_BACKSPACE == '\b',
+                "SDL Return and Backspace keycodes are their ASCII codes");
+@@ -24,7 +24,7 @@ _Static_assert(SDLK_F12 - SDLK_F1 == 11, "SDL F1..F12 keycodes are one run");
+ 
+ int xbox_InputSdlKeyToVk(int key)
+ {
+-    if (key >= SDLK_a && key <= SDLK_z)
++    if (key >= SDLK_A && key <= SDLK_Z)
+         return key - 'a' + 'A';
+     if (key >= SDLK_0 && key <= SDLK_9)
+         return key;
+@@ -80,11 +80,11 @@ int xbox_InputSdlKeyToVk(int key)
+     case SDLK_MINUS:        return XBOX_VK_OEM_MINUS;
+     case SDLK_PERIOD:       return XBOX_VK_OEM_PERIOD;
+     case SDLK_SLASH:        return XBOX_VK_OEM_2;
+-    case SDLK_BACKQUOTE:    return XBOX_VK_OEM_3;
++    case SDLK_GRAVE:    return XBOX_VK_OEM_3;
+     case SDLK_LEFTBRACKET:  return XBOX_VK_OEM_4;
+     case SDLK_BACKSLASH:    return XBOX_VK_OEM_5;
+     case SDLK_RIGHTBRACKET: return XBOX_VK_OEM_6;
+-    case SDLK_QUOTE:        return XBOX_VK_OEM_7;
++    case SDLK_APOSTROPHE:        return XBOX_VK_OEM_7;
+     }
+     return 0;
+ }
+@@ -114,12 +114,13 @@ int xbox_InputSdlButtonToVk(int button)
+     return 0;
+ }
+ 
+-void xbox_InputSdlInit(void)
++void xbox_InputSdlInit(SDL_Window *window)
+ {
+-    /* SDL2 starts text input on desktop at init. The game takes no text,
+-     * and on macOS text input lets the press-and-hold accent popover take a
+-     * held letter (W held to walk would stop walking). */
+-    SDL_StopTextInput();
++    /* The game takes no text, and on macOS text input lets the
++     * press-and-hold accent popover take a held letter (W held to walk
++     * would stop walking). SDL3 starts it off; make sure. */
++    if (window)
++        SDL_StopTextInput(window);
+ }
+ 
+ /* RECOMP_KEY_TRACE: each key-down as it arrives, the first 40, the same
+@@ -138,7 +139,7 @@ void xbox_InputSdlEvent(const SDL_Event *ev)
+     int vk;
+ 
+     switch (ev->type) {
+-    case SDL_KEYDOWN:
++    case SDL_EVENT_KEY_DOWN:
+         /* Auto-repeat would only re-set a held key; dropping it keeps the
+          * trace to real edges. */
+         if (ev->key.repeat)
+@@ -146,48 +147,47 @@ void xbox_InputSdlEvent(const SDL_Event *ev)
+         /* Cmd+key is an app shortcut (Cmd-Tab, Cmd-H, Cmd-Q), not a game
+          * key. Cmd itself releases whatever is held, which is what the
+          * shortcut that follows expects; key-ups still apply below. */
+-        if (ev->key.keysym.sym == SDLK_LGUI || ev->key.keysym.sym == SDLK_RGUI) {
++        if (ev->key.key == SDLK_LGUI || ev->key.key == SDLK_RGUI) {
+             xbox_InputKeysClear();
+             return;
+         }
+-        if (ev->key.keysym.mod & KMOD_GUI)
++        if (ev->key.mod & SDL_KMOD_GUI)
+             return;
+-        vk = xbox_InputSdlKeyToVk(ev->key.keysym.sym);
++        vk = xbox_InputSdlKeyToVk(ev->key.key);
+         if (vk) {
+             xbox_InputKeySet(vk, 1);
+             trace_down(vk);
+         }
+         /* A Shift, Ctrl or Alt is both keys, the side's and either side's,
+          * as on the Win32 window, so "lshift" and "shift" both bind. */
+-        vk = xbox_InputSdlKeyToSideVk(ev->key.keysym.sym);
++        vk = xbox_InputSdlKeyToSideVk(ev->key.key);
+         if (vk)
+             xbox_InputKeySet(vk, 1);
+         return;
+-    case SDL_KEYUP:
+-        vk = xbox_InputSdlKeyToVk(ev->key.keysym.sym);
++    case SDL_EVENT_KEY_UP:
++        vk = xbox_InputSdlKeyToVk(ev->key.key);
+         if (vk)
+             xbox_InputKeySet(vk, 0);
+-        vk = xbox_InputSdlKeyToSideVk(ev->key.keysym.sym);
++        vk = xbox_InputSdlKeyToSideVk(ev->key.key);
+         if (vk)
+             xbox_InputKeySet(vk, 0);
+         return;
+-    case SDL_MOUSEBUTTONDOWN:
+-    case SDL_MOUSEBUTTONUP:
++    case SDL_EVENT_MOUSE_BUTTON_DOWN:
++    case SDL_EVENT_MOUSE_BUTTON_UP:
+         /* Mouse buttons are in the same table, for bindings that name
+          * them. SDL captures the mouse while a button is down, so the
+          * release arrives even outside the window. */
+         vk = xbox_InputSdlButtonToVk(ev->button.button);
+         if (vk)
+-            xbox_InputKeySet(vk, ev->type == SDL_MOUSEBUTTONDOWN);
++            xbox_InputKeySet(vk, ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN);
+         return;
+-    case SDL_WINDOWEVENT:
+-        /* SDL sends keys only to the focused window, so there is no focus
+-         * check on the way in; on the way out a held key would stay held
+-         * for ever (Cmd-Tab, Mission Control, Cmd-H, Cmd-M). */
+-        if (ev->window.event == SDL_WINDOWEVENT_FOCUS_LOST
+-            || ev->window.event == SDL_WINDOWEVENT_HIDDEN
+-            || ev->window.event == SDL_WINDOWEVENT_MINIMIZED)
+-            xbox_InputKeysClear();
++    /* SDL sends keys only to the focused window, so there is no focus
++     * check on the way in; on the way out a held key would stay held
++     * for ever (Cmd-Tab, Mission Control, Cmd-H, Cmd-M). */
++    case SDL_EVENT_WINDOW_FOCUS_LOST:
++    case SDL_EVENT_WINDOW_HIDDEN:
++    case SDL_EVENT_WINDOW_MINIMIZED:
++        xbox_InputKeysClear();
+         return;
+     }
+ }
+diff --git a/src/input/keyboard_sdl.h b/src/input/keyboard_sdl.h
+index 999c91f..4a73d7a 100644
+--- a/src/input/keyboard_sdl.h
++++ b/src/input/keyboard_sdl.h
+@@ -5,7 +5,7 @@
+ #ifndef XBOX_INPUT_KEYBOARD_SDL_H
+ #define XBOX_INPUT_KEYBOARD_SDL_H
+ 
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -20,8 +20,8 @@ int  xbox_InputSdlKeyToVk(int sdl_keycode);
+ int  xbox_InputSdlKeyToSideVk(int sdl_keycode);
+ /* An SDL mouse button (SDL_BUTTON_LEFT ...) as its VK (VK_LBUTTON ...), or 0. */
+ int  xbox_InputSdlButtonToVk(int sdl_button);
+-/* Once the window exists: stop SDL's text input. */
+-void xbox_InputSdlInit(void);
++/* Once the window exists: stop SDL's text input on it. */
++void xbox_InputSdlInit(SDL_Window *window);
+ /* Every event of the main loop: keys, mouse buttons, and the window events
+  * that release them. Others are ignored. */
+ void xbox_InputSdlEvent(const SDL_Event *ev);
+diff --git a/src/input/sdl3_pad.c b/src/input/sdl3_pad.c
+index 764df2b..dab91ff 100644
+--- a/src/input/sdl3_pad.c
++++ b/src/input/sdl3_pad.c
+@@ -92,8 +92,11 @@ static void scan_locked(void)
+                     SDL_GetGamepadStringForType(SDL_GetGamepadType(gp)) : "unknown", slot + 1);
+     }
+     SDL_free(ids);
+-    /* Gamepad and joystick events are off; drop anything else SDL queued. */
+-    SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
++    /* Gamepad and joystick events are off; drop anything else SDL queued,
++     * unless a window of this process reads the queue (a POSIX title's SDL
++     * window): its key and close events are not ours to drop. */
++    if (!SDL_WasInit(SDL_INIT_VIDEO))
++        SDL_FlushEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
+ }
+ 
+ /* Fresh pad state at most every half millisecond, the pad list every 250 ms. */
+@@ -173,6 +176,29 @@ DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st)
+     return rc;
+ }
+ 
++unsigned long long sdl3pad_last_press_ns(void)
++{
++    static Uint32 down[NPADS];
++    static Uint64 press;
++    int i, b;
++    AcquireSRWLockExclusive(&s_lock);
++    if (ready_locked()) {
++        Uint64 now = SDL_GetTicksNS();
++        for (i = 0; i < NPADS; i++) {
++            Uint32 m = 0;
++            if (!s_pad[i]) { down[i] = 0; continue; }
++            for (b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 30; b++)
++                if (SDL_GetGamepadButton(s_pad[i], (SDL_GamepadButton)b)) m |= 1u << b;
++            if (SDL_GetGamepadAxis(s_pad[i], SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384)  m |= 1u << 30;
++            if (SDL_GetGamepadAxis(s_pad[i], SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384) m |= 1u << 31;
++            if (m & ~down[i]) press = now;
++            down[i] = m;
++        }
++    }
++    ReleaseSRWLockExclusive(&s_lock);
++    return press;
++}
++
+ DWORD sdl3pad_set_state(DWORD port, XINPUT_VIBRATION *vib)
+ {
+     DWORD rc = ERROR_DEVICE_NOT_CONNECTED;
+diff --git a/src/input/sdl3_pad.h b/src/input/sdl3_pad.h
+index 3e48194..b1b1b18 100644
+--- a/src/input/sdl3_pad.h
++++ b/src/input/sdl3_pad.h
+@@ -1,5 +1,5 @@
+ /**
+- * Host gamepads through SDL3 on Windows (XBOX_INPUT_SDL3).
++ * Host gamepads through SDL3 (XBOX_INPUT_SDL3), on Windows, Linux and macOS.
+  *
+  * Drop-in for the three XInput calls xinput_device.c makes: the same
+  * XINPUT_STATE / XINPUT_VIBRATION / XINPUT_CAPABILITIES structures and
+@@ -17,14 +17,21 @@
+ #ifndef XBOXRECOMP_SDL3_PAD_H
+ #define XBOXRECOMP_SDL3_PAD_H
+ 
++#if defined(_WIN32)
+ #include <windows.h>
+ #include <xinput.h>
++#else
++#include "xinput_posix.h"   /* Linux, macOS: the same structures */
++#endif
+ 
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+ 
+ DWORD sdl3pad_get_state(DWORD port, XINPUT_STATE *st);
++/* The newest controller press (a button, or a trigger past half) as an SDL_GetTicksNS time, 0 if none yet; reads
++ * the pads now. For a title that drops a desktop's key copies of controller presses (Steam Deck, Desktop Mode). */
++unsigned long long sdl3pad_last_press_ns(void);
+ DWORD sdl3pad_set_state(DWORD port, XINPUT_VIBRATION *vib);
+ DWORD sdl3pad_get_caps(DWORD port, DWORD flags, XINPUT_CAPABILITIES *caps);
+ 
+diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
+index d114388..522515e 100644
+--- a/src/input/xinput_device.c
++++ b/src/input/xinput_device.c
+@@ -7,7 +7,7 @@
+  * (digital face buttons, trigger axes).
+  *
+  *   _WIN32 -> Windows XInput, or SDL3 with XBOX_INPUT_SDL3 (sdl3_pad.c)
+- *   POSIX  -> SDL2 GameController
++ *   POSIX  -> SDL3 with XBOX_INPUT_SDL3 (the same path as Windows), else SDL2 GameController
+  */
+ 
+ #include "xinput_xbox.h"
+@@ -49,11 +49,13 @@ static void keyboard_merge(XBOX_INPUT_STATE *pState)
+ }
+ 
+ /* ======================================================================== */
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(XBOX_INPUT_SDL3)
+ /* ====================  XInput backend  ================================== */
+ /* ======================================================================== */
+ 
++#if defined(_WIN32)
+ #include <xinput.h>
++#endif
+ #if defined(XBOX_INPUT_SDL3)
+ /* SDL3 in place of XInput (sdl3_pad.c): PlayStation, Switch and other pads
+  * as well as Xbox ones. Same structures, so the rest of this file holds. */
+@@ -65,6 +67,16 @@ static void keyboard_merge(XBOX_INPUT_STATE *pState)
+ #pragma comment(lib, "xinput.lib")
+ #endif
+ 
++#if !defined(_WIN32)
++/* POSIX with SDL3: no raw-input mouse+keyboard pad (mkb_input.c is Win32),
++ * and the window's main loop (fb_present_sdl.c) asks these two. sdl3_pad.c
++ * updates the pads itself under its own lock from any thread. */
++int mkb_enabled(void) { return 0; }
++int mkb_merge(DWORD dwPort, XBOX_INPUT_STATE *pState) { (void)dwPort; (void)pState; return 0; }
++void xbox_InputSetMainPump(int on) { (void)on; }
++int xbox_InputAnyOpen(void) { return 1; }
++#endif
++
+ static BOOL  g_controller_connected[XBOX_MAX_CONTROLLERS] = { FALSE };
+ static DWORD g_last_packet[XBOX_MAX_CONTROLLERS] = { 0 };
+ 
+diff --git a/src/input/xinput_posix.h b/src/input/xinput_posix.h
+new file mode 100644
+index 0000000..7d2f774
+--- /dev/null
++++ b/src/input/xinput_posix.h
+@@ -0,0 +1,33 @@
++/**
++ * The XInput names sdl3_pad.c and xinput_device.c use that the POSIX
++ * platform layer (platform/win32_compat.h) does not define: with
++ * XBOX_INPUT_SDL3 on Linux and macOS the pads come through SDL3 into the
++ * same XInput structures as on Windows.
++ */
++#ifndef XBOXRECOMP_XINPUT_POSIX_H
++#define XBOXRECOMP_XINPUT_POSIX_H
++#if !defined(_WIN32)
++
++#include "platform/win32_compat.h"
++
++#ifndef ERROR_BAD_ARGUMENTS
++#define ERROR_BAD_ARGUMENTS 160u
++#endif
++#define XINPUT_DEVTYPE_GAMEPAD    0x01
++#define XINPUT_DEVSUBTYPE_GAMEPAD 0x01
++
++typedef struct _XINPUT_VIBRATION {
++    WORD wLeftMotorSpeed;
++    WORD wRightMotorSpeed;
++} XINPUT_VIBRATION;
++
++typedef struct _XINPUT_CAPABILITIES {
++    BYTE             Type;
++    BYTE             SubType;
++    WORD             Flags;
++    XINPUT_GAMEPAD   Gamepad;
++    XINPUT_VIBRATION Vibration;
++} XINPUT_CAPABILITIES;
++
++#endif
++#endif
+diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
+index 4ff6436..6f19747 100644
+--- a/src/kernel/kernel_bridge.c
++++ b/src/kernel/kernel_bridge.c
+@@ -31,6 +31,10 @@
+ #include "console_id.h"
+ #include "xbox_memory_layout.h"
+ #include "platform/host_time.h"
++#if defined(__linux__)
++#include <sys/syscall.h>
++#include <unistd.h>
++#endif
+ #include "recomp_icall_feedback.h"
+ #include <stdio.h>
+ /* stdlib.h is load-bearing, not tidiness. Without it C89 implicit declaration
+@@ -767,6 +771,11 @@ static void bridge_run_thread_inline(recomp_func_t fn, uint32_t ctx1,
+ void guest_cpu_join(void);
+ void guest_cpu_part(void);
+ 
++/* Set by a title before it starts: called on each spawned guest thread, on
++ * that thread, before its routine runs, with the routine's two start
++ * contexts -- to give one thread a host priority by what it runs, say. */
++void (*xbox_GuestThreadStartHook)(uint32_t ctx1, uint32_t ctx2);
++
+ static DWORD WINAPI bridge_thread_main(LPVOID param)
+ {
+     struct bridge_thread_start *s = (struct bridge_thread_start *)param;
+@@ -808,6 +817,8 @@ static DWORD WINAPI bridge_thread_main(LPVOID param)
+     xbox_DpcMarkGuestThread();
+     xbox_GuestThreadPin("guest-worker");
+     guest_cpu_join();
++    if (xbox_GuestThreadStartHook)
++        xbox_GuestThreadStartHook(ctx1, ctx2);
+     bridge_run_thread_inline(fn, ctx1, ctx2);
+     guest_cpu_part();
+ 
+@@ -2078,8 +2089,10 @@ static HANDLE ke_guest_event_prepare(uint32_t guest_va, int *type)
+ }
+ 
+ /* ── KeSetEvent (ordinal 145) ────────────────────────────── */
++static void wait_stats(uint32_t object, uint64_t ns);
+ static void bridge_KeSetEvent(void)
+ {
++    wait_stats(STACK_ARG(0) | 0x80000000u, 0);
+     uint32_t guest_va = STACK_ARG(0);
+     uint32_t increment = STACK_ARG(1);
+     uint32_t wait = STACK_ARG(2);
+@@ -2110,7 +2123,59 @@ static void bridge_KeSetEvent(void)
+ }
+ 
+ /* ── KeWaitForSingleObject (ordinal 159) ─────────────────── */
++static void bridge_KeWaitForSingleObject_body(void);
++
++/* RECOMP_WAIT_STATS=1: every 5 s, the guest objects waited on longest in
++ * that time (milliseconds in all, waits, and the thread's host id), to see
++ * what a slow title is waiting for; and the events set often (8xxxxxxx:
++ * KeSetEvent, Cxxxxxxx: KePulseEvent, on the object with the top bits). */
++static void wait_stats(uint32_t object, uint64_t ns)
++{
++    enum { N = 64 };
++    static struct { uint32_t obj; uint32_t n; uint64_t ns; int tid; uint32_t h[5]; } t[N];
++    static int on = -1;
++    static uint64_t start;
++    static SRWLOCK lock = SRWLOCK_INIT;
++    uint64_t now = xbox_HostNowNs();
++    int i;
++    if (on < 0) { const char *e = getenv("RECOMP_WAIT_STATS"); on = e && *e == '1'; }
++    if (!on) return;
++    AcquireSRWLockExclusive(&lock);
++    if (!start) start = now;
++    for (i = 0; i < N; i++)
++        if (t[i].obj == object || !t[i].obj) {
++            t[i].obj = object; t[i].n++; t[i].ns += ns;
++            t[i].h[ns < 2000000ull ? 0 : ns < 20000000ull ? 1 : ns < 40000000ull ? 2 : ns < 99000000ull ? 3 : 4]++;
++#if defined(__linux__)
++            t[i].tid = (int)syscall(SYS_gettid);
++#else
++            t[i].tid = (int)GetCurrentThreadId();
++#endif
++            break;
++        }
++    if (now - start >= 5000000000ull) {
++        fprintf(stderr, "  [WAITS] in %.1f s:", (now - start) / 1e9);
++        for (i = 0; i < N && t[i].obj; i++)
++            if (t[i].ns >= 50000000ull || ((t[i].obj & 0x80000000u) && t[i].n >= 20))
++                fprintf(stderr, " %08X %u x %.0f ms (avg %.2f, t%d; <2/<20/<40/<99/more ms %u/%u/%u/%u/%u);",
++                        t[i].obj, t[i].n, t[i].ns / 1e6, t[i].ns / 1e6 / t[i].n, t[i].tid,
++                        t[i].h[0], t[i].h[1], t[i].h[2], t[i].h[3], t[i].h[4]);
++        fprintf(stderr, "\n");
++        memset(t, 0, sizeof t);
++        start = now;
++    }
++    ReleaseSRWLockExclusive(&lock);
++}
++
+ static void bridge_KeWaitForSingleObject(void)
++{
++    uint32_t object = STACK_ARG(0);
++    uint64_t t0 = xbox_HostNowNs();
++    bridge_KeWaitForSingleObject_body();
++    wait_stats(object, xbox_HostNowNs() - t0);
++}
++
++static void bridge_KeWaitForSingleObject_body(void)
+ {
+     uint32_t object = STACK_ARG(0);
+     uint32_t wait_reason = STACK_ARG(1);
+@@ -8795,6 +8860,7 @@ static void bridge_KeInitializeSemaphore(void)
+ /* --- KePulseEvent (ordinal 123, 3 args = 12 bytes) --- */
+ static void bridge_KePulseEvent(void)
+ {
++    wait_stats(STACK_ARG(0) | 0xC0000000u, 0);
+     uint32_t guest_va = STACK_ARG(0);
+     uint32_t increment = STACK_ARG(1);
+     uint32_t wait = STACK_ARG(2);
+diff --git a/src/kernel/kernel_crypto.c b/src/kernel/kernel_crypto.c
+index 59312a9..a535f1e 100644
+--- a/src/kernel/kernel_crypto.c
++++ b/src/kernel/kernel_crypto.c
+@@ -38,6 +38,9 @@ static int xc_trace_on(void)
+ #if defined(_WIN32)
+ #include <bcrypt.h>
+ 
++#pragma comment(lib, "bcrypt.lib")
++#endif
++
+ /* RECOMP_XC_TRACE: which key a call used, by name only (never its bytes):
+  * the title's signature or alternate keys, the LAN key, the hard-drive key,
+  * zeros, or another. */
+@@ -65,8 +68,6 @@ static const char *xc_key_name(const void *key, unsigned long len)
+     return is_hd ? "the hard-drive key" : "another key";
+ }
+ 
+-#pragma comment(lib, "bcrypt.lib")
+-#endif
+ 
+ /* ============================================================================
+  * SHA-1
+diff --git a/src/kernel/kernel_file.c b/src/kernel/kernel_file.c
+index 4936404..70c8ec2 100644
+--- a/src/kernel/kernel_file.c
++++ b/src/kernel/kernel_file.c
+@@ -28,6 +28,7 @@
+ #include <sys/statvfs.h>
+ #include <dirent.h>
+ #include <fnmatch.h>
++#include <pthread.h>
+ #endif
+ 
+ /* Get the ANSI path from OBJECT_ATTRIBUTES (platform-independent). */
+@@ -1309,6 +1310,129 @@ NTSTATUS __stdcall xbox_RenameFileByHandle(
+ /* ======================================================================== */
+ 
+ /* Convert Xbox access mask + disposition to POSIX open() flags. */
++/* ---- Remapped files (xbox_FileRemap), as in the Win32 half above: a file is
++ * known by its device and inode, its pieces read with pread. ---- */
++#define RM_FILES        4
++#define RM_HANDLES      64
++typedef struct {
++    dev_t dev;
++    ino_t ino;
++    unsigned long long size;
++    xbox_remap_seg *segs;
++    int nsegs;
++    int *src;                           /* the pieces' files, opened once */
++    int nsrc;
++} rm_file;
++static rm_file s_rm[RM_FILES];
++static volatile LONG s_rm_count;
++static struct { HANDLE h; rm_file *f; } s_rm_open[RM_HANDLES];
++static pthread_mutex_t s_rm_lock = PTHREAD_MUTEX_INITIALIZER;
++
++int xbox_FileRemap(const char *path, unsigned long long size, const xbox_remap_seg *segs, int nsegs,
++                   const char *const *sources, int nsources)
++{
++    rm_file *f;
++    struct stat st;
++    char p[MAX_PATH];
++    int i;
++    if (s_rm_count >= RM_FILES || !path || nsegs <= 0 || nsources <= 0) return 0;
++    snprintf(p, sizeof p, "%s", path);
++    xbox_path_normalize(p);
++    if (stat(p, &st) != 0) return 0;
++    f = &s_rm[s_rm_count];
++    memset(f, 0, sizeof *f);
++    f->dev = st.st_dev; f->ino = st.st_ino;
++    f->segs = (xbox_remap_seg *)malloc(sizeof *segs * (size_t)nsegs);
++    f->src = (int *)calloc((size_t)nsources, sizeof(int));
++    if (!f->segs || !f->src) { free(f->segs); free(f->src); return 0; }
++    memcpy(f->segs, segs, sizeof *segs * (size_t)nsegs);
++    for (i = 0; i < nsources; i++) {
++        char q[MAX_PATH];
++        snprintf(q, sizeof q, "%s", sources[i]);
++        xbox_path_normalize(q);
++        f->src[i] = open(q, O_RDONLY);
++        if (f->src[i] < 0) {
++            xbox_log(XBOX_LOG_ERROR, XBOX_LOG_FILE, "xbox_FileRemap: %s cannot be opened", sources[i]);
++            while (i-- > 0) close(f->src[i]);
++            free(f->segs); free(f->src);
++            return 0;
++        }
++    }
++    f->nsegs = nsegs; f->nsrc = nsources; f->size = size;
++    InterlockedIncrement(&s_rm_count);
++    xbox_log(XBOX_LOG_INFO, XBOX_LOG_FILE, "xbox_FileRemap: %s, %llu bytes in %d pieces", path, size, nsegs);
++    return 1;
++}
++
++static rm_file *rm_for_handle(HANDLE h)
++{
++    rm_file *f = NULL;
++    int i;
++    if (!s_rm_count) return NULL;
++    pthread_mutex_lock(&s_rm_lock);
++    for (i = 0; i < RM_HANDLES; i++) if (s_rm_open[i].h == h) { f = s_rm_open[i].f; break; }
++    pthread_mutex_unlock(&s_rm_lock);
++    return f;
++}
++
++static rm_file *rm_for_stat(const struct stat *st)
++{
++    LONG i;
++    for (i = 0; i < s_rm_count; i++)
++        if (s_rm[i].dev == st->st_dev && s_rm[i].ino == st->st_ino) return &s_rm[i];
++    return NULL;
++}
++
++static void rm_opened(HANDLE h, int fd)
++{
++    struct stat st;
++    rm_file *f;
++    int j;
++    if (!s_rm_count || fstat(fd, &st) != 0 || !(f = rm_for_stat(&st))) return;
++    pthread_mutex_lock(&s_rm_lock);
++    for (j = 0; j < RM_HANDLES; j++) if (!s_rm_open[j].h) { s_rm_open[j].h = h; s_rm_open[j].f = f; break; }
++    pthread_mutex_unlock(&s_rm_lock);
++    if (j == RM_HANDLES) xbox_log(XBOX_LOG_WARN, XBOX_LOG_FILE, "xbox_FileRemap: too many handles, one sees the file as it is");
++}
++
++static void rm_closed(HANDLE h)
++{
++    int i;
++    if (!s_rm_count) return;
++    pthread_mutex_lock(&s_rm_lock);
++    for (i = 0; i < RM_HANDLES; i++) if (s_rm_open[i].h == h) { s_rm_open[i].h = NULL; s_rm_open[i].f = NULL; }
++    pthread_mutex_unlock(&s_rm_lock);
++}
++
++/* Bytes [off, off+len) of the remapped file into buf; the count read. */
++static size_t rm_read(rm_file *f, unsigned long long off, void *buf, size_t len)
++{
++    size_t done = 0;
++    int lo = 0, hi = f->nsegs - 1;
++    if (off >= f->size) return 0;
++    if (len > f->size - off) len = (size_t)(f->size - off);
++    while (lo < hi) {
++        int mid = (lo + hi + 1) / 2;
++        if (f->segs[mid].voff <= off) lo = mid; else hi = mid - 1;
++    }
++    while (done < len && lo < f->nsegs) {
++        const xbox_remap_seg *sg = &f->segs[lo];
++        unsigned long long in = off + done - sg->voff;
++        size_t want;
++        ssize_t got = 0;
++        if (in >= sg->len) { lo++; continue; }
++        want = (size_t)(sg->len - in < len - done ? sg->len - in : len - done);
++        if (sg->src < 0 || sg->src >= f->nsrc) memset((uint8_t *)buf + done, 0, want);
++        else {
++            got = pread(f->src[sg->src], (uint8_t *)buf + done, want, (off_t)(sg->soff + in));
++            if (got < 0) got = 0;
++            if ((size_t)got < want) memset((uint8_t *)buf + done + got, 0, want - (size_t)got);
++        }
++        done += want;
++    }
++    return done;
++}
++
+ static int posix_open_flags(ACCESS_MASK access, ULONG disposition)
+ {
+     int wantWrite = (access & (XBOX_GENERIC_WRITE | XBOX_GENERIC_ALL |
+@@ -1563,6 +1687,7 @@ NTSTATUS __stdcall xbox_NtCreateFile(
+     }
+ 
+     *FileHandle = w32_open_handle(fd, host_path);
++    rm_opened(*FileHandle, fd);
+     if (IoStatusBlock) {
+         IoStatusBlock->Status = STATUS_SUCCESS;
+         IoStatusBlock->Information = (CreateDisposition == XBOX_FILE_CREATE) ? 2 : 1;
+@@ -1587,6 +1712,22 @@ NTSTATUS __stdcall xbox_NtReadFile(
+     }
+ 
+     overwrite_settle(fd);
++    {   /* a remapped file: its pieces (the handle's own position moves past them, as it would) */
++        rm_file *rf = rm_for_handle(FileHandle);
++        if (rf) {
++            off_t pos = (ByteOffset && ByteOffset->QuadPart >= 0) ? (off_t)ByteOffset->QuadPart : lseek(fd, 0, SEEK_CUR);
++            size_t got = rm_read(rf, (unsigned long long)(pos < 0 ? 0 : pos), Buffer, Length);
++            lseek(fd, pos + (off_t)got, SEEK_SET);
++            IoStatusBlock->Information = (ULONG_PTR)got;
++            if (got == 0 && Length > 0) {
++                IoStatusBlock->Status = STATUS_END_OF_FILE;
++                return STATUS_END_OF_FILE;
++            }
++            IoStatusBlock->Status = STATUS_SUCCESS;
++            if (Event) SetEvent(Event);
++            return STATUS_SUCCESS;
++        }
++    }
+     if (ByteOffset && ByteOffset->QuadPart >= 0)
+         lseek(fd, (off_t)ByteOffset->QuadPart, SEEK_SET);
+ 
+@@ -1649,6 +1790,7 @@ NTSTATUS __stdcall xbox_NtClose(HANDLE Handle)
+         /* Before CloseHandle: once the object is freed its address can come
+          * back as the next handle, which must not inherit this search. */
+         xbox_dir_context_drop(Handle);
++        rm_closed(Handle);
+         CloseHandle(Handle);
+         return STATUS_SUCCESS;
+     }
+@@ -1685,6 +1827,10 @@ NTSTATUS __stdcall xbox_NtQueryInformationFile(
+         overwrite_settle(fd);
+         if (fstat(fd, &st) != 0)
+             return STATUS_UNSUCCESSFUL;
++        {
++            rm_file *rf = rm_for_handle(FileHandle);
++            if (rf) st.st_size = (off_t)rf->size;   /* a remapped file's size */
++        }
+     }
+ 
+     switch (FileInformationClass) {
+@@ -1962,6 +2108,10 @@ NTSTATUS __stdcall xbox_NtQueryFullAttributesFile(
+         return STATUS_OBJECT_PATH_NOT_FOUND;
+     if (stat(host_path, &st) != 0)
+         return STATUS_OBJECT_NAME_NOT_FOUND;
++    {
++        rm_file *rf = s_rm_count ? rm_for_stat(&st) : NULL;
++        if (rf) st.st_size = (off_t)rf->size;
++    }
+ 
+     unix_to_filetime(st.st_ctime, 0, &FileInformation->CreationTime);
+     unix_to_filetime(st.st_atime, 0, &FileInformation->LastAccessTime);
+@@ -2079,6 +2229,10 @@ NTSTATUS __stdcall xbox_NtQueryDirectoryFile(
+     snprintf(full, sizeof(full), "%s/%s", dpath ? dpath : ".", de->d_name);
+     if (stat(full, &st) != 0)
+         memset(&st, 0, sizeof(st));
++    else if (s_rm_count) {
++        rm_file *rf = rm_for_stat(&st);
++        if (rf) st.st_size = (off_t)rf->size;
++    }
+     LeaveCriticalSection(&s_dir_cs);
+ 
+     PXBOX_FILE_DIRECTORY_INFORMATION entry = (PXBOX_FILE_DIRECTORY_INFORMATION)FileInformation;
+diff --git a/src/kernel/nv2a_pb_exec.c b/src/kernel/nv2a_pb_exec.c
+index 3b74fbf..19c8c7f 100644
+--- a/src/kernel/nv2a_pb_exec.c
++++ b/src/kernel/nv2a_pb_exec.c
+@@ -5336,7 +5336,16 @@ void nv2a_pb_exec_report(void)
+         /* Frames per second of guest time, from flips between reports. */
+         static uint32_t last_flips;
+         static unsigned long last_ms;
++        /* Wall time: clock() is that on Windows, but the process's CPU time
++         * (every thread's) on POSIX, which made the rate read a third. */
++#ifdef _WIN32
+         unsigned long now = (unsigned long)(clock() * 1000.0 / CLOCKS_PER_SEC);
++#else
++        struct timespec ts;
++        unsigned long now;
++        clock_gettime(CLOCK_MONOTONIC, &ts);
++        now = (unsigned long)ts.tv_sec * 1000ul + (unsigned long)(ts.tv_nsec / 1000000);
++#endif
+         if (last_ms && now > last_ms)
+             fprintf(stderr, "[GPU] %.2f fps (%u flips)%c",
+                     (s_gpu.flips - last_flips) * 1000.0 / (now - last_ms),
+diff --git a/src/kernel/nvnet.c b/src/kernel/nvnet.c
+index 0ee8d0c..efddae6 100644
+--- a/src/kernel/nvnet.c
++++ b/src/kernel/nvnet.c
+@@ -30,16 +30,25 @@
+ 
+ extern ptrdiff_t xbox_GetMemoryOffset(void);
+ 
+-#if defined(_WIN32)
++#if defined(_WIN32) || (defined(__x86_64__) && defined(__linux__))
++#if !defined(_WIN32)
++#include "../platform/mmio_decode_x86_64.h"
++#include <unistd.h>
++#endif
+ 
+ typedef void (*recomp_func_t)(void);
+ extern recomp_func_t recomp_lookup(uint32_t xbox_va);
+ extern int  xbox_worker_stack_alloc(void);
+ extern void xbox_worker_stack_free(int slot);
+ extern uint32_t xbox_GetConnectedInterrupt(uint32_t vector);
+-extern __declspec(thread) uint32_t g_eax, g_ecx, g_edx, g_esp;
+-extern __declspec(thread) uint32_t g_ebx, g_esi, g_edi;
+-extern __declspec(thread) uint32_t g_fs_base;
++#if defined(_MSC_VER)
++#  define NVNET_TLS __declspec(thread)
++#else
++#  define NVNET_TLS __thread
++#endif
++extern NVNET_TLS uint32_t g_eax, g_ecx, g_edx, g_esp;
++extern NVNET_TLS uint32_t g_ebx, g_esi, g_edi;
++extern NVNET_TLS uint32_t g_fs_base;
+ extern uint32_t xbox_AllocThreadTib(void);
+ 
+ #define NIC_BASE    0xFEF00000u
+@@ -231,7 +240,13 @@ void xbox_ConsoleMac(uint8_t mac[6])
+         DWORD n = sizeof name;
+         uint32_t h = 2166136261u;
+         DWORD i;
++#if defined(_WIN32)
+         if (!GetComputerNameA(name, &n)) { strcpy(name, "xbox"); n = 4; }
++#else
++        if (gethostname(name, sizeof name) != 0) strcpy(name, "xbox");
++        name[sizeof name - 1] = 0;
++        n = (DWORD)strlen(name);
++#endif
+         for (i = 0; i < n; i++) h = (h ^ (uint8_t)name[i]) * 16777619u;
+         mac[0] = 0x00; mac[1] = 0x50; mac[2] = 0xF2;
+         mac[3] = (uint8_t)(h >> 16); mac[4] = (uint8_t)(h >> 8); mac[5] = (uint8_t)h;
+@@ -650,9 +665,17 @@ int xbox_NvnetHandleMmio(void *ctx, uint32_t va)
+     int ok;
+     if (!xbox_NvnetOwnsAddress(va))
+         return 0;
++#if defined(_WIN32)
+     ok = mmio_emulate((PCONTEXT)ctx, va - NIC_BASE, NULL, nic_read, nic_write);
++#else
++    ok = mmio_emulate_x86_64((ucontext_t *)ctx, va - NIC_BASE, NULL, nic_read, nic_write);
++#endif
+     if (!ok && s_undecoded++ < 20) {
++#if defined(_WIN32)
+         const uint8_t *ip = (const uint8_t *)((PCONTEXT)ctx)->Rip;
++#else
++        const uint8_t *ip = (const uint8_t *)(uintptr_t)((ucontext_t *)ctx)->uc_mcontext.gregs[REG_RIP];
++#endif
+         fprintf(stderr, "  [NVNET] undecoded access at +0x%03X: %02X %02X %02X %02X %02X %02X\n",
+                 va - NIC_BASE, ip[0], ip[1], ip[2], ip[3], ip[4], ip[5]);
+     }
+@@ -838,7 +861,7 @@ void xbox_NvnetReport(void)
+             REG(R_IRQ_STATUS), REG(R_IRQ_MASK), REG(R_TXRX_CONTROL), REG(R_RX_CONTROL), REG(R_TX_CONTROL));
+ }
+ 
+-#else   /* POSIX hosts: not yet */
++#else   /* hosts without a decoder for a trapped access */
+ void xbox_NvnetInit(void) {}
+ int  xbox_NvnetOwnsAddress(uint32_t va) { (void)va; return 0; }
+ int  xbox_NvnetHandleMmio(void *ctx, uint32_t va) { (void)ctx; (void)va; return 0; }
+diff --git a/src/kernel/nvnet_link.c b/src/kernel/nvnet_link.c
+index 0acd5c6..f050a83 100644
+--- a/src/kernel/nvnet_link.c
++++ b/src/kernel/nvnet_link.c
+@@ -30,10 +30,16 @@
+  * is this PC's, port RECOMP_NET_PORT) frames also go there without the tag,
+  * and untagged datagrams from exactly that address are taken as frames.
+  */
++#if defined(_WIN32) || defined(__linux__)
+ #if defined(_WIN32)
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
+ #include <iphlpapi.h>
++#else
++#include "../platform/net_compat.h"
++#include <signal.h>
++#include <sys/wait.h>
++#endif
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -66,6 +72,53 @@ static HANDLE s_ts_wake;
+ static int s_ts_allowed;
+ 
+ /* Runs `"<exe>" status --json` with no window; returns its stdout (malloc'd) or NULL. */
++#if !defined(_WIN32)
++static char *ts_run(const char *exe)
++{
++    int fd[2], st;
++    pid_t pid;
++    char *out = NULL;
++    size_t len = 0, cap = 0;
++    DWORD start = GetTickCount();
++    if (pipe(fd) != 0)
++        return NULL;
++    fcntl(fd[0], F_SETFD, FD_CLOEXEC);
++    fcntl(fd[1], F_SETFD, FD_CLOEXEC);
++    pid = fork();
++    if (pid < 0) { close(fd[0]); close(fd[1]); return NULL; }
++    if (pid == 0) {
++        int null = open("/dev/null", O_RDWR);
++        dup2(fd[1], 1);
++        if (null >= 0) { dup2(null, 0); dup2(null, 2); }
++        execlp(exe, exe, "status", "--json", (char *)NULL);
++        _exit(127);
++    }
++    close(fd[1]);
++    fcntl(fd[0], F_SETFL, O_NONBLOCK);
++    for (;;) {
++        ssize_t got;
++        if (len + 4096 + 1 > cap) {
++            char *n;
++            cap = (len + 4096 + 1) * 2;
++            if (cap > 8u * 1024 * 1024) break;
++            n = (char *)realloc(out, cap);
++            if (!n) break;
++            out = n;
++        }
++        got = read(fd[0], out + len, 4096);
++        if (got > 0) { len += (size_t)got; continue; }
++        if (got == 0) break;                         /* the tool exited and the pipe is drained */
++        if (errno != EAGAIN && errno != EINTR) break;
++        if (GetTickCount() - start > 5000) break;    /* hung: stopped below */
++        Sleep(20);
++    }
++    close(fd[0]);
++    if (waitpid(pid, &st, WNOHANG) == 0) { kill(pid, SIGKILL); waitpid(pid, &st, 0); }
++    if (!WIFEXITED(st) || WEXITSTATUS(st) == 127) { free(out); return NULL; }   /* not installed */
++    if (out) out[len] = 0;
++    return out;
++}
++#else
+ static char *ts_run(const char *exe)
+ {
+     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
+@@ -122,6 +175,7 @@ static char *ts_run(const char *exe)
+     CloseHandle(rd);
+     return out;
+ }
++#endif
+ 
+ /* The end of the JSON value starting at p (an object or array), honouring strings. */
+ static const char *json_skip(const char *p)
+@@ -216,6 +270,7 @@ static DWORD WINAPI ts_thread(LPVOID unused)
+             WaitForSingleObject(s_ts_wake, INFINITE);
+             continue;
+         }
++#if defined(_WIN32)
+         DWORD got = GetEnvironmentVariableA("ProgramFiles", pf, sizeof pf);
+         if (got && got < sizeof pf - 32) {
+             snprintf(exe, sizeof exe, "%s\\Tailscale\\tailscale.exe", pf);
+@@ -227,6 +282,15 @@ static DWORD WINAPI ts_thread(LPVOID unused)
+             char *json = ts_run(exe);
+             if (json) { n = ts_parse(json, ip, TS_MAX_PEERS); free(json); }
+         }
++#else
++        (void)pf;
++        snprintf(exe, sizeof exe, "tailscale");      /* on PATH; ts_run says when it is not */
++        {
++            char *json = ts_run(exe);
++            found = json != NULL;
++            if (json) { n = ts_parse(json, ip, TS_MAX_PEERS); free(json); }
++        }
++#endif
+         EnterCriticalSection(&s_ts_lock);
+         memcpy(s_ts_ip, ip, sizeof ip[0] * (size_t)n);
+         s_ts_n = n;
+@@ -280,6 +344,37 @@ static void add_dest(uint32_t addr_be, unsigned short port)
+ /* Every up IPv4 interface's directed broadcast, then the configured peers.
+  * Rescanned now and then, so a laptop that joins Wi-Fi after the game started
+  * is reached too. */
++#if !defined(_WIN32)
++static void scan_dests_peers(const char *peers, int ts_up);
++static void scan_dests(void)
++{
++    struct ifaddrs *ifs = NULL, *a;
++    int ts_up = 0;
++    s_ndest = 0;
++    if (getifaddrs(&ifs) == 0) {
++        for (a = ifs; a; a = a->ifa_next) {
++            const struct sockaddr_in *sa = (const struct sockaddr_in *)a->ifa_addr;
++            const struct sockaddr_in *nm = (const struct sockaddr_in *)a->ifa_netmask;
++            uint32_t ip, mask;
++            if (!sa || sa->sin_family != AF_INET || !(a->ifa_flags & IFF_UP) || (a->ifa_flags & IFF_LOOPBACK))
++                continue;
++            mask = nm ? ntohl(nm->sin_addr.s_addr) : 0;
++            ip = ntohl(sa->sin_addr.s_addr);
++            if (!strncmp(a->ifa_name, "tailscale", 9)
++                    || (mask == 0xFFFFFFFFu && (ip & 0xFFC00000u) == 0x64400000u))
++                ts_up = 1;                      /* Tailscale's interface, or its one 100.64.0.0/10 address */
++            if (!mask || mask == 0xFFFFFFFFu || mask == 0xFFFFFFFEu)
++                continue;
++            add_dest(htonl(ip | ~mask), s_port);
++        }
++        freeifaddrs(ifs);
++    }
++    scan_dests_peers(getenv("RECOMP_NET_PEERS"), ts_up);
++}
++
++static void scan_dests_peers(const char *peers, int ts_up)
++{
++#else
+ static void scan_dests(void)
+ {
+     ULONG size = 16 * 1024;
+@@ -319,6 +414,7 @@ static void scan_dests(void)
+         }
+     }
+     free(aa);
++#endif
+     ts_seen(ts_up);
+     if (s_ndest == 0)
+         add_dest(htonl(INADDR_BROADCAST), s_port);
+@@ -350,7 +446,9 @@ static void scan_dests(void)
+ 
+ int nvlink_open(const uint8_t mac[6])
+ {
++#if defined(_WIN32)
+     WSADATA wd;
++#endif
+     struct sockaddr_in me;
+     BOOL on = TRUE;
+     const char *p = getenv("RECOMP_NET_PORT");
+@@ -359,8 +457,10 @@ int nvlink_open(const uint8_t mac[6])
+     memcpy(s_mac, mac, 6);
+     if (p && atoi(p) > 0 && atoi(p) < 65536)
+         s_port = (unsigned short)atoi(p);
++#if defined(_WIN32)
+     if (WSAStartup(MAKEWORD(2, 2), &wd) != 0)
+         return -1;
++#endif
+     /* Not inheritable: a title that relaunches itself (XLaunchNewImage as a new
+      * process) would hand this socket to its successor, keep the port bound
+      * after it exits, and the frames sent to it would go to a socket nobody
+@@ -368,9 +468,12 @@ int nvlink_open(const uint8_t mac[6])
+     s_sock = WSASocketW(AF_INET, SOCK_DGRAM, IPPROTO_UDP, NULL, 0, WSA_FLAG_NO_HANDLE_INHERIT);
+     if (s_sock == INVALID_SOCKET)
+         return -1;
++#if defined(_WIN32)
+     SetHandleInformation((HANDLE)s_sock, HANDLE_FLAG_INHERIT, 0);
++#endif
+     setsockopt(s_sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&on, sizeof on);
+     setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof on);
++#if defined(_WIN32)
+     {   /* A datagram to a closed port (a peer not started yet, xemu between
+          * restarts) makes Windows fail the socket's next receive with
+          * WSAECONNRESET. Turn that report off: UDP has no connection. */
+@@ -378,6 +481,7 @@ int nvlink_open(const uint8_t mac[6])
+         DWORD got = 0;
+         WSAIoctl(s_sock, _WSAIOW(IOC_VENDOR, 12) /* SIO_UDP_CONNRESET */, &off, sizeof off, NULL, 0, &got, NULL, NULL);
+     }
++#endif
+     memset(&me, 0, sizeof me);
+     me.sin_family = AF_INET;
+     me.sin_addr.s_addr = htonl(INADDR_ANY);
+@@ -465,8 +569,8 @@ int nvlink_recv(uint8_t *frame, int max, int timeout_ms)
+ 
+     if (s_sock == INVALID_SOCKET) { Sleep((DWORD)timeout_ms); return 0; }
+     FD_ZERO(&rs); FD_SET(s_sock, &rs);
+-    tv.tv_sec = 0; tv.tv_usec = timeout_ms * 1000;
+-    if (select(0, &rs, NULL, NULL, &tv) <= 0)
++    tv.tv_sec = timeout_ms / 1000; tv.tv_usec = (timeout_ms % 1000) * 1000;
++    if (select((int)s_sock + 1, &rs, NULL, NULL, &tv) <= 0)
+         return 0;
+     int off = 4;
+     s_last_xemu = 0;
+@@ -496,7 +600,7 @@ int nvlink_peer_recent(unsigned ms)
+     return t && GetTickCount() - t < ms;
+ }
+ 
+-#else   /* POSIX: not yet */
++#else   /* other hosts: no link */
+ #include <stdint.h>
+ #include "nvnet_link.h"
+ int  nvlink_open(const uint8_t mac[6]) { (void)mac; return -1; }
+diff --git a/src/kernel/nvnet_nat.c b/src/kernel/nvnet_nat.c
+index e27c01d..2d14c95 100644
+--- a/src/kernel/nvnet_nat.c
++++ b/src/kernel/nvnet_nat.c
+@@ -31,10 +31,14 @@
+ #include "nvnet_nat.h"
+ #include "console_id.h"
+ 
+-#if defined(_WIN32)
++#if defined(_WIN32) || defined(__linux__)
+ #include <stddef.h>
++#if defined(_WIN32)
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
++#else
++#include "../platform/net_compat.h"
++#endif
+ #include <ctype.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -539,19 +543,20 @@ static DWORD WINAPI tcp_thread(LPVOID unused)
+     for (;;) {
+         fd_set rs, ws, es;
+         struct timeval tv = { 0, 2000 };
+-        int i, any = 0;
++        int i, any = 0, maxfd = 0;
+         FD_ZERO(&rs); FD_ZERO(&ws); FD_ZERO(&es);
+         EnterCriticalSection(&s_tcp_lock);
+         for (i = 0; i < MAX_TCP; i++) {
+             TcpConn *c = &s_tcp[i];
+             if (c->state == TC_FREE) continue;
+             any = 1;
++            if ((int)c->s > maxfd) maxfd = (int)c->s;
+             if (c->state == TC_CONNECTING) { FD_SET(c->s, &ws); FD_SET(c->s, &es); }
+             else if (!c->host_eof && c->buflen < TCP_BUF) FD_SET(c->s, &rs);
+         }
+         LeaveCriticalSection(&s_tcp_lock);
+         if (!any) { Sleep(5); continue; }
+-        select(0, &rs, &ws, &es, &tv);
++        select(maxfd + 1, &rs, &ws, &es, &tv);
+ 
+         EnterCriticalSection(&s_tcp_lock);
+         s_tcp_queueing = 1;
+@@ -562,6 +567,15 @@ static DWORD WINAPI tcp_thread(LPVOID unused)
+             uint32_t inflight, unsent;
+             if (c->state == TC_FREE) continue;
+             if (c->state == TC_CONNECTING) {
++#if !defined(_WIN32)
++                /* A failed connect reads as writable here, with the error pending. */
++                if (FD_ISSET(c->s, &ws)) {
++                    int err = 0;
++                    socklen_t el = sizeof err;
++                    if (getsockopt(c->s, SOL_SOCKET, SO_ERROR, &err, &el) != 0 || err)
++                        FD_SET(c->s, &es);
++                }
++#endif
+                 if (FD_ISSET(c->s, &es) || now - c->last_use > 20000) {
+                     tcp_seg(c, 0, TCP_RST | TCP_ACK, NULL, 0, 0);
+                     tcp_free(c, FD_ISSET(c->s, &es) ? "connect failed" : "connect timed out");
+@@ -831,17 +845,19 @@ static DWORD WINAPI nat_thread(LPVOID unused)
+         struct timeval tv = { 0, 5000 };
+         SOCKET socks[MAX_UDP];
+         uint16_t cports[MAX_UDP];
+-        int i, n = 0;
++        int i, n = 0, maxfd = 0;
+         FD_ZERO(&rs);
+         EnterCriticalSection(&s_lock);
+         for (i = 0; i < MAX_UDP; i++)
+             if (s_udp[i].s != INVALID_SOCKET) {
+                 socks[n] = s_udp[i].s; cports[n] = s_udp[i].cport;
+-                FD_SET(socks[n], &rs); n++;
++                FD_SET(socks[n], &rs);
++                if ((int)socks[n] > maxfd) maxfd = (int)socks[n];
++                n++;
+             }
+         LeaveCriticalSection(&s_lock);
+         if (!n) { Sleep(5); continue; }
+-        if (select(0, &rs, NULL, NULL, &tv) <= 0) continue;
++        if (select(maxfd + 1, &rs, NULL, NULL, &tv) <= 0) continue;
+         for (i = 0; i < n; i++) {
+             struct sockaddr_in from;
+             int fl = sizeof from, got;
+diff --git a/src/kernel/xbox_memory_layout.c b/src/kernel/xbox_memory_layout.c
+index 5f950c8..289eb8c 100644
+--- a/src/kernel/xbox_memory_layout.c
++++ b/src/kernel/xbox_memory_layout.c
+@@ -747,7 +747,8 @@ static void ac97_arm_write_trap(void)
+     return;
+ #endif
+     g_ac97_page = (char *)g_mcpx_memory + AC97_NABM_OFFSET;
+-#if !defined(_WIN32) && defined(__aarch64__)
++#if !defined(_WIN32) && (defined(__aarch64__) \
++        || (defined(__x86_64__) && defined(__linux__)))
+     (void)old;
+     g_ac97_hsize = (size_t)sysconf(_SC_PAGESIZE);
+     if (g_ac97_hsize < AC97_TRAP_BYTES)
+@@ -935,6 +936,8 @@ int xbox_PosixMmioFault(void *ucv, uintptr_t fault)
+         return 1;
+     if (xbox_OhciOwnsAddress(va))
+         return xbox_OhciHandleMmio(ucv, va);
++    if (xbox_NvnetOwnsAddress(va))
++        return xbox_NvnetHandleMmio(ucv, va);
+ #else
+     (void)ucv; (void)fault;
+ #endif
+@@ -1796,22 +1799,31 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
+                 const char *e = getenv("RECOMP_GPU_IDLE_US");
+                 idle_us = e ? atoi(e) : 0;
+                 if (idle_us > 0) {
++#if defined(_WIN32)
+                     timer = CreateWaitableTimerExW(NULL, NULL,
+                                 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,
+                                 TIMER_ALL_ACCESS);
+                     if (!timer) timer = CreateWaitableTimerW(NULL, TRUE, NULL);
++#else
++                    timer = (HANDLE)1;   /* POSIX sleeps with nanosleep below */
++#endif
+                     fprintf(stderr, "[NV2A] GPU thread idles %d us between empty passes\n", idle_us);
+                 }
+             }
+             if (put_now != prev_put) { prev_put = put_now; idle_passes = 0; }
+             else idle_passes++;
+             if (idle_us > 0 && timer && idle_passes > 32) {
++#if defined(_WIN32)
+                 LARGE_INTEGER due;
+                 due.QuadPart = -(LONGLONG)idle_us * 10;   /* relative, 100 ns units */
+                 if (SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE))
+                     WaitForSingleObject(timer, 5);
+                 else
+                     Sleep(0);
++#else
++                struct timespec ts = { 0, (long)idle_us * 1000L };
++                nanosleep(&ts, NULL);
++#endif
+             } else {
+                 Sleep(0);  /* yield; the waiter is spinning on another core */
+             }
+diff --git a/src/platform/net_compat.h b/src/platform/net_compat.h
+new file mode 100644
+index 0000000..ae32631
+--- /dev/null
++++ b/src/platform/net_compat.h
+@@ -0,0 +1,36 @@
++/*
++ * net_compat.h -- the Winsock names nvnet_link.c and nvnet_nat.c use, on BSD
++ * sockets (POSIX hosts). Windows includes winsock2.h instead.
++ */
++#ifndef NET_COMPAT_H
++#define NET_COMPAT_H
++#if !defined(_WIN32)
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <sys/select.h>
++#include <sys/ioctl.h>
++#include <netinet/in.h>
++#include <arpa/inet.h>
++#include <netdb.h>
++#include <unistd.h>
++#include <fcntl.h>
++#include <errno.h>
++#include <ifaddrs.h>
++#include <net/if.h>
++#include "xbox_winnt.h"
++
++typedef int SOCKET;
++#define INVALID_SOCKET   (-1)
++#define SOCKET_ERROR     (-1)
++#define closesocket      close
++#define ioctlsocket      ioctl
++#define WSAGetLastError() errno
++#define WSAEWOULDBLOCK   EWOULDBLOCK
++#define WSAECONNRESET    ECONNRESET
++#define SD_SEND          SHUT_WR
++/* Not inherited by a program the game starts, as WSA_FLAG_NO_HANDLE_INHERIT. */
++#define WSASocketW(af, type, proto, info, g, flags) socket((af), (type) | SOCK_CLOEXEC, (proto))
++/* A send on a connection the server closed must fail, not raise SIGPIPE. */
++#define send(s, b, l, f) send((s), (b), (l), (f) | MSG_NOSIGNAL)
++#endif
++#endif
+diff --git a/src/platform/win32_compat.c b/src/platform/win32_compat.c
+index deeb2c2..1106112 100644
+--- a/src/platform/win32_compat.c
++++ b/src/platform/win32_compat.c
+@@ -270,6 +270,14 @@ typedef struct w32_object {
+ 
+     /* event */
+     int             signaled;
++    /* Events: SetEvent and PulseEvent count up. Windows releases every
++     * thread that is waiting on a manual-reset event when it is set, at
++     * once; here a woken waiter has still to take the lock and look, and
++     * by then a ResetEvent (the next waiter clearing it to wait again) had
++     * made it sleep on -- XDK D3D's threads lost two vblanks in three that
++     * way. A waiter that sees the count move was waiting when it was set. */
++    unsigned        set_gen;
++    int             waiters;
+     int             manual_reset;
+ 
+     /* semaphore */
+@@ -291,6 +299,7 @@ typedef struct w32_object {
+     LPTHREAD_START_ROUTINE start;
+     LPVOID          start_param;
+     int             priority;
++    int             ktid;      /* Linux: the kernel's thread id, for priorities */
+     PAPCFUNC        apc_func[W32_MAX_APC];
+     ULONG_PTR       apc_data[W32_MAX_APC];
+     int             apc_count;
+@@ -737,11 +746,13 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+ 
+     pthread_mutex_lock(&o->lock);
+     DWORD result = WAIT_OBJECT_0;
++    unsigned gen0 = o->set_gen;
++    if (o->kind == K_EVENT) o->waiters++;
+ 
+     for (;;) {
+         int ready = 0;
+         switch (o->kind) {
+-        case K_EVENT:  ready = o->signaled; break;
++        case K_EVENT:  ready = o->signaled || (o->manual_reset && o->set_gen != gen0); break;
+         case K_THREAD: ready = o->exited;   break;
+         case K_SEM:    ready = (o->sem_count > 0); break;
+         case K_MUTEX:
+@@ -769,6 +780,7 @@ static DWORD wait_single(w32_object *o, DWORD ms)
+         }
+     }
+ 
++    if (o->kind == K_EVENT) o->waiters--;
+     if (result == WAIT_OBJECT_0) {
+         switch (o->kind) {
+         case K_EVENT: if (!o->manual_reset) o->signaled = 0; break;
+@@ -906,6 +918,7 @@ BOOL SetEvent(HANDLE h)
+     if (!o || o->kind != K_EVENT) return FALSE;
+     pthread_mutex_lock(&o->lock);
+     o->signaled = 1;
++    o->set_gen++;
+     pthread_cond_broadcast(&o->cond);
+     pthread_mutex_unlock(&o->lock);
+     return TRUE;
+@@ -925,10 +938,19 @@ BOOL PulseEvent(HANDLE h)
+ {
+     w32_object *o = obj_from_handle(h);
+     if (!o || o->kind != K_EVENT) return FALSE;
++    /* Releases whoever waits now and leaves it reset: every waiter of a
++     * manual-reset event (by the count), one of an auto-reset event (it
++     * stays set until that waiter takes it). It used to set and clear it
++     * under the lock, before any waiter could look: it released no one. */
+     pthread_mutex_lock(&o->lock);
+-    o->signaled = 1;
+-    pthread_cond_broadcast(&o->cond);
+-    o->signaled = 0;
++    o->set_gen++;
++    if (o->manual_reset) {
++        o->signaled = 0;
++        pthread_cond_broadcast(&o->cond);
++    } else if (o->waiters > 0) {
++        o->signaled = 1;
++        pthread_cond_signal(&o->cond);
++    }
+     pthread_mutex_unlock(&o->lock);
+     return TRUE;
+ }
+@@ -1039,11 +1061,49 @@ static DWORD_PTR process_mask_capture(void)
+     return mask;
+ }
+ 
++#if defined(__linux__)
++#include <sys/syscall.h>
++static __thread int t_ktid;
++static int self_ktid(void)
++{
++    if (!t_ktid) t_ktid = (int)syscall(SYS_gettid);
++    return t_ktid;
++}
++/* Win32 priority -> Linux, lowering only (no privileges needed): idle gets
++ * SCHED_IDLE, the lower levels a higher nice; normal and above nice 0. */
++static void apply_priority(int ktid, int priority)
++{
++    struct sched_param sp;
++    int nice_v;
++    /* Titles raise and drop priorities thousands of times a second around
++     * their locks; everything at normal and above is one Linux setting, so
++     * a change within it costs nothing. */
++    static __thread int applied = 0;          /* this thread's: 0 normal */
++    int want = priority <= THREAD_PRIORITY_IDLE ? -15 : priority >= 0 ? 0 : priority;
++    if (ktid == self_ktid()) {
++        if (want == applied) return;
++        applied = want;
++    }
++    memset(&sp, 0, sizeof sp);
++    if (priority <= THREAD_PRIORITY_IDLE) {
++        sched_setscheduler(ktid, SCHED_IDLE, &sp);
++        return;
++    }
++    sched_setscheduler(ktid, SCHED_OTHER, &sp);
++    nice_v = priority >= 0 ? 0 : priority == -1 ? 5 : 10;
++    setpriority(PRIO_PROCESS, (id_t)ktid, nice_v);
++}
++#endif
++
+ static void *thread_trampoline(void *arg)
+ {
+     w32_object *o = (w32_object *)arg;
+     t_self_obj = o;
+     t_tid      = o->tid;
++#if defined(__linux__)
++    __atomic_store_n(&o->ktid, self_ktid(), __ATOMIC_RELEASE);
++    if (o->priority) apply_priority(self_ktid(), o->priority);
++#endif
+ 
+ #if defined(__linux__)
+     /* The process mask, not the creator's: see process_mask_capture. */
+@@ -1185,7 +1245,18 @@ BOOL SetThreadPriority(HANDLE h, int priority)
+ {
+     w32_object *o = (h == PSEUDO_CURRENT_THREAD) ? t_self_obj : obj_from_handle(h);
+     if (o && o->kind == K_THREAD) o->priority = priority;
+-    return TRUE;   /* real RT priorities need privileges; tracked only */
++#if defined(__linux__)
++    /* Raising needs privileges, so above normal stays tracked only; but a
++     * thread a title lowers is applied, or it runs as an equal: an Xbox
++     * idle thread that spins at the lowest priority then takes half of the
++     * guest's one core from the thread that does the work. */
++    if (h == PSEUDO_CURRENT_THREAD) apply_priority(self_ktid(), priority);
++    else if (o && o->kind == K_THREAD) {
++        int k = __atomic_load_n(&o->ktid, __ATOMIC_ACQUIRE);
++        if (k) apply_priority(k, priority);   /* else the trampoline applies it */
++    }
++#endif
++    return TRUE;
+ }
+ 
+ int GetThreadPriority(HANDLE h)
+diff --git a/src/video/CMakeLists.txt b/src/video/CMakeLists.txt
+index 3fafbe7..9ff3fd3 100644
+--- a/src/video/CMakeLists.txt
++++ b/src/video/CMakeLists.txt
+@@ -20,10 +20,9 @@ if(WIN32)
+     target_link_libraries(xbox_video PUBLIC mfplat mfreadwrite mfuuid mf ole32
+                           d3d11 dxgi dxguid d3dcompiler)
+ else()
+-    # The framebuffer window on POSIX hosts: SDL2, on the process main thread
+-    # (fb_present_sdl.c), which then also pumps the events the game
+-    # controllers are read from.
+-    find_package(SDL2 REQUIRED)
++    # The framebuffer window on POSIX hosts: SDL3, on the process main thread
++    # (fb_present_sdl.c), which then also pumps the window's events.
++    find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
+     target_sources(xbox_video PRIVATE fb_present_sdl.c)
+-    target_link_libraries(xbox_video PUBLIC SDL2::SDL2)
++    target_link_libraries(xbox_video PUBLIC SDL3::SDL3-shared)
+ endif()
+diff --git a/src/video/fb_present_sdl.c b/src/video/fb_present_sdl.c
+index b9b8c3e..42036b8 100644
+--- a/src/video/fb_present_sdl.c
++++ b/src/video/fb_present_sdl.c
+@@ -35,7 +35,7 @@
+  */
+ #if !defined(_WIN32)
+ 
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ #include <pthread.h>
+ #include <sched.h>
+ #include <stdint.h>
+@@ -64,7 +64,7 @@ struct fb_slot {
+ 
+ /* What the window takes from SDL, and gives back on every way out. */
+ #define FBWIN_SDL_SUBSYSTEMS \
+-    (SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER)
++    (SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)
+ 
+ static struct fb_slot  s_slot[3];
+ static int             s_back = 0, s_ready = 1, s_front = 2;
+@@ -122,7 +122,7 @@ static void publish(uint32_t bpp)
+         ev.type = s_frame_event;
+         /* Not queued (full, or filtered): clear the latch, or no frame
+          * would wake the loop again before its timeout. */
+-        if (SDL_PushEvent(&ev) <= 0)
++        if (!SDL_PushEvent(&ev))
+             __atomic_store_n(&s_wake_pending, 0, __ATOMIC_RELEASE);
+     }
+ }
+@@ -280,7 +280,7 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+     int vsync, scale, quit = 0, guest_done = 0, dirty = 1;
+ 
+     /* Ctrl-C and SIGTERM keep their default meaning; SDL would turn them
+-     * into an SDL_QUIT that a headless run never reads. Set before the
++     * into an SDL_EVENT_QUIT that a headless run never reads. Set before the
+      * headless return: audio and input start SDL subsystems there too. */
+     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+     if (!env_on("RECOMP_FB_WINDOW") || env_on("RECOMP_HEADLESS"))
+@@ -293,23 +293,21 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+     if (scale < 1 || scale > 8)
+         scale = 2;
+ 
+-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+-    if (SDL_Init(FBWIN_SDL_SUBSYSTEMS) != 0) {
++    if (!SDL_Init(FBWIN_SDL_SUBSYSTEMS)) {
+         fprintf(stderr, "  [FBWIN] SDL video unavailable (%s); running headless\n",
+                 SDL_GetError());
+         return guest_main();
+     }
+     /* Honor the same fullscreen environment setting as the Windows presenter. */
+-    Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
++    Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+     if (env_on("RECOMP_FULLSCREEN"))
+-        window_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+-
+-    win = SDL_CreateWindow(s_title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+-                           (int)FB_W * scale, (int)FB_H * scale,
+-                           window_flags);
+-    ren = win ? SDL_CreateRenderer(win, -1,
+-                                   vsync ? SDL_RENDERER_PRESENTVSYNC : 0)
+-              : NULL;
++        window_flags |= SDL_WINDOW_FULLSCREEN;
++
++    win = SDL_CreateWindow(s_title, (int)FB_W * scale, (int)FB_H * scale,
++                           (SDL_WindowFlags)window_flags);
++    ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
++    if (ren)
++        SDL_SetRenderVSync(ren, vsync ? 1 : 0);
+     if (!ren) {
+         fprintf(stderr, "  [FBWIN] SDL window/renderer failed (%s); running headless\n",
+                 SDL_GetError());
+@@ -318,17 +316,17 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+         SDL_QuitSubSystem(FBWIN_SDL_SUBSYSTEMS);
+         return guest_main();
+     }
+-    SDL_RenderSetLogicalSize(ren, (int)FB_W, (int)FB_H);
++    SDL_SetRenderLogicalPresentation(ren, (int)FB_W, (int)FB_H,
++                                     SDL_LOGICAL_PRESENTATION_LETTERBOX);
+     {
+-        SDL_RendererInfo ri;
+-        if (SDL_GetRendererInfo(ren, &ri) == 0)
+-            fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u, SDL %s renderer,"
+-                    " vsync %s); guest runs on a pthread\n",
+-                    FB_W, FB_H, ri.name, vsync ? "on" : "off");
++        const char *rn = SDL_GetRendererName(ren);
++        fprintf(stderr, "  [FBWIN] framebuffer window open (%ux%u, SDL %s renderer,"
++                " vsync %s); guest runs on a pthread\n",
++                FB_W, FB_H, rn ? rn : "?", vsync ? "on" : "off");
+     }
+ 
+     s_guest_done_event = SDL_RegisterEvents(2);
+-    if (s_guest_done_event == (Uint32)-1) {
++    if (s_guest_done_event == 0) {
+         fprintf(stderr, "  [FBWIN] SDL_RegisterEvents failed; running headless\n");
+         SDL_DestroyRenderer(ren);
+         SDL_DestroyWindow(win);
+@@ -340,7 +338,7 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+     /* This thread pumps SDL events from here on, which also updates the
+      * game controllers; the input layer then only reads them. */
+     xbox_InputSetMainPump(1);
+-    xbox_InputSdlInit();
++    xbox_InputSdlInit(win);
+     s_running = 1;
+     if (!start_guest()) {
+         fprintf(stderr, "  [FBWIN] cannot start the guest thread; running headless\n");
+@@ -366,15 +364,14 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+                 /* Keys for the pad stand-in, and the window events that
+                  * release them; it only reads the event. */
+                 xbox_InputSdlEvent(&ev);
+-                if (ev.type == SDL_QUIT)
++                if (ev.type == SDL_EVENT_QUIT)
+                     quit = 1;
+                 else if (ev.type == s_guest_done_event)
+                     guest_done = 1;
+                 else if (ev.type == s_frame_event)
+                     __atomic_store_n(&s_wake_pending, 0, __ATOMIC_RELEASE);
+-                else if (ev.type == SDL_WINDOWEVENT
+-                         && (ev.window.event == SDL_WINDOWEVENT_EXPOSED
+-                             || ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED))
++                else if (ev.type == SDL_EVENT_WINDOW_EXPOSED
++                         || ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+                     dirty = 1;
+             } while (SDL_PollEvent(&ev));
+         }
+@@ -404,10 +401,12 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+             if (!tex || bpp != tex_bpp) {
+                 if (tex)
+                     SDL_DestroyTexture(tex);
+-                tex = SDL_CreateTexture(ren, bpp == 4 ? SDL_PIXELFORMAT_RGB888
++                tex = SDL_CreateTexture(ren, bpp == 4 ? SDL_PIXELFORMAT_XRGB8888
+                                                       : SDL_PIXELFORMAT_RGB565,
+                                         SDL_TEXTUREACCESS_STREAMING,
+                                         (int)FB_W, (int)FB_H);
++                if (tex)
++                    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+                 tex_bpp = bpp;
+             }
+             if (tex)
+@@ -419,7 +418,7 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+             SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+             SDL_RenderClear(ren);
+             if (tex)
+-                SDL_RenderCopy(ren, tex, NULL, NULL);
++                SDL_RenderTexture(ren, tex, NULL, NULL);
+             SDL_RenderPresent(ren);
+         }
+ 
+@@ -449,7 +448,7 @@ int xbox_HostWindowMain(int (*guest_main)(void))
+      * is only safe once nothing else uses SDL: the USB and guest threads read
+      * the game controllers, so with one open SDL stays up and exit()
+      * reclaims it. The main-pump flag stays set, so those threads do not
+-     * start calling SDL_GameControllerUpdate while SDL goes down. */
++     * start calling SDL_UpdateGamepads while SDL goes down. */
+     if (tex)
+         SDL_DestroyTexture(tex);
+     SDL_DestroyRenderer(ren);

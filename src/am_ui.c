@@ -372,9 +372,10 @@ void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, in
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, warn ? AM_C_GOLD : AM_C_WHITE);
     while (*p && line < 3) {
-        int n = (int)wcslen(p), fit = 0, cut;
+        int n = 0, fit = 0, cut;
         SIZE sz;
         RECT t;
+        while (p[n]) n++;                       /* WCHAR is 16-bit on Linux too: no wcslen */
         GetTextExtentExPointW(dc, p, n, maxw, &fit, NULL, &sz);
         cut = fit;
         if (fit < n) {                          /* back to the last space (Japanese has none: where it fills) */

@@ -1,0 +1,147 @@
+# Auto Modellista Recomp, Linux build (included by CMakeLists.txt).
+#
+#   scripts/linux/build-deps.sh        (SDL3, when the distribution's is too old)
+#   cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+#   ninja -C build-linux
+#
+# The game renders through src/d3d11_backend.c on a small Direct3D 11 subset
+# implemented on Vulkan (src/vk), presents with SDL3, and reads pads, keys and
+# plays sound through the toolkit's SDL3 code.
+enable_language(CXX)   # glslang (src/vk)
+
+set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/xboxrecomp" CACHE PATH "xboxrecomp")
+if(NOT EXISTS "${XBOXRECOMP_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "xboxrecomp not found. Run: git submodule update --init && scripts/apply-patches.sh")
+endif()
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
+set(XBOX_INPUT_SDL3 ON CACHE BOOL "" FORCE)
+set(XBOXRECOMP_BUILD_D3D8 OFF CACHE BOOL "" FORCE)
+add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
+
+option(AM_VULKAN "Render with the Vulkan back end (off: the toolkit's CPU renderer only)" ON)
+
+file(GLOB RECOMP_GEN_SOURCES CONFIGURE_DEPENDS "src/recomp/gen/*.c")
+if(NOT RECOMP_GEN_SOURCES)
+    message(FATAL_ERROR "src/recomp/gen/ is empty: copy or link the generated code there "
+                        "(scripts/regen.ps1 makes it on Windows).")
+endif()
+
+set(GAME_SOURCES
+    src/linux/main_linux.c
+    src/linux/am_win32_extra.c
+    src/linux/am_linux_stubs.c
+    src/linux/am_linux_threads.c
+    src/recomp_manual.c
+    src/am_overrides.c
+    src/am_hud.c
+    src/am_vsh_hlsl.c
+    src/am_config.c
+    src/am_lang.c
+    src/am_lang_game.c
+    src/am_netmenu.c
+    src/am_lan.c
+    src/am_account.c
+    src/am_music.c          # custom music (the music folder)
+    src/am_music_dec.c
+    src/linux/am_wide.c     # the wide-character file functions am_music.c uses
+)
+
+add_executable(automodellista_recomp ${GAME_SOURCES} ${RECOMP_GEN_SOURCES})
+target_include_directories(automodellista_recomp PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp
+    ${XBOXRECOMP_DIR}/include
+    ${XBOXRECOMP_DIR}/src
+    ${XBOXRECOMP_DIR}/src/kernel
+    ${XBOXRECOMP_DIR}/src/d3d
+    ${XBOXRECOMP_DIR}/src/audio
+    ${XBOXRECOMP_DIR}/src/input
+    ${XBOXRECOMP_DIR}/src/apu
+    ${XBOXRECOMP_DIR}/src/nv2a
+    ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_compile_definitions(automodellista_recomp PRIVATE
+    AM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/game_files" _GNU_SOURCE)
+target_link_libraries(automodellista_recomp PRIVATE xboxrecomp SDL3::SDL3-shared m pthread ${CMAKE_DL_LIBS})
+# The generated code is huge and plain: -O2, no warnings from it.
+set_source_files_properties(${RECOMP_GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing")
+target_compile_options(automodellista_recomp PRIVATE -fno-strict-aliasing -Wno-unused-parameter
+    -include ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include/am_linux_compat.h)
+# Run from wherever it is unpacked: libSDL3.so beside the binary.
+set_target_properties(automodellista_recomp PROPERTIES
+    BUILD_RPATH "$ORIGIN;${SDL3_DIR}/../.." INSTALL_RPATH "$ORIGIN")
+
+if(AM_VULKAN)
+    # external/smaa/SMAA.hlsl as a C array, as on Windows (CMakeLists.txt).
+    set(AM_SMAA_HLSL ${CMAKE_CURRENT_SOURCE_DIR}/external/smaa/SMAA.hlsl)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${AM_SMAA_HLSL})
+    file(READ ${AM_SMAA_HLSL} _smaa_hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _smaa_hex "${_smaa_hex}")
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/smaa_hlsl.h
+        "/* Generated from external/smaa/SMAA.hlsl. */\nstatic const char s_smaa_hlsl[] = { ${_smaa_hex} 0 };\n")
+    add_subdirectory(src/vk ${CMAKE_BINARY_DIR}/am_vk)
+    target_sources(automodellista_recomp PRIVATE
+        src/d3d11_backend.c
+        src/am_smaa.c
+        src/vk/am_d3d11vk.c
+        src/am_overlay.c        # Esc and F1 menus, keyboard play (drawn over the frame here)
+        src/am_menu.c
+        src/am_ui.c
+        src/linux/am_gdi.c      # the GDI the menus draw with
+        src/am_texpack.c        # hi-res texture packs (PNG through stb_image)
+        src/am_texdump.c        # AM_TEX_DUMP (PNG through stb_image_write)
+        src/linux/am_stb.c
+        src/linux/am_deck_keys.c  # Steam Deck: drops Steam's desktop-layout keys for controller presses
+        src/am_music_title.c    # the player's song names on the select BGM screen
+        src/linux/am_linux_render_stubs.c)
+    target_compile_definitions(automodellista_recomp PRIVATE AM_HAVE_RENDERER AM_INPUT_SDL3)
+    target_link_libraries(automodellista_recomp PRIVATE am_vk)
+endif()
+
+# ── Config ────────────────────────────────────────────────────────────
+# The in-game F1 menu's pages in a window of their own (SDL3), for setting
+# things up before starting the game; same automodellista.ini. The Windows
+# build's Config.exe is src/config_main.c.
+if(AM_VULKAN)
+    add_executable(am_config src/linux/config_linux.c src/am_menu.c src/am_ui.c src/am_config.c src/am_lang.c
+        src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c)
+    set_target_properties(am_config PROPERTIES OUTPUT_NAME "automodellista_config"
+        BUILD_RPATH "$ORIGIN;${SDL3_DIR}/../.." INSTALL_RPATH "$ORIGIN")
+    target_include_directories(am_config PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${XBOXRECOMP_DIR}/include
+        ${XBOXRECOMP_DIR}/src)
+    target_compile_definitions(am_config PRIVATE _GNU_SOURCE AM_CONFIG_TOOL)
+    target_compile_options(am_config PRIVATE -fno-strict-aliasing -Wno-unused-parameter
+        -include ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include/am_linux_compat.h)
+    target_link_libraries(am_config PRIVATE xboxrecomp SDL3::SDL3-shared m pthread)
+endif()
+
+# ── am_import ─────────────────────────────────────────────────────────
+# Copies the game's files from the player's disc image or folder, each checked
+# against tools/installer/manifest.h (the Windows one is am_import.c).
+add_executable(am_import tools/installer/am_import_posix.c)
+target_include_directories(am_import PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# Setup Insignia: the player's own console identity and Insignia account (the Windows build's
+# "Setup Insignia.exe" is tools/insignia_setup/insignia_setup.c).
+if(AM_VULKAN)
+    add_executable(am_setup_insignia tools/insignia_setup/insignia_setup_linux.c src/am_ui.c
+        src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c)
+    set_target_properties(am_setup_insignia PROPERTIES OUTPUT_NAME "setup_insignia"
+        BUILD_RPATH "$ORIGIN;${SDL3_DIR}/../.." INSTALL_RPATH "$ORIGIN")
+    target_include_directories(am_setup_insignia PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${XBOXRECOMP_DIR}/include
+        ${XBOXRECOMP_DIR}/src)
+    target_compile_definitions(am_setup_insignia PRIVATE _GNU_SOURCE)
+    target_compile_options(am_setup_insignia PRIVATE -fno-strict-aliasing -Wno-unused-parameter
+        -include ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include/am_linux_compat.h)
+    target_link_libraries(am_setup_insignia PRIVATE xboxrecomp SDL3::SDL3-shared m pthread)
+endif()

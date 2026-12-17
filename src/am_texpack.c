@@ -35,7 +35,17 @@
  */
 #define COBJMACROS
 #include <windows.h>
+#ifdef _WIN32
 #include <wincodec.h>
+#else
+#include "../external/stb/stb_image.h"        /* src/linux/am_stb.c: PNG without WIC */
+#endif
+#ifdef _WIN32
+#define DIRSEP "\\"
+#else
+#define DIRSEP "/"
+#define _strdup strdup
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,13 +162,13 @@ static void scan(const char *dir, int depth)
     char pat[MAX_PATH];
     WIN32_FIND_DATAA fd;
     HANDLE fh;
-    snprintf(pat, sizeof pat, "%s\\*", dir);
+    snprintf(pat, sizeof pat, "%s" DIRSEP "*", dir);
     fh = FindFirstFileA(pat, &fd);
     if (fh == INVALID_HANDLE_VALUE) return;
     do {
         char path[MAX_PATH];
         if (fd.cFileName[0] == '.') continue;
-        snprintf(path, sizeof path, "%s\\%s", dir, fd.cFileName);
+        snprintf(path, sizeof path, "%s" DIRSEP "%s", dir, fd.cFileName);
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             if (depth < 8) scan(path, depth + 1);
         } else {
@@ -235,6 +245,7 @@ static int make_mips(Image *im, uint8_t *level0)
     return 1;
 }
 
+#ifdef _WIN32
 static int load_png(const PackFile *f, const Request *r, Image *im)
 {
     IWICImagingFactory *fac = NULL;
@@ -282,6 +293,111 @@ done:
     IWICImagingFactory_Release(fac);
     return ok;
 }
+#else
+static uint32_t png_be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+
+/* An indexed PNG's palette indices, one byte per pixel (stb_image gives only
+ * colours, and an "_i" texture takes the game's palette of the moment). */
+static uint8_t *png_indices(const uint8_t *d, size_t n, uint32_t *ow, uint32_t *oh)
+{
+    size_t at = 8, zn = 0;
+    uint8_t *z = NULL, *raw = NULL, *ix = NULL;
+    uint32_t w = 0, h = 0, y, x;
+    int depth = 0, type = -1, lace = 0, rawn = 0;
+    if (n < 8 || memcmp(d, "\x89PNG\r\n\x1a\n", 8)) return NULL;
+    while (at + 12 <= n) {
+        uint32_t len = png_be32(d + at);
+        const uint8_t *t = d + at + 4, *c = d + at + 8;
+        if (at + 12 + len > n) break;
+        if (!memcmp(t, "IHDR", 4) && len >= 13) {
+            w = png_be32(c); h = png_be32(c + 4); depth = c[8]; type = c[9]; lace = c[12];
+            if (type != 3 || lace || (depth != 8 && depth != 4 && depth != 2 && depth != 1)) return NULL;
+        } else if (!memcmp(t, "IDAT", 4)) {
+            uint8_t *nz = (uint8_t *)realloc(z, zn + len);
+            if (!nz) { free(z); return NULL; }
+            z = nz; memcpy(z + zn, c, len); zn += len;
+        } else if (!memcmp(t, "IEND", 4)) break;
+        at += 12 + len;
+    }
+    if (!z || !w || !h || type != 3) { free(z); return NULL; }
+    raw = (uint8_t *)stbi_zlib_decode_malloc_guesssize_headerflag((const char *)z, (int)zn, (int)(h * (w + 1)), &rawn, 1);
+    free(z);
+    if (!raw) return NULL;
+    {
+        size_t stride = ((size_t)w * depth + 7) / 8;
+        uint8_t *prev = (uint8_t *)calloc(stride, 1), *cur;
+        if ((size_t)rawn < (stride + 1) * h || !prev || !(ix = (uint8_t *)malloc((size_t)w * h))) {
+            free(prev); free(raw); free(ix); return NULL;
+        }
+        for (y = 0; y < h; y++) {
+            uint8_t ft = raw[y * (stride + 1)];
+            size_t i;
+            cur = raw + y * (stride + 1) + 1;
+            for (i = 0; i < stride; i++) {          /* the filters, 1 byte per pixel step */
+                int a = i ? cur[i - 1] : 0, b = prev[i], cc = i ? prev[i - 1] : 0, v = cur[i];
+                if (ft == 1) v += a;
+                else if (ft == 2) v += b;
+                else if (ft == 3) v += (a + b) / 2;
+                else if (ft == 4) {
+                    int p = a + b - cc, pa = abs(p - a), pb = abs(p - b), pc = abs(p - cc);
+                    v += (pa <= pb && pa <= pc) ? a : pb <= pc ? b : cc;
+                }
+                cur[i] = (uint8_t)v;
+            }
+            for (x = 0; x < w; x++) {
+                int bit = (int)(x * depth), byte = cur[bit / 8];
+                ix[(size_t)y * w + x] = depth == 8 ? (uint8_t)byte
+                    : (uint8_t)((byte >> (8 - depth - bit % 8)) & ((1 << depth) - 1));
+            }
+            memcpy(prev, cur, stride);
+        }
+        free(prev);
+    }
+    free(raw);
+    *ow = w; *oh = h;
+    return ix;
+}
+
+static int load_png(const PackFile *f, const Request *r, Image *im)
+{
+    FILE *fp = fopen(f->path, "rb");
+    uint8_t *data = NULL, *px = NULL;
+    long size;
+    uint32_t w = 0, h = 0;
+    int ok = 0;
+    if (!fp) return 0;
+    fseek(fp, 0, SEEK_END); size = ftell(fp); fseek(fp, 0, SEEK_SET);
+    if (size <= 0 || !(data = (uint8_t *)malloc((size_t)size)) || fread(data, 1, (size_t)size, fp) != (size_t)size) {
+        fclose(fp); free(data); return 0;
+    }
+    fclose(fp);
+    if (r->has_pal) {                         /* an indexed image: the game's palette of the moment */
+        uint8_t *ix = png_indices(data, (size_t)size, &w, &h);
+        if (ix) {
+            size_t i;
+            if (scale_ok(f, w, h) && (px = (uint8_t *)malloc((size_t)w * h * 4)) != NULL)
+                for (i = 0; i < (size_t)w * h; i++) memcpy(px + i * 4, r->pal + ix[i] * 4, 4);
+            free(ix);
+            if (!px) { free(data); return 0; }
+        }
+    }
+    if (!px) {
+        int iw = 0, ih = 0, comp = 0;
+        size_t i;
+        px = stbi_load_from_memory(data, (int)size, &iw, &ih, &comp, 4);
+        if (!px) { free(data); return 0; }
+        w = (uint32_t)iw; h = (uint32_t)ih;
+        if (!scale_ok(f, w, h)) { stbi_image_free(px); free(data); return 0; }
+        for (i = 0; i < (size_t)w * h; i++) { uint8_t t = px[i * 4]; px[i * 4] = px[i * 4 + 2]; px[i * 4 + 2] = t; }  /* RGBA to BGRA */
+    }
+    free(data);
+    im->fmt = DXGI_FORMAT_B8G8R8A8_UNORM;
+    im->w = w; im->h = h;
+    ok = make_mips(im, px);
+    free(px);                                 /* stbi_image_free is free() here */
+    return ok;
+}
+#endif
 
 static uint32_t fourcc(const char *s) { return (uint32_t)s[0] | (uint32_t)s[1] << 8 | (uint32_t)s[2] << 16 | (uint32_t)s[3] << 24; }
 
@@ -413,7 +529,9 @@ static void make_texture(Request *r)
 static DWORD WINAPI loader(LPVOID unused)
 {
     (void)unused;
+#ifdef _WIN32
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
+#endif
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (;;) {
         Request *r = NULL;
@@ -439,6 +557,9 @@ void am_texpack_init(ID3D11Device *dev)
         GetModuleFileNameA(NULL, s_dir, sizeof s_dir);
         slash = strrchr(s_dir, '\\');
         if (slash) strcpy(slash + 1, "textures"); else strcpy(s_dir, "textures");
+#ifndef _WIN32
+        { char *c; for (c = s_dir; *c; c++) if (*c == '\\') *c = '/'; }   /* stb opens it as given */
+#endif
     }
     scan(s_dir, 0);
     s_installed = s_nfiles > 0;

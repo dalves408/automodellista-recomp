@@ -22,7 +22,14 @@
  */
 #define COBJMACROS
 #include <windows.h>
+#ifdef _WIN32
 #include <wincodec.h>
+#define DIRSEP "\\"
+#else
+#include <sys/stat.h>
+#include "../external/stb/stb_image_write.h"  /* src/linux/am_stb.c */
+#define DIRSEP "/"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -73,6 +80,7 @@ uint64_t am_texdump_hash(const uint8_t *texels, uint32_t len, const uint8_t *pal
     return h;
 }
 
+#ifdef _WIN32
 static int write_png(const wchar_t *path, const uint32_t *px, uint32_t w, uint32_t h)
 {
     IWICImagingFactory *fac = NULL;
@@ -104,13 +112,32 @@ static int write_png(const wchar_t *path, const uint32_t *px, uint32_t w, uint32
     IWICImagingFactory_Release(fac);
     return ok;
 }
+#else
+static int write_png(const char *path, const uint32_t *px, uint32_t w, uint32_t h)
+{
+    uint8_t *rgba = (uint8_t *)malloc((size_t)w * h * 4);
+    size_t i;
+    int ok;
+    if (!rgba) return 0;
+    for (i = 0; i < (size_t)w * h; i++) {             /* 0xAARRGGBB to R, G, B, A */
+        uint32_t c = px[i];
+        rgba[i * 4] = (uint8_t)(c >> 16); rgba[i * 4 + 1] = (uint8_t)(c >> 8);
+        rgba[i * 4 + 2] = (uint8_t)c; rgba[i * 4 + 3] = (uint8_t)(c >> 24);
+    }
+    ok = stbi_write_png(path, (int)w, (int)h, 4, rgba, (int)w * 4) != 0;
+    free(rgba);
+    return ok;
+}
+#endif
 
 static DWORD WINAPI writer(LPVOID unused)
 {
     char csv[MAX_PATH];
     (void)unused;
+#ifdef _WIN32
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
-    snprintf(csv, sizeof csv, "%s\\index.csv", s_dir);
+#endif
+    snprintf(csv, sizeof csv, "%s" DIRSEP "index.csv", s_dir);
     if (GetFileAttributesA(csv) == INVALID_FILE_ATTRIBUTES) {
         FILE *f = fopen(csv, "w");
         if (f) { fputs("file,hash,image_hash,width,height,nv2a_format,mip_levels,first_frame\n", f); fclose(f); }
@@ -128,12 +155,17 @@ static DWORD WINAPI writer(LPVOID unused)
             if (!j) break;
             InterlockedDecrement(&s_queued);
             snprintf(name, sizeof name, "%016llx_%ux%u_f%02X.png", (unsigned long long)j->hash, j->w, j->h, j->fmt);
-            snprintf(path, sizeof path, "%s\\%s", s_dir, name);
+            snprintf(path, sizeof path, "%s" DIRSEP "%s", s_dir, name);
             if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) {
                 InterlockedIncrement(&s_skipped);              /* from an earlier session */
             } else {
+#ifdef _WIN32
                 MultiByteToWideChar(CP_ACP, 0, path, -1, wpath, MAX_PATH);
                 if (write_png(wpath, j->px, j->w, j->h)) {
+#else
+                (void)wpath;
+                if (write_png(path, j->px, j->w, j->h)) {
+#endif
                     FILE *f = fopen(csv, "a");
                     if (f) {
                         char ih[20] = "";
@@ -162,6 +194,9 @@ int am_texdump_on(void)
                 GetModuleFileNameA(NULL, s_dir, sizeof s_dir);
                 slash = strrchr(s_dir, '\\');
                 if (slash) strcpy(slash + 1, "textures_dump"); else strcpy(s_dir, "textures_dump");
+#ifndef _WIN32
+                { char *c; for (c = s_dir; *c; c++) if (*c == '\\') *c = '/'; }   /* stb opens it as given */
+#endif
             } else
                 snprintf(s_dir, sizeof s_dir, "%s", e);
             CreateDirectoryA(s_dir, NULL);

@@ -98,12 +98,26 @@ static unsigned s_delay_ms = 20000;   /* AM_ACCT_DELAY_MS: the game boots to its
 static void finish(void);
 
 /* ---- input ------------------------------------------------------------------ */
-static int read_line(HANDLE h, char *out, unsigned cap)
+#ifndef _WIN32
+/* On Linux Setup Insignia passes a plain pipe descriptor, not a toolkit handle. */
+#include <unistd.h>
+#define ACCT_PIPE int
+#define ACCT_OPEN(h) ((int)strtol((h), NULL, 10))
+#define ACCT_READ(p, c) (read((p), (c), 1) == 1)
+#define ACCT_CLOSE(p) close(p)
+#else
+#define ACCT_PIPE HANDLE
+#define ACCT_OPEN(h) ((HANDLE)(uintptr_t)_strtoui64((h), NULL, 10))
+static int acct_read1(HANDLE h, char *c) { DWORD got; return ReadFile(h, c, 1, &got, NULL) && got == 1; }
+#define ACCT_READ(p, c) acct_read1((p), (c))
+#define ACCT_CLOSE(p) CloseHandle(p)
+#endif
+
+static int read_line(ACCT_PIPE h, char *out, unsigned cap)
 {
     unsigned n = 0;
     char c;
-    DWORD got;
-    while (ReadFile(h, &c, 1, &got, NULL) && got == 1) {
+    while (ACCT_READ(h, &c)) {
         if (c == '\n') break;
         if (c == '\r') continue;
         if (n + 1 < cap) out[n++] = c;
@@ -117,13 +131,13 @@ static int read_recover_input(void)
 {
     const char *h = getenv("AM_ACCT_INPUT");
     char raw[64];
-    HANDLE pipe;
+    ACCT_PIPE pipe;
     unsigned i, n = 0;
     if (!h || !*h) return 0;
-    pipe = (HANDLE)(uintptr_t)_strtoui64(h, NULL, 10);
-    if (!read_line(pipe, s_name, sizeof s_name)) { CloseHandle(pipe); return 0; }
+    pipe = ACCT_OPEN(h);
+    if (!read_line(pipe, s_name, sizeof s_name)) { ACCT_CLOSE(pipe); return 0; }
     read_line(pipe, raw, sizeof raw);
-    CloseHandle(pipe);
+    ACCT_CLOSE(pipe);
     for (i = 0; raw[i] && n + 1 < sizeof s_card; i++)
         if (raw[i] >= '0' && raw[i] <= '9') s_card[n++] = raw[i];
     s_card[n] = 0;
