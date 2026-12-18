@@ -16,6 +16,7 @@
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-5a3ea0">
   <img alt="Linux x86-64 and Steam Deck" src="https://img.shields.io/badge/Linux-x86--64%20%7C%20Steam%20Deck-5a3ea0">
   <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-2e8b57"></a>
+  <a href="https://discord.gg/3PEbG27wYU"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white"></a>
 </p>
 
 <p align="center">
