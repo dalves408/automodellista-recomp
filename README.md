@@ -7,7 +7,7 @@
 <p align="center">
   Capcom's cel-shaded racer from 2003, statically recompiled to run natively on Windows, Linux and the Steam Deck:<br>
   widescreen, up to 4x resolution, System Link on your network, Xbox Live through Insignia, seven languages,<br>
-  and your own music in place of the game's.
+  your own music in place of the game's, and racing wheels.
 </p>
 
 <p align="center">
@@ -80,6 +80,11 @@ newest one to a bug report.
   (Brazil) as a custom add-on.
 - **System Link**: races between PCs on your network, a mode the game never had.
 - **Xbox Live** through [Insignia](https://insignia.live).
+- **Linux and Steam Deck**: a native build with its own Vulkan renderer, no Wine or Proton. One AppImage installs
+  and plays the game; on a Steam Deck it also adds it to Game Mode ([guide](docs/linux-player.md)).
+- **Racing wheels**: steering, pedals, paddles or an H shifter, the wheel's buttons and force feedback. Logitech
+  wheels from the Driving Force to the G923 are set up out of the box; others through a few settings
+  ([guide](docs/wheels.md)).
 - **Custom music**: drop `BGM 01 - Song Name.mp3` in the `music` folder and it plays instead of race song BGM 01,
   with its name on the select BGM screen and as loud as the game's song. Menu and garage music too
   ([how](#custom-music)).
@@ -88,14 +93,18 @@ newest one to a bug report.
 
 ## About
 
-A native Windows x64 build of Capcom's *Auto Modellista* (Xbox, 2003, title
+A native Windows x64 and Linux x86-64 build of Capcom's *Auto Modellista* (Xbox, 2003, title
 0x4343000E), recompiled from the original `default.xbe` with the
 [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) toolkit.
 
-`docs/NOTES.md` covers what was learned and why each setting exists.
+`docs/NOTES.md` covers what was learned and why each setting exists; `docs/linux.md` covers the Linux build and its
+Vulkan renderer.
 No game data is in this repo: you supply your own disc.
 
 ## Requirements
+
+These build the Windows version. The Linux version builds in an Ubuntu 22.04 chroot (WSL works):
+`scripts/linux/appimage/jammy_build.sh`, then `build_appimage.sh`; [docs/linux.md](docs/linux.md) has the details.
 
 - Windows 10/11 x64, Visual Studio 2022 (Build Tools is enough) with the C++ workload
 - CMake 3.20+, Git
@@ -525,6 +534,9 @@ triggers (analog) and rumble are supported. The log shows
 must sit next to the exe; the build copies it there. To go back to XInput,
 configure with `-DAM_INPUT_SDL3=OFF`.
 
+A racing wheel drives the first controller, alongside any pad or the keyboard: [docs/wheels.md](docs/wheels.md)
+has the supported wheels, the `AM_WHEEL_*` settings and how to log what a wheel sends.
+
 The exe also runs on a double-click. It finds the game through
 `automodellista.ini` next to it (`[game] dir=...`), else a `game\` folder next
 to it, else this checkout's `game_files\`. It applies the defaults from
@@ -557,6 +569,11 @@ builds the programs and writes, to `tools\installer\Output` (each with a `.sha25
   arguments, which starts it: finding no game files, the game runs `am_import --first-run`, which asks for the disc
   and prepares the `game` folder as `--prepare` does.
 - `AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`: the texture add-on.
+
+The Linux release comes from `scripts/linux/appimage/build_appimage.sh` (after `jammy_build.sh`), with the version from
+`src/am_version.h`: `AutoModellista-Recomp-<version>-x86_64.AppImage` with its `.zsync` (the AppImage's update
+information points at it, so release both), and `AutoModellista-Recomp-v<version>-Linux-x64.tar.gz`, the same folder
+for RecompLauncher.
 
 The texture pack's download parts come from `py -3 tools\installer\build_texture_pack.py --revision <n>` (7z parts
 under 2 GB, in `out\texture-release`); they go on the `textures-<n>` release, and both installers also use parts
