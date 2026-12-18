@@ -1354,8 +1354,9 @@ float am_hor_pad(void)
  * (HELP_TOP..HELP_BOTTOM: not the cables or arrows from the same atlas, nor
  * the "main menu" label above). AM_HELP_CENTER=0 leaves them. */
 #define HELP_ATLAS  0x47a411a810a348baull   /* the menus' UI parts: cables, arrows, the help panel */
+#define NET_ATLAS   0x6aeb9ba11bf1a927ull   /* the online screens' parts: their green border, the lobby's help panel (ten rows lower) */
 #define HELP_TOP    350.0f                  /* the help panel's rows on the 448-line picture */
-#define HELP_BOTTOM 430.0f
+#define HELP_BOTTOM 440.0f
 float am_d3d11_help_shift(void)
 {
     static int on = -1;
@@ -2938,6 +2939,47 @@ static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
     }
 }
 
+/* Hor+ on the menus: the coloured background round each menu's TV picture
+ * (blue menus, green online screens) is drawn from the menus' atlases as
+ * flat meshes a little wider than the 4:3 picture (x -70..711), so on a wide
+ * screen they stopped short of the edges and the striped layer under them
+ * showed at the sides. Found by shape: a flat, textured piece of up to
+ * MENU_FRAME_MAX vertices that overscans the picture on both sides and covers
+ * its whole height. be_draw moves its outermost vertices (left and right
+ * column) out to the screen's edges, which stretches only the plain border
+ * there; the TV and everything on it stay where the game puts them. */
+#define MENU_FRAME_MAX 512
+#define MENU_FRAME_EDGE 1.0f      /* how near a vertex is to the outermost column to be on it */
+static int menu_frame(const Nv2aSurface *s, const Nv2aBatch *b)
+{
+    float xlo, xhi, ylo, yhi;
+    uint32_t i;
+    if (s_title_ext || s_hp_k >= 0.999f || s->height != 448 || !b->texture || !b->vertices || b->count < 6 ||
+        b->count > MENU_FRAME_MAX)
+        return 0;
+    xlo = xhi = b->vertices[0].x;
+    ylo = yhi = b->vertices[0].y;
+    for (i = 1; i < b->count; i++) {
+        const Nv2aVertex *v = &b->vertices[i];
+        if (fabsf(v->rhw - b->vertices[0].rhw) > b->vertices[0].rhw * 0.05f) return 0;
+        if (v->x < xlo) xlo = v->x;
+        if (v->x > xhi) xhi = v->x;
+        if (v->y < ylo) ylo = v->y;
+        if (v->y > yhi) yhi = v->y;
+    }
+    if (!(xlo < -30.0f && xhi > 670.0f && xlo > -200.0f && xhi < 840.0f && ylo <= 10.0f && yhi >= 438.0f))
+        return 0;
+    {   /* straight sides: each outermost column runs most of the screen's height */
+        float l0 = 1e9f, l1 = -1e9f, r0 = 1e9f, r1 = -1e9f;
+        for (i = 0; i < b->count; i++) {
+            const Nv2aVertex *v = &b->vertices[i];
+            if (v->x - xlo < MENU_FRAME_EDGE) { if (v->y < l0) l0 = v->y; if (v->y > l1) l1 = v->y; }
+            if (xhi - v->x < MENU_FRAME_EDGE) { if (v->y < r0) r0 = v->y; if (v->y > r1) r1 = v->y; }
+        }
+        return l1 - l0 >= 300.0f && r1 - r0 >= 300.0f;
+    }
+}
+
 /* The whole screen. The game's picture is 448 lines: it draws a frame
  * off-screen, then copies rows 0..448 of it to rows 16..464 of the 480-line
  * front buffer, so every screen has a 16-line band at the top and bottom (a
@@ -3245,7 +3287,26 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     if (netmenu_label(s, b)) return;
     prompt_create(s, b);
     title = s_tex_title;
-    if ((s_tex_text || s_tex_hash == HELP_ATLAS) && b->vertices && s->height == 448) {   /* help_piece */
+    if (!title && menu_frame(s, b)) {   /* the menus' coloured border, on to the screen's edges */
+        static Nv2aVertex fv[MENU_FRAME_MAX];
+        static Nv2aBatch fq;
+        Target *ft = target_get(s);
+        float flo = b->vertices[0].x, fhi = flo, fcx = ft ? ft->w * 0.5f : 320.0f;
+        for (i = 1; i < b->count; i++) {
+            if (b->vertices[i].x < flo) flo = b->vertices[i].x;
+            if (b->vertices[i].x > fhi) fhi = b->vertices[i].x;
+        }
+        for (i = 0; i < b->count; i++) {
+            fv[i] = b->vertices[i];
+            if (fv[i].x - flo < MENU_FRAME_EDGE) fv[i].x = fcx - fcx / s_hp_k;
+            else if (fhi - fv[i].x < MENU_FRAME_EDGE) fv[i].x = fcx + fcx / s_hp_k;
+        }
+        fq = *b;
+        fq.vertices = fv;
+        b = &fq;
+    }
+    if ((s_tex_text || s_tex_hash == HELP_ATLAS || s_tex_hash == NET_ATLAS ||
+         (b->texture && b->texture->width == 640 && b->texture->height == 480)) && b->vertices && s->height == 448) {   /* help_piece */
         float xlo = b->vertices[0].x, xhi = xlo, lo = b->vertices[0].y, hi = lo;
         for (i = 1; i < b->count; i++) {
             if (b->vertices[i].x < xlo) xlo = b->vertices[i].x;
@@ -3257,9 +3318,16 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
          * life's names, System Link's) has its letters in the same rows from a
          * glyph sheet, with no panel, and they belong where the game puts them. */
         static uint32_t panel_frame;
+        /* The lobby's panel is the online atlas's one wide piece in these rows
+         * (its other parts there, the buttons' arrows, stay). The online car
+         * select's countdown sits in a box of three flat quads at the panel's
+         * left end (a 640x480 texture), its digits from a glyph sheet: box and
+         * digits move with the panel, or the digits leave the box. */
+        int panel = s_tex_hash == HELP_ATLAS || (s_tex_hash == NET_ATLAS && xhi - xlo > 400.0f);
+        int box = !s_tex_text && b->texture && b->texture->width == 640 && xhi <= 120.0f;
         if (lo >= HELP_TOP && hi <= HELP_BOTTOM) {
-            if (s_tex_hash == HELP_ATLAS) panel_frame = s_frame;
-            if (s_tex_hash == HELP_ATLAS || s_frame - panel_frame <= 2) help = am_d3d11_help_shift();
+            if (panel) panel_frame = s_frame;
+            if (panel || ((s_tex_text || box) && s_frame - panel_frame <= 2)) help = am_d3d11_help_shift();
         }
     }
 
@@ -3450,12 +3518,15 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
      * on the GPU here or on the CPU if this returns 0. */
     s_proj_k = s->width ? draw_proj_k(s, p) : 1.0f;
     s_proj_b = s_proj_k != 1.0f ? b : NULL;
-    /* the menus' help panel (help_piece): its few-vertex pieces go to the CPU,
-     * where be_draw sees where they land */
+    /* the menus' help panel (help_piece) and their coloured border
+     * (menu_frame) go to the CPU, where be_draw sees where they land */
     if (b->texture && b->texture->width == 256 && b->texture->height == 256 && b->texture->color == 0x0B &&
-        s->height == 448 && p->vertex_count <= 64 && am_d3d11_help_shift() != 0.0f && init()) {
+        s->height == 448 && p->vertex_count <= MENU_FRAME_MAX && am_d3d11_help_shift() != 0.0f && init()) {
         tex_get(b->texture);
-        if (s_tex_text || s_tex_hash == HELP_ATLAS) return 0;
+        if (s_tex_hash == HELP_ATLAS || s_tex_hash == NET_ATLAS ||
+            (p->vertex_count <= 64 && s_tex_text)) {
+            return 0;
+        }
     }
     if (b->texture && b->texture->width == 256 && b->texture->height == 256 && b->texture->color == 0x0B &&
         p->vertex_count <= 12 && netmenu_labels_on() && init()) {
