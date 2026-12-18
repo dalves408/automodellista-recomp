@@ -50,7 +50,7 @@ It keeps the game, settings and saves in its own folder for the game, and update
 
 ## Settings
 
-- **F1** (or BACK + START on a pad) in the game: the settings menu (video, controls, music). **Esc**: quit.
+- **F1** (or BACK + START on a pad; on a touchscreen, tap the screen and then the gear in the top right corner) in the game: the settings menu (video, controls, music). **Esc**: quit.
 - **Auto Modellista Config** (or the AppImage with `--config`): the same menu before starting the game, with a play
   button.
 - Everything is stored in `automodellista.ini` next to the game, exactly as on Windows; the two builds read the
