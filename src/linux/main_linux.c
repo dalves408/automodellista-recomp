@@ -18,6 +18,7 @@
  */
 #define _GNU_SOURCE
 #include <windows.h>
+#include "../am_version.h"
 #undef fopen
 #include <errno.h>
 #include <fcntl.h>
@@ -390,8 +391,8 @@ static void log_build_line(void)
         fclose(f);
     }
     uname(&u);
-    fprintf(stderr, "[BUILD] Auto Modellista Recomp (Linux) | %s, kernel %s | %s, %ld logical CPUs | %ld GB%s\n",
-            os, u.release, cpu, sysconf(_SC_NPROCESSORS_ONLN), (mem_kb + (1 << 19)) >> 20,
+    fprintf(stderr, "[BUILD] Auto Modellista Recomp %s (Linux) | %s, kernel %s | %s, %ld logical CPUs | %ld GB%s\n",
+            AM_VERSION_STR, os, u.release, cpu, sysconf(_SC_NPROCESSORS_ONLN), (mem_kb + (1 << 19)) >> 20,
             getenv("SteamDeck") ? " | Steam Deck" : "");
 }
 
