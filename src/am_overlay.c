@@ -25,6 +25,8 @@
 #include <xinput.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
+#include <math.h>
 #ifndef _WIN32
 #include <unistd.h>
 #include <SDL3/SDL.h>
@@ -509,6 +511,61 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
     return handled;
 }
 #else
+/* Linux touchscreens (the Steam Deck's): a tap while playing shows a gear in the top right corner for 3 seconds;
+ * a tap on it opens the settings. Taps in the menus stay clicks (SDL's touch mouse); the tap that opens the
+ * menu is kept from it (its touch-mouse events until the finger lifts). */
+#define GEAR_MS 3000
+static volatile DWORD s_gear_until;           /* GetTickCount() while the gear shows; 0 hidden */
+static RECT s_gear_r;                         /* where it is drawn, window pixels */
+static RECT s_gear_hit;                       /* where a tap opens the menu: the corner, a bit larger */
+static int s_touch_swallow;                   /* the tap that opened the menu: its touch-mouse events go nowhere */
+
+static int gear_visible(void)
+{
+    DWORD u = s_gear_until;
+    return u && (int)(u - GetTickCount()) > 0;
+}
+
+static void gear_place(int w, int h)
+{
+    int g = h / 9;
+    if (g < 48) g = 48;
+    s_gear_r.right = w - g / 3; s_gear_r.left = s_gear_r.right - g;
+    s_gear_r.top = g / 3; s_gear_r.bottom = s_gear_r.top + g;
+    s_gear_hit.left = s_gear_r.left - g / 2; s_gear_hit.top = 0;
+    s_gear_hit.right = w; s_gear_hit.bottom = s_gear_r.bottom + g / 2;
+}
+
+/* the gear into a w x h picture (premultiplied BGRA, the rest clear): a dark disc, a white 8-tooth gear with a
+ * hole, edges smoothed by 4x4 sampling */
+static void gear_draw(unsigned int *px, int w, int h)
+{
+    int x, y, g;
+    float c, r_disc, r_out, r_in, r_hole;
+    gear_place(w, h);
+    g = s_gear_r.right - s_gear_r.left;
+    c = g / 2.0f; r_disc = g * 0.5f; r_out = g * 0.40f; r_in = g * 0.31f; r_hole = g * 0.13f;
+    for (y = 0; y < g; y++)
+        for (x = 0; x < g; x++) {
+            int sx, sy, disc = 0, gear = 0;
+            unsigned a, wv;
+            for (sy = 0; sy < 4; sy++)
+                for (sx = 0; sx < 4; sx++) {
+                    float fx = x + (sx + 0.5f) / 4 - c, fy = y + (sy + 0.5f) / 4 - c;
+                    float d = sqrtf(fx * fx + fy * fy), ang = atan2f(fy, fx);
+                    float tooth = cosf(ang * 8.0f) > 0.25f ? r_out : r_in;
+                    if (d <= r_disc) disc++;
+                    if (d <= tooth && d >= r_hole) gear++;
+                }
+            /* disc black at 55%, gear white on top; premultiplied */
+            a = (unsigned)(disc * 140 / 16);
+            wv = (unsigned)(gear * 255 / 16);
+            a = wv + a * (255 - wv) / 255;
+            if (s_gear_r.left + x < 0 || s_gear_r.left + x >= w || s_gear_r.top + y >= h) continue;
+            px[(size_t)(s_gear_r.top + y) * w + s_gear_r.left + x] = (a << 24) | (wv << 16) | (wv << 8) | wv;
+        }
+}
+
 /* Linux: the game window's SDL events (d3d11_backend.c), first. scale: the
  * window's pixels per SDL coordinate. Returns 1 when the event is the
  * menu's; keys are always taken (keyboard play presses the toolkit's). */
@@ -538,6 +595,7 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         UINT m;
         float x, y;
         int wheel = 0;
+        if (s_touch_swallow && ev->motion.which == SDL_TOUCH_MOUSEID) return 1;
         if (s_mode == MODE_NONE) return 0;
         if (ev->type == SDL_EVENT_MOUSE_MOTION) { m = WM_MOUSEMOVE; x = ev->motion.x; y = ev->motion.y; }
         else if (ev->type == SDL_EVENT_MOUSE_WHEEL) {
@@ -554,6 +612,30 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         handled = 1;
         break;
     }
+    case SDL_EVENT_FINGER_DOWN: {
+        int w = 0, h = 0;
+        POINT p;
+        if (s_mode != MODE_NONE) return 0;          /* the menus take taps as clicks */
+        am_d3d11_window_pixels(&w, &h);
+        if (w <= 0 || h <= 0) return 0;
+        p.x = (int)(ev->tfinger.x * w); p.y = (int)(ev->tfinger.y * h);
+        EnterCriticalSection(&s_lock);
+        gear_place(w, h);
+        if (gear_visible() && PtInRect(&s_gear_hit, p)) {
+            s_gear_until = 0;
+            s_touch_swallow = 1;
+            open_mode(MODE_SET);
+        } else {
+            s_gear_until = GetTickCount() + GEAR_MS;
+            if (!s_gear_until) s_gear_until = 1;
+        }
+        LeaveCriticalSection(&s_lock);
+        return 1;
+    }
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        s_touch_swallow = 0;
+        return 0;
     }
     return handled;
 }
@@ -700,6 +782,20 @@ static DWORD WINAPI overlay_thread(LPVOID unused)
             if (InterlockedExchange(&s_dirty, 0) || GetTickCount() - last_paint > 250) {
                 paint_linux();
                 last_paint = GetTickCount();
+            }
+        } else if (gear_visible()) {
+            int w = 0, h = 0;
+            am_d3d11_window_pixels(&w, &h);
+            if (shown != 2 || w != lw || h != lh) {         /* drawn once; it stays until it times out */
+                unsigned int *px = w > 0 && h > 0 ? (unsigned int *)calloc((size_t)w * h, 4) : NULL;
+                if (px) {
+                    EnterCriticalSection(&s_lock);
+                    gear_draw(px, w, h);
+                    LeaveCriticalSection(&s_lock);
+                    am_d3d11_overlay_set(px, w, h);
+                    free(px);
+                }
+                shown = 2; lw = w; lh = h;
             }
         } else if (shown) {
             am_d3d11_overlay_set(NULL, 0, 0);

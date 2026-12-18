@@ -945,8 +945,12 @@ def make_menu_entries(program):
     apps, icons = data_home() / 'applications', data_home() / 'icons/hicolor/256x256/apps'
     apps.mkdir(parents=True, exist_ok=True)
     icons.mkdir(parents=True, exist_ok=True)
+    # Icon= is the icon file's own path, not the theme name: Plasma 5 (SteamOS's Desktop Mode) shows a blank page for
+    # a theme name its icon cache doesn't know yet, until the next login
+    icon = KEY
     if ICON.is_file():
         (icons / (KEY + '.png')).write_bytes(icon_256())
+        icon = str(icons / (KEY + '.png'))
         try:
             os.utime(icons.parents[1])      # the theme folder's time: menus look for new icons
         except OSError:
@@ -962,7 +966,7 @@ def make_menu_entries(program):
              ' --insignia')):
         tmp = apps / (name + '.desktop.tmp')
         tmp.write_text('[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec="%s"%s\nIcon=%s\nTerminal=false\n'
-                       'Categories=Game;\n' % (title, comment, exe, args, KEY), encoding='utf-8')
+                       'Categories=Game;\n' % (title, comment, exe, args, icon), encoding='utf-8')
         tmp.replace(apps / (name + '.desktop'))
     if (icons.parents[1] / 'icon-theme.cache').exists() and shutil.which('gtk-update-icon-cache'):
         subprocess.run(['gtk-update-icon-cache', '-f', '-t', str(icons.parents[1])], env=host_env(),
