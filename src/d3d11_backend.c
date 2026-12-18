@@ -1354,7 +1354,9 @@ float am_hor_pad(void)
  * (HELP_TOP..HELP_BOTTOM: not the cables or arrows from the same atlas, nor
  * the "main menu" label above). AM_HELP_CENTER=0 leaves them. */
 #define HELP_ATLAS  0x47a411a810a348baull   /* the menus' UI parts: cables, arrows, the help panel */
+#define OPT_ATLAS   0x317b7c5585021e0bull   /* HELP_ATLAS in purple: options, ranking, save/load */
 #define NET_ATLAS   0x6aeb9ba11bf1a927ull   /* the online screens' parts: their green border, the lobby's help panel (ten rows lower) */
+#define GARAGE_ATLAS 0x5e8b269145eb1646ull  /* garage life's parts: its blue border (menu_frame) */
 #define HELP_TOP    350.0f                  /* the help panel's rows on the 448-line picture */
 #define HELP_BOTTOM 440.0f
 float am_d3d11_help_shift(void)
@@ -3305,7 +3307,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
         fq.vertices = fv;
         b = &fq;
     }
-    if ((s_tex_text || s_tex_hash == HELP_ATLAS || s_tex_hash == NET_ATLAS ||
+    if ((s_tex_text || s_tex_hash == HELP_ATLAS || s_tex_hash == OPT_ATLAS || s_tex_hash == NET_ATLAS ||
          (b->texture && b->texture->width == 640 && b->texture->height == 480)) && b->vertices && s->height == 448) {   /* help_piece */
         float xlo = b->vertices[0].x, xhi = xlo, lo = b->vertices[0].y, hi = lo;
         for (i = 1; i < b->count; i++) {
@@ -3323,7 +3325,7 @@ static void be_draw(const Nv2aSurface *s, const Nv2aBatch *b)
          * select's countdown sits in a box of three flat quads at the panel's
          * left end (a 640x480 texture), its digits from a glyph sheet: box and
          * digits move with the panel, or the digits leave the box. */
-        int panel = s_tex_hash == HELP_ATLAS || (s_tex_hash == NET_ATLAS && xhi - xlo > 400.0f);
+        int panel = s_tex_hash == HELP_ATLAS || s_tex_hash == OPT_ATLAS || (s_tex_hash == NET_ATLAS && xhi - xlo > 400.0f);
         int box = !s_tex_text && b->texture && b->texture->width == 640 && xhi <= 120.0f;
         if (lo >= HELP_TOP && hi <= HELP_BOTTOM) {
             if (panel) panel_frame = s_frame;
@@ -3523,8 +3525,8 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     if (b->texture && b->texture->width == 256 && b->texture->height == 256 && b->texture->color == 0x0B &&
         s->height == 448 && p->vertex_count <= MENU_FRAME_MAX && am_d3d11_help_shift() != 0.0f && init()) {
         tex_get(b->texture);
-        if (s_tex_hash == HELP_ATLAS || s_tex_hash == NET_ATLAS ||
-            (p->vertex_count <= 64 && s_tex_text)) {
+        if (s_tex_hash == HELP_ATLAS || s_tex_hash == OPT_ATLAS || s_tex_hash == NET_ATLAS ||
+            s_tex_hash == GARAGE_ATLAS || (p->vertex_count <= 64 && s_tex_text)) {
             return 0;
         }
     }
