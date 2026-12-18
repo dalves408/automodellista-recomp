@@ -46,6 +46,7 @@ TITLE = 'Auto Modellista Recomp Setup'
 GAME = 'Auto Modellista'
 REPO = 'https://github.com/dalves408/automodellista-recomp'
 ICON = ROOT / 'icon.png'                                # the 1024 px app icon
+STEAM_ART = ROOT / 'steam'                              # Steam library pictures: portrait, wide, hero, logo
 VERSION = (ROOT / 'version').read_text().strip() if (ROOT / 'version').is_file() else ''
 
 # The supported disc (tools/installer/manifest.h): its game program's size and all its files' bytes. am_import
@@ -978,8 +979,9 @@ def make_menu_entries(program):
 
 # ---------------------------------------------------------------------------------------------------------------
 # Steam: Auto Modellista as a non-Steam game in each Steam account's library (userdata/<user>/config/shortcuts.vdf,
-# binary VDF) with its icon. Steam reads that file at its start and writes it back at its exit, so Setup closes
-# Steam first and starts it again afterwards (not in the Steam Deck's Game Mode, where Steam is the session).
+# binary VDF) with its icon and library pictures (grid/<id>p.png etc.). Steam reads that file at its start and writes
+# it back at its exit, so Setup closes Steam first and starts it again afterwards (not in the Steam Deck's Game Mode,
+# where Steam is the session).
 # ---------------------------------------------------------------------------------------------------------------
 def is_steam_deck():
     try:
@@ -1068,8 +1070,8 @@ def _vdf_write(items):
 
 
 def add_to_steam(program, dest, report=lambda text: None):
-    """Auto Modellista in each Steam account's library (non-Steam game) with its icon. Returns the number of
-    accounts, and a note when Steam has to be restarted by the player."""
+    """Auto Modellista in each Steam account's library (non-Steam game) with its icon and pictures. Returns the
+    number of accounts, and a note when Steam has to be restarted by the player."""
     users = steam_users()
     if not users:
         return 0, ''
@@ -1108,6 +1110,9 @@ def add_to_steam(program, dest, report=lambda text: None):
         icon = grid / ('%d_icon.png' % uid)
         if ICON.is_file():
             icon.write_bytes(icon_256())
+        for art, suffix in (('portrait', 'p'), ('wide', ''), ('hero', '_hero'), ('logo', '_logo')):
+            if (STEAM_ART / (art + '.png')).is_file():
+                shutil.copyfile(STEAM_ART / (art + '.png'), grid / ('%d%s.png' % (uid, suffix)))
         entry = [[2, 'appid', uid - (1 << 32)], [1, 'AppName', name], [1, 'Exe', exe],
                  [1, 'StartDir', '"%s/"' % dest], [1, 'icon', str(icon) if icon.is_file() else ''],
                  [1, 'ShortcutPath', ''], [1, 'LaunchOptions', ''], [2, 'IsHidden', 0],

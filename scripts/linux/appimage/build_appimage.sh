@@ -64,6 +64,21 @@ tr -d '\r' < "$HERE/setup.py" > "$S/setup.py"
 cp "$SRC/tools/installer/texture_payload.iss" "$SRC/tools/installer/music/README.md" "$S/"
 mv "$S/README.md" "$S/music-README.md"
 cp "$SRC/assets/icon-1024.png" "$S/icon.png"
+# Steam library artwork for the non-Steam game Setup adds (grid/<id>p.png and friends): from the README banner
+mkdir -p "$S/steam"
+T=$(mktemp -d)
+convert "$SRC/docs/images/banner.jpg" -crop 920x450+340+0 +repage "$T/logo.png"
+convert -size 920x450 xc:black -fill white -draw "roundrectangle 50,45 870,405 80,80" -blur 0x40 "$T/mask.png"
+convert "$T/logo.png" "$T/mask.png" -alpha off -compose CopyOpacity -composite -resize 600x "$T/logo_a.png"
+convert "$SRC/docs/images/banner.jpg" -crop 300x450+0+0 +repage -resize 600x900^ -gravity center -extent 600x900 \
+    -blur 0x4 "$T/bg.png"
+convert "$SRC/assets/icon-1024.png" -resize 190x190 "$T/icon.png"
+convert "$T/bg.png" "$T/logo_a.png" -gravity center -geometry +0-60 -composite \
+    "$T/icon.png" -gravity south -geometry +0+70 -composite "$S/steam/portrait.png"
+convert "$SRC/docs/images/banner.jpg" -resize 920x430^ -gravity center -extent 920x430 "$S/steam/wide.png"
+convert "$SRC/docs/images/banner.jpg" -resize 1920x620^ -gravity center -extent 1920x620 "$S/steam/hero.png"
+convert "$SRC/assets/icon-1024.png" -resize 512x512 "$S/steam/logo.png"
+rm -rf "$T"
 echo "$VER" > "$S/version"
 # Python 3.12 + Tk, made inside the chroot (its ldd sees the chroot's libraries)
 mkdir -p "$J/tmp/ampy"
