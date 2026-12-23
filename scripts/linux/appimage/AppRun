@@ -62,7 +62,7 @@ Auto Modellista Recomp: the original Xbox Auto Modellista, native on Linux.
   $(basename "$SELF") --insignia      Setup Insignia (Xbox Live through Insignia)
   $(basename "$SELF") --install <folder> [--iso <disc image or folder>] [--no-menu] [--textures]
                                       install without a window (--textures: also the hi-res texture pack, a
-                                      772 MB download)
+                                      700 MB download)
 
 The disc image (.iso, .xiso, or a folder with the disc's files) is found by itself when it is beside the AppImage,
 in the current folder or in the install folder. Saves, settings and logs stay in the install folder.
@@ -78,9 +78,12 @@ if [ "$RECOMPLAUNCHER" = 1 ]; then
     esac
 fi
 [ "$MODE" = install ] && exec "$PY" "$SHARE/setup.py" "$@"
+# Config's TEXTURES page: the hi-res texture pack's state or its install, as lines Config reads (src/am_texjob.c)
+[ "$1" = --get-textures ] && exec "$PY" "$SHARE/setup.py" "$@"
 
 if [ "$MODE" = config ] || [ "$MODE" = insignia ]; then
     export AM_ROOT="$DIR"
+    export AM_APPRUN="$HERE/AppRun"     # Config's TEXTURES page runs AppRun --get-textures
     # the window's app id names Setup's menu entry, so the desktop shows its icon
     [ "$MODE" = config ] && SDL_APP_ID=${SDL_APP_ID:-automodellista-recomp-config} exec "$BIN/automodellista_config" "$@"
     SDL_APP_ID=${SDL_APP_ID:-automodellista-recomp-insignia} exec "$BIN/setup_insignia" "$@"

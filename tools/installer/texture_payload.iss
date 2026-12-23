@@ -1,19 +1,19 @@
-; Hi-res texture pack revision 2: what both installers download, check and extract.
+; Hi-res texture pack revision 3: what both installers download, check and extract.
 ; Written by tools/installer/build_texture_pack.py; do not edit by hand. Each define can be overridden for tests.
 #ifndef TextureVersion
-#define TextureVersion "2"
+#define TextureVersion "3"
 #endif
 #ifndef TextureDisplayVersion
-#define TextureDisplayVersion "Revision 2"
+#define TextureDisplayVersion "Revision 3"
 #endif
 #ifndef PackGuid
 #define PackGuid "5FEA4EC5-FDFA-4E4A-836B-9C9A434EBCB5"
 #endif
 #ifndef TextureExtractedBytes
-#define TextureExtractedBytes 2134654705
+#define TextureExtractedBytes 2061091339
 #endif
 #ifndef TextureManifestSHA256
-#define TextureManifestSHA256 "e3d1b4ee10ddd74544271650e1a592330e7007dafc03503d6b91752aa91455c2"
+#define TextureManifestSHA256 "b97f4827fa36d33bd96ba41d3b7fec40a1005c9ae84ced6dfed28ac4c61d3c3f"
 #endif
 #ifndef TextureFileCount
 #define TextureFileCount 4054
@@ -25,44 +25,44 @@
 #define TexturePartCount 1
 #endif
 #ifndef TextureDownloadBytes
-#define TextureDownloadBytes 772167901
+#define TextureDownloadBytes 699403609
 #endif
 #ifndef TextureURL1
-#define TextureURL1 "https://github.com/dalves408/automodellista-recomp/releases/download/textures-2/texture-01.bin"
+#define TextureURL1 "https://github.com/dalves408/automodellista-recomp/releases/download/textures-3/texture-01.bin"
 #endif
 #ifndef TextureSHA2561
-#define TextureSHA2561 "a00e56e12982f8124dc3cae33c85bce755dcb1a750c24e004c11f650ca959268"
+#define TextureSHA2561 "bdd55cbb1bd9e1bafcc9254b40d2192aaa352b17c5ee09e15502df166b258748"
 #endif
 #ifndef TextureBytes1
-#define TextureBytes1 772167901
+#define TextureBytes1 699403609
 #endif
 #ifndef TexturePatchFrom
-#define TexturePatchFrom "1"
+#define TexturePatchFrom "2"
 #endif
 #ifndef TexturePatchName
-#define TexturePatchName "texture-update-1-to-2.bin"
+#define TexturePatchName "texture-update-2-to-3.bin"
 #endif
 #ifndef TexturePatchURL
-#define TexturePatchURL "https://github.com/dalves408/automodellista-recomp/releases/download/textures-2/texture-update-1-to-2.bin"
+#define TexturePatchURL "https://github.com/dalves408/automodellista-recomp/releases/download/textures-3/texture-update-2-to-3.bin"
 #endif
 #ifndef TexturePatchSHA256
-#define TexturePatchSHA256 "5d96cf4a679d61b7ff0d45a3d0c150b39b586d0196d4a789bf893b66fa642e95"
+#define TexturePatchSHA256 "93f06e810110f0a217d9576fbffa5733d33c2fcb3a1a753634bc3f96e18fb2a2"
 #endif
 #ifndef TexturePatchBytes
-#define TexturePatchBytes 14043339
+#define TexturePatchBytes 284244715
 #endif
 #ifndef TexturePatchExtractedBytes
-#define TexturePatchExtractedBytes 102484036
+#define TexturePatchExtractedBytes 714125114
 #endif
 #ifndef TexturePatchFileCount
-#define TexturePatchFileCount 19
+#define TexturePatchFileCount 1115
 #endif
 #ifndef TextureBaseManifestSHA256
-#define TextureBaseManifestSHA256 "272a56c08cb1661ab8496c9c7abd38b113f5aca57f360c176a2c509338742762"
+#define TextureBaseManifestSHA256 "e3d1b4ee10ddd74544271650e1a592330e7007dafc03503d6b91752aa91455c2"
 #endif
 #ifndef TextureBaseFileCount
 #define TextureBaseFileCount 4054
 #endif
 #ifndef TextureOlderManifests
-#define TextureOlderManifests "272a56c08cb1661ab8496c9c7abd38b113f5aca57f360c176a2c509338742762"
+#define TextureOlderManifests "272a56c08cb1661ab8496c9c7abd38b113f5aca57f360c176a2c509338742762;e3d1b4ee10ddd74544271650e1a592330e7007dafc03503d6b91752aa91455c2"
 #endif

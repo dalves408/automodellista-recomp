@@ -783,7 +783,9 @@ class Installer:
                     raise ValueError('The update\'s manifest is not the pinned one.')
                 files = sorted(p.relative_to(src).as_posix() for p in src.rglob('*')
                                if p.is_file() and p.relative_to(src).as_posix() != 'manifest.txt')
-                self._check_manifest(src, report, lo + (hi - lo) * 0.7, lo + (hi - lo) * 0.95, set(files))
+                # the pack's README.txt is not a texture: the manifest leaves it out
+                self._check_manifest(src, report, lo + (hi - lo) * 0.7, lo + (hi - lo) * 0.95,
+                                     set(files) - {'README.txt'})
                 report(lo + (hi - lo) * 0.96, 'Updating the textures...')
                 for rel in files:
                     (target / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1395,7 +1397,7 @@ def gui(start_folder):
     deck = is_steam_deck()
     has_steam = not LAUNCHER and bool(steam_users())
     steam = tk.BooleanVar(value=deck and has_steam)
-    hires = tk.BooleanVar(value=False)      # unticked by default: a 772 MB download
+    hires = tk.BooleanVar(value=False)      # unticked by default: a 700 MB download
     delete_parts = tk.BooleanVar(value=True)
     progress = tk.DoubleVar()
     status = tk.StringVar()
@@ -1764,6 +1766,51 @@ def default_folder():
     return unpacked_folder() or DEFAULT_FOLDER
 
 
+def get_textures(folder, check):
+    """Config's TEXTURES page (src/am_texjob.c, through AppRun --get-textures): the pack's state, or its install, as
+    the lines Config reads: "state none|older|current <bytes to download> <revision>", "progress <0..1000 or -1>
+    <text>", "error <why>", "stopped", "done". SIGTERM (Config's stop button) stops it; what was downloaded is kept."""
+    import signal
+    dest = _absolute(folder)
+
+    def state():
+        if not TEXTURES:
+            print('state none 0 ?', flush=True)
+            return
+        what = 'current' if textures_installed(dest) else 'older' if textures_patchable(dest) else 'none'
+        print('state %s %d %s' % (what, textures_download(dest), TEXTURES['version']), flush=True)
+    if check:
+        state()
+        return 0
+    if not TEXTURES:
+        print('error This AppImage holds no texture pack pins.', flush=True)
+        return 1
+    inst = Installer()
+
+    def on_term(*_):
+        inst.stop()
+        raise InterruptedError('stopped')
+    signal.signal(signal.SIGTERM, on_term)
+
+    def report(pct, text):
+        line = text.splitlines()[0] if text else ''
+        print('progress %d %s' % (-1 if pct is None else int(pct * 10), line), flush=True)
+    try:
+        if not installed_game(dest) and not (dest / 'automodellista.ini').is_file():
+            raise ValueError('%s is not an Auto Modellista folder.' % dest)
+        if not textures_installed(dest):
+            inst.install_textures(dest, report, 0, 100)
+    except InterruptedError:
+        print('stopped', flush=True)
+        return 2
+    except Exception as e:                      # the reason, for the page
+        print('error %s' % (str(e).splitlines()[0] if str(e) else type(e).__name__), flush=True)
+        return 1
+    state()
+    print('done', flush=True)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--install', metavar='FOLDER', help='install without a window (headless)')
@@ -1772,9 +1819,13 @@ def main():
     parser.add_argument('--textures', action='store_true', help='also install the hi-res texture pack (about '
                         '%d MB download)' % ((TEXTURES or {}).get('download', 0) // 1000000))
     parser.add_argument('--keep-downloads', action='store_true', help='keep the downloaded texture pack parts')
+    parser.add_argument('--get-textures', metavar='FOLDER', help=argparse.SUPPRESS)    # Config's TEXTURES page
+    parser.add_argument('--check', action='store_true', help=argparse.SUPPRESS)
     args, _ = parser.parse_known_args()
     if args.iso:
         os.environ['AM_GAME_ISO'] = str(_absolute(args.iso))
+    if args.get_textures:
+        return get_textures(args.get_textures, args.check)
     if args.install:
         return headless(args)
     return gui(default_folder())

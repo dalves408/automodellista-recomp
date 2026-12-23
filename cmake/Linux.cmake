@@ -117,7 +117,7 @@ endif()
 # things up before starting the game; same automodellista.ini. The Windows
 # build's Config.exe is src/config_main.c.
 if(AM_VULKAN)
-    add_executable(am_config src/linux/config_linux.c src/am_menu.c src/am_ui.c src/am_config.c src/am_lang.c
+    add_executable(am_config src/linux/config_linux.c src/am_menu.c src/am_texjob.c src/am_ui.c src/am_config.c src/am_lang.c
         src/linux/am_gdi.c src/linux/am_win32_extra.c src/linux/am_deck_keys.c src/linux/am_icon.c)
     set_target_properties(am_config PROPERTIES OUTPUT_NAME "automodellista_config"
         BUILD_RPATH "$ORIGIN;${SDL3_DIR}/../.." INSTALL_RPATH "$ORIGIN")

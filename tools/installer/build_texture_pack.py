@@ -150,7 +150,7 @@ def main():
     (pack_root / 'manifest.txt').write_text(manifest, encoding='ascii', newline='\n')
     (pack_root / 'README.txt').write_text(
         f'Auto Modellista Recomp hi-res texture pack, revision {args.revision}.\n'
-        f'{len(entries)} files, 4x upscaled (BC7, and palette-following PNGs for the car paint).\n'
+        f'{len(entries)} files, 4x the original size, redrawn in the original style (BC7, and palette-following PNGs for the car paint).\n'
         'The game loads this folder at start; Hi-res textures in the F1 menu or Config.exe switches it off.\n'
         'Made for the PC recompilation at https://github.com/' + REPO + '\n',
         encoding='ascii', newline='\n')

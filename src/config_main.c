@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "am_menu.h"
+#include "am_texjob.h"
 
 static HWND s_wnd;
 
@@ -23,6 +24,7 @@ static void cfg_play(void)
     slash = strrchr(dir, '\\');
     if (slash) *slash = 0;
     snprintf(exe, sizeof exe, "%s\\automodellista_recomp.exe", dir);
+    am_texjob_shutdown();                /* a texture download stops (what came is kept) */
     memset(&si, 0, sizeof si);
     si.cb = sizeof si;
     if (CreateProcessA(exe, NULL, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
@@ -86,7 +88,14 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_MOUSEWHEEL:
         if (am_menu_mouse(m, 0, 0, GET_WHEEL_DELTA_WPARAM(w) > 0 ? 1 : -1)) InvalidateRect(h, NULL, FALSE);
         return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_TIMER: {                     /* the TEXTURES page follows the installer */
+        static int was_busy;
+        int busy = am_texjob_busy();
+        if (busy || was_busy) InvalidateRect(h, NULL, FALSE);
+        was_busy = busy;
+        return 0;
+    }
+    case WM_DESTROY: am_texjob_shutdown(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcA(h, m, w, l);
 }
@@ -102,6 +111,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     memset(&host, 0, sizeof host);
     host.close = cfg_close;
     host.play = cfg_play;
+    host.tex_info = am_texjob_info;
+    host.tex_go = am_texjob_go;
+    am_texjob_init();
     am_menu_init(&host);
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wndproc;
@@ -116,6 +128,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     if (!s_wnd) return 1;
     ShowWindow(s_wnd, show);
+    SetTimer(s_wnd, 1, 250, NULL);
     while (GetMessageA(&msg, NULL, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageA(&msg);

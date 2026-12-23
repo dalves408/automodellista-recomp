@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "am_menu.h"
+#include "am_texjob.h"
 
 static SDL_Window *s_win;
 static int s_quit;
@@ -39,6 +40,7 @@ static void cfg_play(void)
                                  "automodellista_recomp was not found next to Config.", s_win);
         return;
     }
+    am_texjob_shutdown();              /* a texture download stops (what came is kept) */
     SDL_DestroyWindow(s_win);          /* the game takes the screen; this program ends */
     SDL_Quit();
     if (chdir(dir) != 0) _exit(1);
@@ -226,6 +228,9 @@ int main(int argc, char **argv)
     memset(&host, 0, sizeof host);
     host.close = cfg_close;
     host.play = cfg_play;
+    host.tex_info = am_texjob_info;
+    host.tex_go = am_texjob_go;
+    am_texjob_init();
     am_menu_init(&host);
     while (!s_quit) {
         SDL_Event ev;
@@ -240,6 +245,7 @@ int main(int argc, char **argv)
             if (!am_deck_filter(&ev)) cfg_event(&ev, &ctx);
         am_deck_flush(cfg_event, &ctx);     /* Steam Deck: keys that were not Steam's copies */
     }
+    am_texjob_shutdown();
     if (tex) SDL_DestroyTexture(tex);
     SDL_DestroyRenderer(r);
     SDL_DestroyWindow(s_win);

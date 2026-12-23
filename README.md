@@ -39,15 +39,17 @@ title update, is refused (Setup shows its size and SHA-1); dump the disc again.
 1. Download `AutoModellista-Recomp-Setup-<version>.exe` from the
    [releases](https://github.com/dalves408/automodellista-recomp/releases), run it, pick a folder you can write to
    (the default is `C:\Games\Auto Modellista Recomp`) and your disc image or folder. Setup copies the game files
-   from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 770 MB
+   from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 700 MB
    download).
 2. Start **Auto Modellista Recomp** from the Start menu. F1 in the game, or the **Settings** shortcut, has the video,
-   language and control settings.
+   language and control settings. The Settings window's **textures** page downloads and installs the hi-res texture
+   pack too, if you skipped it in Setup.
 3. For Xbox Live through [Insignia](https://insignia.live), run **Auto Modellista Recomp Insignia Setup** first.
 
 **Linux and Steam Deck:** download `AutoModellista-Recomp-<version>-x86_64.AppImage`, make it executable and open
 it. Its Setup window asks for a folder (the default is `~/Games/Auto Modellista Recomp`) and your disc image or folder,
-copies the game files, and can add the hi-res texture pack, menu entries and a Steam shortcut; the AppImage in that
+copies the game files, and can add the hi-res texture pack (or add it later from Config's textures page), menu
+entries and a Steam shortcut; the AppImage in that
 folder then starts the game. It needs a 64-bit Linux from 2022 or newer with Vulkan, nothing else installed. More in
 [docs/linux-player.md](docs/linux-player.md).
 
@@ -55,8 +57,9 @@ Or install it from [RecompLauncher](https://recomplauncher.com/game/automodellis
 [Decomp Buddy](https://decompbuddy.com/games/auto-modellista-xbox), or by unpacking the portable
 `AutoModellista-Recomp-v<version>-Windows-x64.zip` yourself: the program is `automodellista_recomp.exe`, and the first
 time it starts it asks for your disc image or folder and copies the game files into a `game` folder beside it, each
-checked against the retail disc. The hi-res texture pack also comes as its own installer
-(`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
+checked against the retail disc. However it was installed, `Config.exe` (Settings) has a **textures** page that
+downloads, checks and installs the hi-res texture pack (it can be stopped and goes on where it stopped); the pack
+also comes as its own installer (`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
 
 Problems: the game writes a log of every run to `SaveData\logs` in its folder (the newest five are kept); attach the
 newest one to a bug report.
@@ -555,7 +558,7 @@ the game changes them).
 ## Releases
 
 ```powershell
-py -3 tools\installer\build_release.py --version 1.1.0
+py -3 tools\installer\build_release.py --version 1.1.1
 ```
 
 builds the programs and writes, to `tools\installer\Output` (each with a `.sha256`):

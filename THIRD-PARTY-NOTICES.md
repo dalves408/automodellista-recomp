@@ -118,3 +118,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ## dr_wav, dr_mp3 and stb_vorbis
 
 The audio decoders behind custom music (`src/am_music.c`): `external/dr_libs/dr_wav.h` (mackron/dr_libs tag wav-0.14.6), `external/dr_libs/dr_mp3.h` (mackron/dr_libs tag mp3-0.7.4) and `external/stb/stb_vorbis.c` (nothings/stb v1.25). Each is public domain (Unlicense) or MIT No Attribution, at your choice; the full text is at the end of each file.
+
+## LZMA SDK
+
+The 7z decoder `am_texture_download.exe` unpacks the hi-res texture pack with (Config's textures page;
+`tools/installer/texture_unpack.c`): `external/lzma`, from the LZMA SDK 25.01 by Igor Pavlov (https://www.7-zip.org/sdk.html).
+It is in the public domain: "LZMA SDK is written and placed in the public domain by Igor Pavlov." (`external/lzma/lzma-sdk.txt`)

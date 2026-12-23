@@ -45,9 +45,9 @@ SolidCompression=yes
 [Messages]
 WelcomeLabel1=Auto Modellista Recomp Hi-Res Textures
 #ifdef TexturePatchFrom
-WelcomeLabel2=Add the hi-res texture pack revision {#TextureVersion} ({#TextureFileCount} textures, upscaled 4x) to Auto Modellista Recomp.%n%nIf texture pack revision {#TexturePatchFrom} is already installed, Setup downloads only a small update (about {#TexturePatchBytes / 1000000 + 1} MB) and replaces the changed textures. Otherwise it uses the texture-*.bin files beside this EXE, or downloads the full pack ({#TexturePartCount} parts, about {#TextureDownloadBytes / 1000000} MB in all). An interrupted download resumes when you run Setup again.%n%nRequires Auto Modellista Recomp 1.0.0 or newer.
+WelcomeLabel2=Add the hi-res texture pack revision {#TextureVersion} ({#TextureFileCount} textures, redrawn at 4x size) to Auto Modellista Recomp.%n%nIf texture pack revision {#TexturePatchFrom} is already installed, Setup downloads only the update (about {#TexturePatchBytes / 1000000 + 1} MB) and replaces the changed textures. Otherwise it uses the texture-*.bin files beside this EXE, or downloads the full pack ({#TexturePartCount} parts, about {#TextureDownloadBytes / 1000000} MB in all). An interrupted download resumes when you run Setup again.%n%nRequires Auto Modellista Recomp 1.0.0 or newer.
 #else
-WelcomeLabel2=Add the hi-res texture pack ({#TextureFileCount} textures, upscaled 4x) to Auto Modellista Recomp.%n%nSetup uses the texture-*.bin files beside this EXE if they are there; otherwise it downloads them ({#TexturePartCount} parts, about {#TextureDownloadBytes / 1000000} MB in all). An interrupted download resumes when you run Setup again.%n%nRequires Auto Modellista Recomp 1.0.0 or newer.
+WelcomeLabel2=Add the hi-res texture pack ({#TextureFileCount} textures, redrawn at 4x size) to Auto Modellista Recomp.%n%nSetup uses the texture-*.bin files beside this EXE if they are there; otherwise it downloads them ({#TexturePartCount} parts, about {#TextureDownloadBytes / 1000000} MB in all). An interrupted download resumes when you run Setup again.%n%nRequires Auto Modellista Recomp 1.0.0 or newer.
 #endif
 SelectDirLabel3=Choose your installed Auto Modellista Recomp folder (the one with automodellista_recomp.exe).
 ButtonInstall=&Extract

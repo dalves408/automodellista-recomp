@@ -59,9 +59,10 @@ It keeps the game, settings and saves in its own folder for the game, and update
 
 ## Hi-res texture pack
 
-Tick it in Setup (open the AppImage with `--setup` to add it later). It downloads the pack (about 770 MB; 4054
+Tick it in Setup, or add it later from Config's **textures** page (the Settings menu entry, or the AppImage with
+`--config`); this is also the way for a RecompLauncher install. It downloads the pack (about 700 MB; 4054
 textures, 2.1 GB unpacked), checks it and puts it in `textures/`. Stop it or lose the connection and the next try
-resumes the download; with the previous revision installed only the small update is fetched. Texture parts placed
+resumes the download; with the previous revision installed only the update (about 285 MB) is fetched. Texture parts placed
 next to the AppImage are used instead of downloading. Hi-res textures can be turned off in Config.
 
 ## Custom music

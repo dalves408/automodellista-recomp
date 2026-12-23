@@ -7,7 +7,7 @@
 #      into game/ next to this script, each checked against its pinned size and SHA-256 (am_import);
 #   2. adds Auto Modellista and its Config to the desktop's application menu (Steam Deck: Desktop Mode, then
 #      "Add to Steam" on the game's entry);
-#   3. offers the hi-res texture pack (install-textures.sh, about 770 MB download).
+#   3. offers the hi-res texture pack (install-textures.sh, about 700 MB download).
 #
 # With no argument it asks for the disc image with the desktop's file dialog (zenity or kdialog) when there is one.
 set -euo pipefail
@@ -99,7 +99,7 @@ echo "Added Auto Modellista to the application menu."
 
 # ---- 3. hi-res textures ------------------------------------------------------------
 if [[ ! -f textures/manifest.txt && -t 0 ]]; then
-    read -r -p "Install the hi-res texture pack now (about 770 MB download, 2.1 GB on disk)? [y/N] " yn
+    read -r -p "Install the hi-res texture pack now (about 700 MB download, 2.1 GB on disk)? [y/N] " yn
     [[ "$yn" == [yY]* ]] && ./install-textures.sh "$here"
 fi
 echo "Done. Start Auto Modellista from the application menu, or run ./automodellista_recomp here."

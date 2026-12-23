@@ -970,7 +970,29 @@ BOOL TextOutA(HDC h, int x, int y, const char *s, int n)
 static int draw_text(Dc *d, int *cp, int n, RECT *r, UINT fmt)
 {
     Font *fo = font_of(d);
-    int w = width_of(fo, cp, n), x, top, rw = r->right - r->left, lh = fo->asc + fo->desc;
+    int w, x, top, rw = r->right - r->left, lh = fo->asc + fo->desc;
+    if ((fmt & DT_WORDBREAK) && !(fmt & (DT_SINGLELINE | DT_CALCRECT))) {
+        /* GDI's word wrap: each line as much as fits, broken after the last space (or where it fills), and at
+         * line feeds; lines below the rectangle are left out */
+        int at = 0, y = r->top;
+        while (at < n && y < r->bottom) {
+            int end = at, space = -1, cut;
+            RECT lr = *r;
+            while (end < n && cp[end] != '\n' && width_of(fo, cp + at, end - at + 1) <= rw) {
+                if (cp[end] == ' ') space = end;
+                end++;
+            }
+            cut = end < n && cp[end] != '\n' && space > at ? space : end;
+            if (cut == at) cut = at + 1;
+            lr.top = y;
+            draw_text(d, cp + at, cut - at, &lr, fmt & ~(DT_WORDBREAK | DT_END_ELLIPSIS));
+            y += lh;
+            at = cut;
+            while (at < n && (cp[at] == ' ' || cp[at] == '\n')) at++;
+        }
+        return y - r->top;
+    }
+    w = width_of(fo, cp, n);
     if ((fmt & DT_END_ELLIPSIS) && w > rw) {
         int dots[3] = { '.', '.', '.' }, dw = width_of(fo, dots, 3);
         while (n > 0 && width_of(fo, cp, n) + dw > rw) n--;

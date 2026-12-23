@@ -41,7 +41,7 @@ CreateUninstallRegKey=no
 DirExistsWarning=no
 ; a running game or settings program is closed so its exe can be replaced
 CloseApplications=yes
-CloseApplicationsFilter=automodellista_recomp.exe,Config.exe,Setup Insignia.exe
+CloseApplicationsFilter=automodellista_recomp.exe,Config.exe,Setup Insignia.exe,am_texture_download.exe
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -68,6 +68,8 @@ FinishedHeadingLabel=Auto Modellista Recomp is ready
 Source: "{#BuildDir}\automodellista_recomp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildDir}\Config.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildDir}\Setup Insignia.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Config's TEXTURES page downloads and installs the hi-res texture pack with it (--install)
+Source: "{#BuildDir}\am_texture_download.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; controllers (SDL3, zlib license): the game needs it beside automodellista_recomp.exe
 Source: "{#BuildDir}\SDL3.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\external\SDL3\LICENSE.txt"; DestDir: "{app}"; DestName: "SDL3-LICENSE.txt"; Flags: ignoreversion skipifsourcedoesntexist

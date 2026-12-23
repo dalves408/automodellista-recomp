@@ -8,8 +8,8 @@
 #include "am_lang.h"
 #include "am_ui.h"
 
-enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_COUNT };
-static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel" };
+enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_TEXTURES, PAGE_COUNT };
+static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "textures" };
 
 /* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, the
  * actions, "restore defaults". */
@@ -25,6 +25,7 @@ static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel" }
 
 static AmMenuHost s_host;
 static int s_page, s_sel, s_slot, s_listen;
+static int s_pages = PAGE_TEXTURES;              /* TEXTURES only when the host has it (Config) */
 static int s_val[OPT_COUNT], s_start_val[OPT_COUNT];
 static AmKeyMap s_map;
 static char s_status[200];
@@ -35,12 +36,16 @@ static int s_hover = -1, s_hover_slot = -1;
 static RECT s_tab_r[PAGE_COUNT];
 static RECT s_item_r[64], s_prev_r[64], s_next_r[64], s_slot_r[64][AM_KEY_SLOTS];
 
-static int item_count(void) { return s_page == PAGE_VIDEO ? V_COUNT : s_page == PAGE_WHEEL ? W_COUNT : C_COUNT; }
+static int item_count(void)
+{
+    return s_page == PAGE_VIDEO ? V_COUNT : s_page == PAGE_WHEEL ? W_COUNT : s_page == PAGE_TEXTURES ? 1 : C_COUNT;
+}
 
 void am_menu_init(const AmMenuHost *host)
 {
     int i;
     s_host = *host;
+    s_pages = s_host.tex_info && !s_host.in_game ? PAGE_COUNT : PAGE_TEXTURES;
     for (i = 0; i < OPT_COUNT; i++)
         s_start_val[i] = am_opt_get(i, s_host.in_game);
     am_menu_reload();
@@ -118,6 +123,17 @@ static void activate(void)
         return;
     }
     if (s_page == PAGE_WHEEL) { nudge(OPT_WHEEL + s_sel, 1); return; }
+    if (s_page == PAGE_TEXTURES) {
+        AmTexInfo t;
+        memset(&t, 0, sizeof t);
+        s_host.tex_info(&t);
+        if (t.state == AM_TEX_CURRENT) status(0, "The hi-res textures are installed.", NULL, NULL);
+        else if (t.state != AM_TEX_CHECKING && t.state != AM_TEX_UNAVAILABLE && s_host.tex_go) {
+            s_status[0] = 0;
+            s_host.tex_go();
+        }
+        return;
+    }
     if (s_sel == C_KEYBOARD) nudge(OPT_KEYBOARD, 1);
     else if (s_sel == C_DEFAULTS) {
         am_keys_defaults(&s_map);
@@ -131,7 +147,7 @@ static void activate(void)
 
 static void set_page(int p)
 {
-    s_page = (p + PAGE_COUNT) % PAGE_COUNT;
+    s_page = (p + s_pages) % s_pages;
     s_listen = 0;
     s_status[0] = 0;
     if (s_sel >= item_count()) s_sel = item_count() - 1;
@@ -153,6 +169,8 @@ static void sideways(int dir)
         if (s_sel < OPT_VIDEO_COUNT) nudge(s_sel, dir);
     } else if (s_page == PAGE_WHEEL)
         nudge(OPT_WHEEL + s_sel, dir);
+    else if (s_page == PAGE_TEXTURES)
+        return;
     else if (s_sel == C_KEYBOARD)
         nudge(OPT_KEYBOARD, dir);
     else if (s_sel >= C_ACTION0 && s_sel < C_DEFAULTS)
@@ -206,7 +224,7 @@ void am_menu_pad(WORD pressed, WORD held)
     if (pressed & 0x1000) activate();
     if (pressed & 0x2000) { if (s_host.close) s_host.close(); return; }
     /* left/right repeat on a setting, after a short hold */
-    if ((held & 0x000C) && s_sel >= 0 && !(s_page == PAGE_CONTROLS && s_sel != C_KEYBOARD)) {
+    if ((held & 0x000C) && s_sel >= 0 && s_page != PAGE_TEXTURES && !(s_page == PAGE_CONTROLS && s_sel != C_KEYBOARD)) {
         int dir = (held & 0x0008) ? 1 : -1;
         if (repeat_dir != dir) { repeat_dir = dir; repeat_at = now + 380; }
         else if (now >= repeat_at) { sideways(dir); repeat_at = now + 140; }
@@ -245,7 +263,7 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
         return 1;
     }
     if (msg != WM_LBUTTONDOWN && msg != WM_RBUTTONDOWN) return 0;
-    for (i = 0; i < PAGE_COUNT; i++)
+    for (i = 0; i < s_pages; i++)
         if (msg == WM_LBUTTONDOWN && PtInRect(&s_tab_r[i], p)) {
             if (i != s_page) { set_page(i); s_sel = 0; }
             return 1;
@@ -266,6 +284,7 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
     {
         int opt = s_page == PAGE_VIDEO ? (item < OPT_VIDEO_COUNT ? item : -1)
                 : s_page == PAGE_WHEEL ? OPT_WHEEL + item
+                : s_page == PAGE_TEXTURES ? -1
                 : (item == C_KEYBOARD ? OPT_KEYBOARD : -1);
         if (opt >= 0) {
             if (msg == WM_RBUTTONDOWN || PtInRect(&s_prev_r[item], p)) nudge(opt, -1);
@@ -297,6 +316,18 @@ static void help_for(char *out, size_t n)
     if (s_page == PAGE_WHEEL) {
         const AmOption *o = &am_options[OPT_WHEEL + s_sel];
         snprintf(out, n, "%s%s", T(o->help), o->when == AM_NEXT_START && s_host.in_game ? T(" (Next start.)") : "");
+        return;
+    }
+    if (s_page == PAGE_TEXTURES) {
+        AmTexInfo t;
+        memset(&t, 0, sizeof t);
+        s_host.tex_info(&t);
+        if (t.state == AM_TEX_BUSY)
+            snprintf(out, n, "%s", T("Closing this window or pressing stop keeps what is downloaded. It goes on from there next time."));
+        else if (t.state == AM_TEX_CURRENT)
+            snprintf(out, n, "%s", T("The game uses them by itself. \"hi-res textures\" on the video page turns them off and on."));
+        else
+            snprintf(out, n, "%s", T("Downloads the pack from the project's GitHub page, checks it and unpacks it into the textures folder."));
         return;
     }
     if (s_sel == C_KEYBOARD) snprintf(out, n, "%s", T(am_options[OPT_KEYBOARD].help));
@@ -380,6 +411,71 @@ static void draw_wheel(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int 
         am_ui_row(dc, f, &row, T(o->label), v, i == s_sel, i == s_hover && i != s_sel,
                   i == s_sel ? rail_l : 0, rail_r, &s_prev_r[i], &s_next_r[i]);
     }
+}
+
+/* TEXTURES (Config): what the hi-res pack is, where it stands, a progress bar while it comes, one button. */
+static void draw_textures(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
+{
+    int x0 = s->left + am_px(f, 74), x1 = s->right - am_px(f, 74), y = s->top + am_px(f, 50);
+    int xs = x0 + am_px(f, 420);                  /* the state, its bar and the button: left of the emblem */
+    AmTexInfo t;
+    RECT r;
+    char line[320];
+    const char *btn;
+    memset(&t, 0, sizeof t);
+    s_host.tex_info(&t);
+    SetRect(&r, x0, y, x1, y + am_px(f, 30));
+    am_ui_section(dc, f, &r, T("HI-RES TEXTURE PACK"));
+    y += am_px(f, 36);
+    SetRect(&r, x0, y, x1, y + am_px(f, 66));
+    am_ui_text(dc, f->small, AM_C_NAVY, &r,
+               T("The game's textures redrawn at up to four times their size. About 2.1 GB once unpacked, in the "
+                 "textures folder beside the game. Optional: the game looks as it always did without them."),
+               DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    y += am_px(f, 74);
+    switch (t.state) {
+    case AM_TEX_CHECKING: snprintf(line, sizeof line, "%s", T("Looking at the textures folder...")); break;
+    case AM_TEX_NONE: snprintf(line, sizeof line, "%s", t.text[0] ? T(t.text) : T("Not installed.")); break;
+    case AM_TEX_OLDER:
+        snprintf(line, sizeof line, "%s", t.text[0] ? T(t.text) : T("An older revision is installed. An update brings it up to date."));
+        break;
+    case AM_TEX_CURRENT:
+        snprintf(line, sizeof line, T("Installed (revision %s)."), t.revision[0] ? t.revision : "?");
+        break;
+    case AM_TEX_BUSY: snprintf(line, sizeof line, "%s", t.text[0] ? t.text : T("Starting...")); break;
+    case AM_TEX_FAILED: snprintf(line, sizeof line, "%s", t.text[0] ? t.text : T("The texture pack could not be installed.")); break;
+    default: snprintf(line, sizeof line, "%s", T("This copy of Config cannot install the texture pack. Use the texture pack Setup.")); break;
+    }
+    SetRect(&r, x0, y, xs, y + am_px(f, 44));
+    am_ui_text(dc, f->small, t.state == AM_TEX_FAILED ? AM_C_RED : AM_C_NAVY, &r, line, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    y += am_px(f, 48);
+    if (t.state == AM_TEX_BUSY) {   /* the bar: gold over the pale track */
+        RECT bar, fill;
+        HBRUSH bg = CreateSolidBrush(RGB(160, 166, 206)), fg = CreateSolidBrush(AM_C_GOLD);
+        SetRect(&bar, x0, y, xs, y + am_px(f, 12));
+        FillRect(dc, &bar, bg);
+        if (t.permille > 0) {
+            fill = bar;
+            fill.right = bar.left + (int)((long long)(bar.right - bar.left) * (t.permille > 1000 ? 1000 : t.permille) / 1000);
+            FillRect(dc, &fill, fg);
+        }
+        DeleteObject(bg); DeleteObject(fg);
+    }
+    y += am_px(f, 26);
+    btn = t.state == AM_TEX_BUSY ? "stop" : t.state == AM_TEX_CURRENT ? "installed"
+        : t.state == AM_TEX_OLDER ? "update" : t.state == AM_TEX_FAILED ? "try again" : "download";
+    if (t.download[0] && (t.state == AM_TEX_NONE || t.state == AM_TEX_OLDER || t.state == AM_TEX_FAILED))
+        snprintf(line, sizeof line, "%s (%s)", T(btn), t.download);
+    else
+        snprintf(line, sizeof line, "%s", T(btn));
+    SetRect(&r, x0, y, x0 + am_px(f, 330), y + am_px(f, 27));
+    s_item_r[0] = r;
+    SetRect(&s_prev_r[0], 0, 0, 0, 0);
+    SetRect(&s_next_r[0], 0, 0, 0, 0);
+    if (t.state == AM_TEX_CHECKING || t.state == AM_TEX_UNAVAILABLE)
+        am_ui_button_off(dc, f, &r, line);
+    else
+        am_ui_button(dc, f, &r, line, s_sel == 0, s_hover == 0 && s_sel != 0, s_sel == 0 ? rail_l : 0, rail_r);
 }
 
 static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
@@ -476,7 +572,7 @@ void am_menu_draw(HDC dc, int w, int h)
 
     /* the page tags across the top edge of the screen, the game's way */
     x = s.left + am_px(&f, 30);
-    for (i = 0; i < PAGE_COUNT; i++) {
+    for (i = 0; i < s_pages; i++) {
         int big = i == s_page;
         int y = s.top - am_px(&f, big ? 30 : 12);
         x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[i]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
@@ -495,6 +591,7 @@ void am_menu_draw(HDC dc, int w, int h)
 
     if (s_page == PAGE_VIDEO) draw_video(dc, &f, &s, all.left, all.right);
     else if (s_page == PAGE_WHEEL) draw_wheel(dc, &f, &s, all.left, all.right);
+    else if (s_page == PAGE_TEXTURES) draw_textures(dc, &f, &s, all.left, all.right);
     else draw_controls(dc, &f, &s);
 
     SetRect(&info, s.left + am_px(&f, 60), s.bottom - am_px(&f, 82), s.right - am_px(&f, 60), s.bottom - am_px(&f, 16));

@@ -46,6 +46,7 @@ PROGRAMS = {
     'Config.exe': 'Config.exe',
     'Setup Insignia.exe': 'Setup Insignia.exe',
     'am_import.exe': 'am_import.exe',
+    'am_texture_download.exe': 'am_texture_download.exe',   # Config's TEXTURES page runs it (--install)
     'SDL3.dll': 'SDL3.dll',
 }
 
@@ -258,7 +259,7 @@ def release_zip(version):
 def keep_symbols(version):
     keep = ROOT / 'out' / 'symbols' / version
     keep.mkdir(parents=True, exist_ok=True)
-    for exe in list(PROGRAMS) + ['am_texture_download.exe']:
+    for exe in PROGRAMS:
         for path in (BUILD / exe, (BUILD / exe).with_suffix('.pdb')):
             if path.is_file():
                 shutil.copyfile(path, keep / path.name)
@@ -271,7 +272,7 @@ def write_sha256(path):
         for block in iter(lambda: f.read(1 << 22), b''):
             h.update(block)
     digest = h.hexdigest()
-    path.with_name(path.name + '.sha256').write_text(f'{digest}  {path.name}\n')
+    path.with_name(path.name + '.sha256').write_text(f'{digest}  {path.name}\n', newline='\n')
     return digest
 
 
