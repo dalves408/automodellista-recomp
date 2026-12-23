@@ -33,6 +33,7 @@
 
 #include "am_config.h"
 #include "recomp/gen/recomp_types.h"
+#include "am_ps2handling.h"
 
 uint32_t xbox_HeapAlloc(uint32_t size, uint32_t alignment);
 
@@ -604,6 +605,8 @@ void xbox_ConsoleMac(uint8_t mac[6]);
 #define LAN_MAGIC       0x4C534D41u /* "AMSL" */
 #define LAN_ANNOUNCE    1u
 #define LAN_GONE        2u
+#define LAN_HANDLING    0x444E4148u /* "HAND": then 1 Japanese, 0 US. After the attributes, where
+                                     * versions before 1.2 don't look; without it the host is US */
 #define LAN_MAX_ATTR    1024u       /* the attributes, in the library's search-result form */
 #define LAN_MAX_SESS    16
 #define LAN_STALE_MS    5000u
@@ -620,6 +623,7 @@ typedef struct {
     uint32_t open_pub, open_priv, filled_pub, filled_priv;
     uint32_t nattr, attr_len;
     uint8_t  attr[LAN_MAX_ATTR];    /* nattr records: type (4), then the value */
+    int      jp;                    /* its races have the Japanese handling (am_ps2handling.c) */
     DWORD    seen;
 } LanSession;
 
@@ -688,6 +692,8 @@ static int frame_build(uint8_t *f, uint32_t kind, const LanSession *s)
     put32(f + n, s->nattr); n += 4;
     put32(f + n, s->attr_len); n += 4;
     memcpy(f + n, s->attr, s->attr_len); n += (int)s->attr_len;
+    put32(f + n, LAN_HANDLING); n += 4;
+    put32(f + n, (uint32_t)s->jp); n += 4;
     return n;
 }
 
@@ -713,6 +719,8 @@ static void lan_rx(const uint8_t *f, int len)
     s.attr_len = get32(f + n); n += 4;
     if (s.attr_len > LAN_MAX_ATTR || n + (int)s.attr_len > len) return;
     memcpy(s.attr, f + n, s.attr_len);
+    n += (int)s.attr_len;
+    s.jp = len >= n + 8 && get32(f + n) == LAN_HANDLING && get32(f + n + 4) == 1;
     s.seen = GetTickCount();
     lan_lock();
     for (i = 0; i < s_nheard; i++)
@@ -722,7 +730,7 @@ static void lan_rx(const uint8_t *f, int len)
     } else if (kind == LAN_ANNOUNCE) {
         if (slot < 0) {
             slot = s_nheard < LAN_MAX_SESS ? s_nheard++ : 0;
-            fprintf(stderr, "[LAN] heard a session (%u attributes)\n", s.nattr);
+            fprintf(stderr, "[LAN] heard a session (%u attributes, %s handling)\n", s.nattr, s.jp ? "Japanese" : "US");
             xnaddr_log("its host", s.xnaddr, 0);
             fprintf(stderr, "[LAN] its session id %02X%02X%02X%02X%02X%02X%02X%02X\n",
                     s.kid[0], s.kid[1], s.kid[2], s.kid[3], s.kid[4], s.kid[5], s.kid[6], s.kid[7]);
@@ -910,6 +918,7 @@ int am_lan_session_create(void)
     lan_lock();
     memset(&s_host, 0, sizeof s_host);
     s_host.instance = s_instance;
+    s_host.jp = am_ps2h_wanted();
     s_host.filled_pub = MEM32(g_esp + 4);
     s_host.open_pub = MEM32(g_esp + 8);
     s_host.filled_priv = MEM32(g_esp + 12);
@@ -927,8 +936,8 @@ int am_lan_session_create(void)
     s_hosting = 1;
     lan_unlock();
     if (ptask) MEM32(ptask) = task_new(S_TASK_DONE);
-    fprintf(stderr, "[LAN] hosting a session: %u public slots, %u attributes (%u bytes)\n",
-            s_host.open_pub, s_host.nattr, s_host.attr_len);
+    fprintf(stderr, "[LAN] hosting a session: %u public slots, %u attributes (%u bytes), %s handling\n",
+            s_host.open_pub, s_host.nattr, s_host.attr_len, s_host.jp ? "Japanese" : "US");
     g_eax = 0;
     g_esp += 4 + 32;
     return 1;
@@ -1177,6 +1186,28 @@ void am_lan_listen(void)
 {
     if (am_lan_on()) lan_init();
 }
+
+/* The handling of the session this PC is in: every car in a race is moved by
+ * the PC it belongs to, so they must all have the same, the host's. Known from
+ * its announcement, by the ID whose key the game registers to join (or to host). */
+static int s_joined_jp;
+
+void am_lan_joined(uint32_t pkid)
+{
+    uint8_t kid[8];
+    int i, known = 0;
+    if (!am_lan_on() || !pkid || !s_lock_ready) return;
+    for (i = 0; i < 8; i++) kid[i] = MEM8(pkid + i);
+    s_joined_jp = 0;
+    lan_lock();
+    if (!memcmp(s_host.kid, kid, 8)) { s_joined_jp = s_host.jp; known = 1; }
+    for (i = 0; i < s_nheard && !known; i++)
+        if (!memcmp(s_heard[i].kid, kid, 8)) { s_joined_jp = s_heard[i].jp; known = 1; }
+    lan_unlock();
+    fprintf(stderr, "[LAN] this session's handling: %s%s\n", s_joined_jp ? "Japanese" : "US", known ? "" : " (its host was not heard)");
+}
+
+int am_lan_handling(void) { return am_lan_on() ? s_joined_jp : -1; }
 
 /* XNet's answers to the game, for system link's log. */
 void am_lan_xnet_note(const char *what, uint32_t pkid, uint32_t a, uint32_t b, uint32_t ret)

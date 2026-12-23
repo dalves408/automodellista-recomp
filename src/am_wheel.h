@@ -26,4 +26,16 @@ void am_wheel_settings_changed(void);
  * -1..1. Returns 0 when no wheel is in use. */
 int am_wheel_now(char *name, size_t n, double *steer);
 
+/* For the Japanese handling (am_ps2handling.c): the wheel as last read, steering
+ * -1..1 (right +) and the pedals 0..1. Returns 0 when no wheel is in use. */
+int am_wheel_drive(double *steer, double *gas, double *brake);
+
+/* The car this PC's first controller drives, each frame it moves (its address
+ * in the game's memory): in a network race it need not be the first car. */
+void am_wheel_game_car(unsigned int car);
+
+/* The PS2 game's force feedback, each frame of a race with the Japanese
+ * handling: the car's speed and its shake (0-7, -1 none). */
+void am_wheel_force(float kmh, int shake);
+
 #endif

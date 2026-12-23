@@ -288,10 +288,12 @@ extern void sub_0026B926_gen(void);
 extern void sub_0026B980_gen(void);
 extern void sub_0026B98F_gen(void);
 extern void am_lan_qos_started(uint32_t cxna, uint32_t apkid, uint32_t pxnqos);
+extern void am_lan_joined(uint32_t pkid);
 void sub_0026B926(void)  /* XNetRegisterKey(pxnkid, pxnkey) */
 {
     uint32_t pkid = MEM32(g_esp + 4);
     sub_0026B926_gen();
+    if (!g_eax) am_lan_joined(pkid);
     am_lan_xnet_note("XNetRegisterKey", pkid, 0, 0, g_eax);
 }
 void sub_0026B980(void)  /* XNetQosListen(pxnkid, pb, cb, dwBitsPerSec, dwFlags) */
@@ -386,3 +388,34 @@ void sub_001237D0(void)
         fprintf(stderr, "[ADX] CRI error (thread %lu), the game goes on: %s\n", AM_THREAD_ID(), text);
     g_esp += 4;                         /* ret (the caller pops the arguments) */
 }
+
+/* ── The Japanese PS2 release's handling (src/am_ps2handling.c) ─────────
+ *
+ * AM_HANDLING: car setup, the frame's car_move and the steps inside it that
+ * differ. Set to US, or in a replay or on Xbox Live, the
+ * generated bodies run. */
+#include "am_ps2handling.h"
+extern void sub_000C2DC0_gen(void);
+void sub_000C2DC0(void) { am_ps2h_car_init(sub_000C2DC0_gen); }
+extern void sub_000D5380_gen(void);
+void sub_000D5380(void) { am_ps2h_car_move(sub_000D5380_gen); }
+extern void sub_000D3800_gen(void);
+void sub_000D3800(void) { am_ps2h_accel_input(sub_000D3800_gen); }
+extern void sub_000D13A0_gen(void);
+void sub_000D13A0(void) { am_ps2h_brake_input(sub_000D13A0_gen); }
+extern void sub_000CF520_gen(void);
+void sub_000CF520(void) { am_ps2h_force(); sub_000CF520_gen(); }
+extern void sub_000D0BD0_gen(void);
+void sub_000D0BD0(void) { if (!am_ps2h_steering()) sub_000D0BD0_gen(); }
+extern void sub_000CB0A0_gen(void);
+void sub_000CB0A0(void) { if (!am_ps2h_steer_max()) sub_000CB0A0_gen(); }
+extern void sub_000D35F0_gen(void);
+void sub_000D35F0(void) { if (!am_ps2h_weight()) sub_000D35F0_gen(); }
+extern void sub_000CBBE0_gen(void);
+void sub_000CBBE0(void) { if (!am_ps2h_side_brake()) sub_000CBBE0_gen(); }
+extern void sub_000D5310_gen(void);
+void sub_000D5310(void) { if (!am_ps2h_accel()) sub_000D5310_gen(); }
+extern void sub_000D12A0_gen(void);
+void sub_000D12A0(void) { if (!am_ps2h_rpm_for_speed()) sub_000D12A0_gen(); }
+extern void sub_000D5580_gen(void);
+void sub_000D5580(void) { if (!am_ps2h_gear_down()) sub_000D5580_gen(); }

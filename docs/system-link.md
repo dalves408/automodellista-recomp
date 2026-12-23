@@ -73,6 +73,15 @@ presence, notifications and stats are answered empty by `am_lan_generic`: the ta
   XNetQosRelease) mark a host never contacted, and searches leave its session out for 30 s.
 - A search task runs 1.5 s, as one on Live does (quick match searches every two seconds, not every frame).
 
+## Handling
+
+A session's races have its **host's** handling (`AM_HANDLING` when it creates the session), whatever the players who
+join have set, so nobody has the faster cars. The announcement carries it after the attributes (`"HAND"`, then 1
+Japanese or 0 US), where older versions don't look. A host without it counts as US. A player with an older version
+in a Japanese session still drives the US handling: everyone needs the new version. Each PC runs only its own car
+and sends its position, so a mismatch is unfair but does not break the race. Xbox Live races are always US.
+Log: `[LAN] this session's handling: ...`.
+
 ## Quick match
 
 The online screens (`0x77E6A0` the mode, `0x77E6A4` the screen, `0x77E6A8` its state) and the presses System Link

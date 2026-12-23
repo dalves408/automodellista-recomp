@@ -50,6 +50,8 @@ static const char *const CURVE_INI[] = { "100", "150", "200" };
 static const char *const CURVE_TXT[] = { "linear", "gentle", "gentler" };
 static const char *const TYPE_INI[] = { "a", "c" };
 static const char *const TYPE_TXT[] = { "type A", "type C" };
+static const char *const HANDLING_INI[] = { "jp", "us" };
+static const char *const HANDLING_TXT[] = { "Japanese", "US" };
 static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 
@@ -76,6 +78,8 @@ const AmOption am_options[OPT_COUNT] = {
       "The game's text: messages, help and Xbox Live screens. The menus' picture labels stay English." },
     { "AM_UNLOCK_ALL", "unlock everything", 2, 1, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Every course and car, the secret ones too, and every tuning level. Your save's own progress is kept." },
+    { "AM_HANDLING", "car handling", 2, 0, HANDLING_INI, HANDLING_TXT, AM_LIVE,
+      "Japanese drives like the original PlayStation 2 release, US like the Xbox one. Changes at the next race." },
     { "AM_KEYBOARD", "keyboard play", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Drive with the keys below. A controller works alongside it either way." },
     { "AM_WHEEL", "racing wheel", 2, 0, ON1_INI, ONOFF_TXT, AM_NEXT_START,
@@ -93,7 +97,7 @@ const AmOption am_options[OPT_COUNT] = {
     { "AM_WHEEL_CURVE", "steering curve", 3, 0, CURVE_INI, CURVE_TXT, AM_LIVE,
       "Gentle and gentler steer less for small turns of the wheel, for calmer straights; full lock stays the same." },
     { "AM_WHEEL_PULSE", "part pedal", 2, 0, OFF0_INI, PULSE_TXT, AM_LIVE,
-      "The game reads the pedals as on or off. Pulse lets a pedal part-way down count for part." },
+      "US handling only: it reads the pedals as on or off, and pulse lets a part-way pedal count for part." },
     { "AM_WHEEL_CLUTCH", "shifter clutch", 2, 0, OFF0_INI, OFFON_TXT, AM_LIVE,
       "On: the H shifter changes gear only with the clutch pedal more than half down." },
     { "AM_WHEEL_TYPE", "game controls", 2, 0, TYPE_INI, TYPE_TXT, AM_LIVE,

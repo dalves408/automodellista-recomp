@@ -46,6 +46,7 @@ set(GAME_SOURCES
     src/recomp_manual.c
     src/am_overrides.c
     src/am_hud.c
+    src/am_ps2handling.c
     src/am_vsh_hlsl.c
     src/am_config.c
     src/am_lang.c

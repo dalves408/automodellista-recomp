@@ -35,6 +35,7 @@
 #include "am_menu.h"
 #include "am_lang.h"
 #include "am_ui.h"
+#include "am_ps2handling.h"
 #include "am_smaa.h"
 #include "am_texpack.h"
 #include "am_wheel.h"
@@ -174,6 +175,7 @@ static void host_apply(int opt, int index)
 #endif
     case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
     case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
+    case OPT_HANDLING: am_ps2h_set(index == 0); break;
     default:
         if (opt > OPT_WHEEL && opt < OPT_COUNT) {   /* the wheel reads its settings from the environment */
             _putenv_s(am_options[opt].key, am_options[opt].ini[index]);
@@ -828,6 +830,7 @@ void am_overlay_start(HWND game)
     am_keys_load(&s_keys);
     s_kb_on = am_opt_get(OPT_KEYBOARD, 1) == 0;
     s_unlock = am_opt_get(OPT_UNLOCK, 1) == 0;
+    am_ps2h_set(am_opt_get(OPT_HANDLING, 1) == 0);
     xbox_executor_idle_hook = idle_pump;
     s_inited = 1;
     CloseHandle(CreateThread(NULL, 0, overlay_thread, NULL, 0, NULL));

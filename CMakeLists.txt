@@ -84,6 +84,7 @@ set(GAME_SOURCES
     src/d3d11_backend.c     # GPU render back end (AM_D3D11=1, the default); Hor+ (AM_ASPECT)
     src/am_vsh_hlsl.c       # NV2A vertex programs to HLSL (GPU vertex path in d3d11_backend.c)
     src/am_hud.c            # race HUD at the edges of a wide screen (wrappers in am_overrides.c)
+    src/am_ps2handling.c    # the Japanese PS2 handling (AM_HANDLING, wrappers in am_overrides.c)
     src/am_profiler.c       # RECOMP_PROFILE=1 sampling profiler
     src/am_smaa.c           # AM_AA=smaa: SMAA on the presented frame (external/smaa)
     src/am_wheel.c          # racing wheels: steering, pedals, shifter, force feedback

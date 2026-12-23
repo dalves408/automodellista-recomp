@@ -30,6 +30,16 @@ settings below fix it without a new build, and a log with `AM_WHEEL_LOG=1` shows
 
 ## How the game reads it
 
+With the Japanese handling (`AM_HANDLING=jp`, the default) a wheel drives as it did on the PlayStation 2, which
+supported Logitech's GT Force; the steering curve, pedals and forces below are that release's (`src/am_ps2handling.c`,
+`src/am_wheel.c`):
+- **steering** goes straight to the car, finer near full lock, without the pad's smoothing;
+- **the accelerator and brake are analogue**. The accelerator does nothing for the first half of its travel, and the
+  brake nothing for about the first quarter. That is the original's design;
+- **force feedback** is a spring whose centre and strength follow the steering and the speed, and the game's own shakes.
+
+The rest of this section is about the US handling, and Xbox Live, which always has it.
+
 Auto Modellista was made for the Xbox pad. It reads the accelerator and the brake as **on or off**: a pedal a third
 of the way down drives the same as the floor. This was tested on both the pad's A button and its trigger. Steering
 is fully analog.
@@ -103,6 +113,10 @@ the game gets. They are saved to `automodellista.ini` like the rest; the others 
 | `AM_WHEEL_LOG` | `0` | `1`: the wheel's axes and buttons, and the game's gear and speed, to the log (below). |
 
 ## Force feedback
+
+With the Japanese handling, in a race: the PS2 release's GT Force effects, a spring with a moving centre that
+stiffens from 60 to 200 km/h, and a 70 ms shake where the game rumbles the pad. `AM_WHEEL_FFB` scales both, and
+`AM_WHEEL_LOG=1` shows them (`[WHEEL] PS2 forces: ...`). Otherwise, and in the menus:
 
 The game has only the Xbox pad's rumble, so the wheel's forces are made here from its state:
 

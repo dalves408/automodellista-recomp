@@ -14,7 +14,7 @@
 
 enum {
     OPT_SCALE, OPT_ASPECT, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS, OPT_VSYNC,
-    OPT_LANGUAGE, OPT_UNLOCK,
+    OPT_LANGUAGE, OPT_UNLOCK, OPT_HANDLING,
     OPT_VIDEO_COUNT,
     OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
     OPT_WHEEL,                        /* the WHEEL page, OPT_WHEEL .. OPT_COUNT-1 (am_wheel.c reads them) */

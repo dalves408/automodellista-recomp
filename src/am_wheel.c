@@ -22,8 +22,13 @@
  * Force feedback (SDL haptic): a centring spring that stiffens with the
  * car's speed, a little damping, and the game's own rumble as a shake.
  *
+ * With the Japanese handling (am_ps2handling.c) a race has what the PS2 game
+ * does with a GT Force instead: its steering curve, analogue pedals, and its
+ * forces (gt_force_control there; ps2_forces here).
+ *
  * The game's state comes from fixed addresses found by comparing memory
- * dumps (AM_RAMDUMP) against the HUD:
+ * dumps (AM_RAMDUMP) against the HUD, those of the first car; in a race
+ * am_ps2handling.c tells which car is driven here (am_wheel_game_car):
  *   0x008B65C8  float  player car speed, m/s
  *   0x008B6460  u8     player car gear: 0 reverse, 1 neutral, 2 first ... 7 sixth
  */
@@ -88,6 +93,9 @@ void am_wheel_install(void) {}
 void am_wheel_frame(void) { ramdump_poll(); }
 void am_wheel_settings_changed(void) {}
 int  am_wheel_now(char *name, size_t n, double *steer) { (void)name; (void)n; (void)steer; return 0; }
+int  am_wheel_drive(double *steer, double *gas, double *brake) { (void)steer; (void)gas; (void)brake; return 0; }
+void am_wheel_game_car(unsigned int car) { (void)car; }
+void am_wheel_force(float kmh, int shake) { (void)kmh; (void)shake; }
 
 #else
 
@@ -98,8 +106,10 @@ extern int  (*g_xbox_input_extra)(DWORD dwPort, XBOX_INPUT_STATE *pState);
 extern void (*g_xbox_rumble_extra)(DWORD dwPort, WORD wLeft, WORD wRight);
 extern int  (*g_sdl3pad_skip)(unsigned int joystick_id);
 
-#define GAME_SPEED_VA 0x008B65C8u
-#define GAME_GEAR_VA  0x008B6460u
+#define GAME_CAR_VA   0x008B6340u
+static volatile LONG s_car_va = GAME_CAR_VA;
+#define GAME_SPEED_VA ((uint32_t)s_car_va + 0x288u)
+#define GAME_GEAR_VA  ((uint32_t)s_car_va + 0x120u)
 #define GAME_STICK_LX_VA 0x0042ED7Cu   /* first controller's left stick X after the game's dead zone, float -1..1 */
 #define GEAR_R 0
 #define GEAR_N 1
@@ -839,10 +849,78 @@ static void condition(SDL_HapticEffect *e, Uint16 type, double k)
     e->condition.right_coeff[0] = e->condition.left_coeff[0] = c;
 }
 
+/* The PS2 game's forces for a GT Force. Its spring's centre is not the wheel's:
+ * past a quarter turn of the lock it moves over to the other side, further the
+ * more the wheel is turned, so the push back is at its full strength at once.
+ * That strength is half the motor's up to 60 km/h, and grows with speed (to
+ * 200 km/h) and with the angle. Shakes are a 70 ms wave in 8 sizes. */
+static volatile LONG s_ps2_kmh, s_ps2_shake = -1, s_ps2_at;
+
+void am_wheel_game_car(unsigned int car) { InterlockedExchange(&s_car_va, (LONG)car); }
+
+void am_wheel_force(float kmh, int shake)
+{
+    InterlockedExchange(&s_ps2_kmh, (LONG)(kmh * 10));
+    InterlockedExchange(&s_ps2_shake, shake);
+    InterlockedExchange(&s_ps2_at, (LONG)(SDL_GetTicks() | 1));
+}
+
+/* Is the race running with them? Not in a menu or a pause: the plain spring then. */
+static int ps2_forces_on(Uint64 now)
+{
+    LONG at = InterlockedCompareExchange(&s_ps2_at, 0, 0);
+    return at && (Uint32)((Uint32)now - (Uint32)at) < 250;
+}
+
+/* pos: the wheel, -1..1 of the steering lock (right +). centre: the spring's, in
+ * the same unit; push: its greatest force, 0..1. */
+static void ps2_spring(double pos, double kmh, double *centre, double *push)
+{
+    double p = pos * 127, v = kmh - 60, f = 0, s;
+    if (v < 0) v = 0;
+    if (v > 140) v = 140;
+    if (fabs(p) >= 30) f = (63 + 64 * (fabs(p) - 30) / 97) / 127;
+    s = 127 + 80 * f + v / 1.4;
+    *push = (s > 255 ? 255 : s) / 255;
+    *centre = (p < 0 ? 200 : -200) * f / 255;
+}
+
+static void ps2_forces_locked(double pos, double centre, double push)
+{
+    static double was_c, was_p;
+    double half = s_cfg.range / s_cfg.lock;
+    SDL_HapticEffect e;
+    if (s_hap_feat & SDL_HAPTIC_SPRING) {
+        if (s_spring_k == -2 && fabs(centre - was_c) < 0.01 && fabs(push - was_p) < 0.01) return;
+        condition(&e, SDL_HAPTIC_SPRING, 1.0);
+        e.condition.center[0] = (Sint16)(centre * half * 32767);
+        e.condition.deadband[0] = (Uint16)(5.0 / 255 * half * 65535);
+        e.condition.right_sat[0] = e.condition.left_sat[0] = (Uint16)(push * 65535);
+        if (s_fx_spring < 0) s_fx_spring = fx_new(&e);
+        else SDL_UpdateHapticEffect(s_hap, s_fx_spring, &e);
+        s_spring_k = -2;                /* the plain spring starts afresh after this one */
+        was_c = centre;
+        was_p = push;
+    } else if (s_hap_feat & SDL_HAPTIC_CONSTANT) {
+        double x = pos - centre, f = fabs(x) <= 5.0 / 255 ? 0 : fabs(x) > push ? push : fabs(x);
+        if (x > 0) f = -f;
+        if (fabs(f - s_const) <= 0.02 && s_fx_const >= 0) return;
+        memset(&e, 0, sizeof e);
+        e.constant.type = SDL_HAPTIC_CONSTANT;
+        e.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
+        e.constant.length = SDL_HAPTIC_INFINITY;
+        e.constant.level = (Sint16)(f * 32767);
+        if (s_fx_const < 0) s_fx_const = fx_new(&e);
+        else SDL_UpdateHapticEffect(s_hap, s_fx_const, &e);
+        s_const = f;
+    }
+}
+
 static void ffb_frame_locked(void)
 {
     static Uint64 last_log;
-    double kmh = game_speed_kmh(), k, shake, steer_pos;
+    double kmh = game_speed_kmh(), k, shake, steer_pos, turn = 0, centre = 0, push = 0;
+    int ps2;
     SDL_HapticEffect e;
     Uint64 now = SDL_GetTicks();
 
@@ -850,6 +928,14 @@ static void ffb_frame_locked(void)
     k = kmh < 0 ? 0.25 : 0.15 + (kmh > 120 ? 120 : kmh) / 120.0 * 0.45;
     shake = InterlockedCompareExchange(&s_rumble, 0, 0) / 65535.0 * 0.6;
     steer_pos = s_joy ? axis_frac(s_L.steer) : 0;
+    ps2 = ps2_forces_on(now);
+    if (ps2) {
+        LONG lv = InterlockedCompareExchange(&s_ps2_shake, 0, 0);
+        turn = steer_pos * s_cfg.lock / s_cfg.range;
+        turn = turn > 1 ? 1 : turn < -1 ? -1 : turn;
+        ps2_spring(turn, InterlockedCompareExchange(&s_ps2_kmh, 0, 0) / 10.0, &centre, &push);
+        shake = lv < 0 ? 0 : (lv * 16 + 15) / 255.0;
+    }
 
     if (s_cfg.log && now - last_log >= 500) {
         last_log = now;
@@ -857,6 +943,7 @@ static void ffb_frame_locked(void)
         fprintf(stderr, "  [WHEEL] steer %+.2f gas %.2f brake %.2f clutch %.2f | game steer %+.2f gear %d speed %.0f km/h | "
                 "spring %.2f shake %.2f%s\n", s_last_steer, s_last_gas, s_last_brake, s_last_clutch,
                 isfinite(gx) ? (double)gx : 0.0, game_gear(), kmh, k, shake, s_hap ? "" : " (no device)");
+        if (ps2) fprintf(stderr, "  [WHEEL] PS2 forces: wheel %+.2f, spring centre %+.2f push %.2f, shake %.2f\n", turn, centre, push, shake);
         if (s_joy) {
             /* The raw axes, for mapping a wheel whose layout is wrong. */
             int a, na = SDL_GetNumJoystickAxes(s_joy);
@@ -869,7 +956,9 @@ static void ffb_frame_locked(void)
     }
     if (!s_hap) return;
 
-    if (s_hap_feat & SDL_HAPTIC_SPRING) {
+    if (ps2) {
+        ps2_forces_locked(turn, centre, push);
+    } else if (s_hap_feat & SDL_HAPTIC_SPRING) {
         if (fabs(k - s_spring_k) > 0.02) {
             condition(&e, SDL_HAPTIC_SPRING, k);
             if (s_fx_spring < 0) s_fx_spring = fx_new(&e);
@@ -901,7 +990,7 @@ static void ffb_frame_locked(void)
         e.periodic.type = SDL_HAPTIC_SINE;
         e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
         e.periodic.length = SDL_HAPTIC_INFINITY;
-        e.periodic.period = 45;
+        e.periodic.period = ps2 ? 70 : 45;
         e.periodic.magnitude = (Sint16)(shake * 32767);
         if (s_fx_shake < 0) s_fx_shake = fx_new(&e);
         else SDL_UpdateHapticEffect(s_hap, s_fx_shake, &e);
@@ -974,6 +1063,20 @@ int am_wheel_now(char *name, size_t n, double *steer)
         const char *nm = SDL_GetJoystickName(s_joy);
         snprintf(name, n, "%s", nm ? nm : "racing wheel");
         *steer = steer_now();   /* live: the game is paused while the menu is open */
+        r = 1;
+    }
+    ReleaseSRWLockShared(&s_lock);
+    return r;
+}
+
+int am_wheel_drive(double *steer, double *gas, double *brake)
+{
+    int r = 0;
+    AcquireSRWLockShared(&s_lock);
+    if (s_joy && s_cfg.enabled) {
+        *steer = s_last_steer;
+        if (gas) *gas = s_last_gas;
+        if (brake) *brake = s_last_brake;
         r = 1;
     }
     ReleaseSRWLockShared(&s_lock);
