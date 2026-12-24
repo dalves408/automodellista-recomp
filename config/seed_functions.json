@@ -43,5 +43,35 @@
     "start": "0x00037900",
     "observed": false,
     "note": "Same byte-switch callback shape (table 0x0035A6E4), stored at [obj+0x14] by recomp_0000.c's 0x37900 store; found by scanning .text for the [arg+0x34] switch stub, not yet seen failing."
+  },
+  {
+    "start": "0x00085330",
+    "observed": true,
+    "note": "Object callback stored at [obj+0x14] (0x00085C20, 0x00085F54, 0x0008603E): signed-byte switch on [arg+0x110] through 0x0037F5A8, merged into sub_00085160. Missing, it failed every frame while painting a car in Garage Life and the game crashed (player's log, 1.1.2)."
+  },
+  {
+    "start": "0x000342F0",
+    "observed": true,
+    "note": "Same callback shape as 0x00085330 (table 0x00358F4C), stored at [obj+0x14] at 0x0003435D, 0x0003446F, 0x0003454C; sat in an undetected gap. Found by scanning .text for the [arg+0x110] switch stub, not yet seen failing."
+  },
+  {
+    "start": "0x000AA890",
+    "observed": true,
+    "note": "Same callback shape (table 0x00384938), merged into sub_000AA880; address taken at 0x000AA8D2 and 0x000AAA82. Same scan, not yet seen failing."
+  },
+  {
+    "start": "0x001AEF90",
+    "observed": true,
+    "note": "Thread start routine pushed at 0x001AEFB2 for sub_0017FFA4, merged into sub_001AEF50. Found by checking every code address taken as an immediate against the dispatch table, not yet seen failing."
+  },
+  {
+    "start": "0x000A2A90",
+    "observed": true,
+    "note": "Screen handler in the function table at 0x003832C4 (switch through 0x003832DC), right after sub_000A2A30's jump table, so analysis merged it into that function. Missing, VJ & theater > replay theater hung on a black screen."
+  },
+  {
+    "start": "0x000736F0",
+    "observed": true,
+    "note": "Entry of the function table at 0x00362ED8, right after a jump table, merged into sub_00073600. Found by checking the data sections' function tables against the dispatch table, not yet seen failing."
   }
 ]
