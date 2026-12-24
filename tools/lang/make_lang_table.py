@@ -588,6 +588,38 @@ WHEEL = [
       "加減速：コントローラーの右トリガーがアクセル、左がブレーキになり、踏み加減が効きます。変速はAとXです。",
       "Gás e freio: no controle, o gatilho direito acelera e o esquerdo freia, ambos analógicos. A e X trocam de marcha.")),
 ]
+# the on-screen controls' editor (Android)
+WHEEL += [
+    ("edit touch controls", ("editar controles táctiles", "modifier les commandes tactiles", "Touch-Steuerung anpassen",
+                             "modifica comandi touch", "タッチ操作を編集", "editar controles de toque")),
+    ("Move, resize, remove or add the buttons on the screen.",
+     ("Mueve, cambia de tamaño, quita o añade los botones de la pantalla.",
+      "Déplacez, redimensionnez, retirez ou ajoutez les boutons à l'écran.",
+      "Tasten auf dem Bildschirm verschieben, vergrößern, entfernen oder hinzufügen.",
+      "Sposta, ridimensiona, togli o aggiungi i pulsanti sullo schermo.",
+      "画面のボタンの移動、大きさの変更、削除、追加ができます。",
+      "Mova, redimensione, remova ou adicione os botões da tela.")),
+    ("touch controls", ("controles táctiles", "commandes tactiles", "Touch-Steuerung", "comandi touch", "タッチ操作",
+                        "controles de toque")),
+    ("all controls", ("todos los controles", "toutes les commandes", "alle Tasten", "tutti i comandi", "すべてのボタン",
+                      "todos os controles")),
+    ("size", ("tamaño", "taille", "Größe", "misura", "大きさ", "tamanho")),
+    ("remove this button", ("quitar este botón", "retirer ce bouton", "Taste entfernen", "togli il pulsante",
+                            "このボタンを消す", "remover este botão")),
+    ("add this button", ("añadir este botón", "ajouter ce bouton", "Taste hinzufügen", "aggiungi il pulsante",
+                         "このボタンを追加", "adicionar este botão")),
+    ("reset all", ("restaurar", "réinitialiser", "zurücksetzen", "ripristina", "初期化", "redefinir")),
+    ("tap again", ("toca otra vez", "encore une fois", "nochmal tippen", "tocca ancora", "もう一度", "toque de novo")),
+    ("done", ("listo", "terminé", "fertig", "fatto", "完了", "pronto")),
+    ("settings", ("ajustes", "réglages", "Einstellungen", "impostazioni", "設定", "ajustes")),
+    ("Drag a button to move it, tap it to pick it. Faint ones are removed. This panel moves too.",
+     ("Arrastra un botón para moverlo, tócalo para elegirlo. Los tenues están quitados. Este panel también se mueve.",
+      "Glissez un bouton pour le déplacer, touchez-le pour le choisir. Les pâles sont retirés. Ce panneau se déplace aussi.",
+      "Taste ziehen: verschieben, antippen: auswählen. Blasse sind entfernt. Auch dieses Feld lässt sich ziehen.",
+      "Trascina un pulsante per spostarlo, toccalo per sceglierlo. Quelli tenui sono tolti. Anche il pannello si sposta.",
+      "ドラッグで移動、タップで選択。薄いボタンは消えています。このパネルも動かせます。",
+      "Arraste um botão para mover, toque para escolher. Os apagados foram removidos. Este painel também se move.")),
+]
 for _n in range(1, 7):
     WHEEL.append((f"gear {_n}", (f"marcha {_n}", f"rapport {_n}", f"Gang {_n}", f"marcia {_n}", f"{_n}速", f"marcha {_n}")))
 for _en, _tr in WHEEL:

@@ -5,18 +5,32 @@
  * pad, the triggers above them, BACK, START and the gear for the settings at the top. The toolkit's pad
  * reader adds them to the first controller (g_sdl3pad_touch), so the game, its menus and ours see one pad.
  *
+ * The player can move, size, remove and add them (the editor, AM_TI_*): what differs from the layout here is kept in
+ * automodellista.ini's [touch], a line a control: its middle as a share of the screen (-1: where it was), its size in
+ * percent, 1 shown or 0 removed. The black and white buttons (rear view, change view) start out removed.
+ *
  * They hide when a real controller is used and come back with a touch. AM_TOUCH=0: never; a device without a
  * touchscreen has none.
  */
 #ifdef __ANDROID__
 #include "am_touch.h"
 #include "sdl3_pad.h"
+#include "../am_config.h"
 #include <math.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { P_STICK, P_KNOB, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_A, P_B, P_X, P_Y, P_LT, P_RT, P_BACK, P_START, P_GEAR, P_N };
+enum { P_STICK, P_KNOB, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_A, P_B, P_X, P_Y, P_LT, P_RT, P_BLACK, P_WHITE, P_BACK, P_START,
+       P_GEAR, P_N };
+static const unsigned char ITEM[P_N] = { AM_TI_STICK, AM_TI_STICK, AM_TI_DPAD, AM_TI_DPAD, AM_TI_DPAD, AM_TI_DPAD,
+    AM_TI_A, AM_TI_B, AM_TI_X, AM_TI_Y, AM_TI_LT, AM_TI_RT, AM_TI_BLACK, AM_TI_WHITE, AM_TI_BACK, AM_TI_START, AM_TI_GEAR };
+static const char *const KEY[AM_TI_COUNT] = { "stick", "dpad", "a", "b", "x", "y", "left_trigger", "right_trigger",
+                                              "black", "white", "back", "start", "settings" };
+#define SIZE_MIN  50
+#define SIZE_MAX  200
+#define SIZE_STEP 10
 
 extern int (*g_sdl3pad_touch)(XINPUT_GAMEPAD *);
 extern unsigned long long sdl3pad_last_press_ns(void);
@@ -29,6 +43,10 @@ static int s_w, s_h, s_shown = -1;              /* -1: not decided yet */
 static unsigned s_down;                         /* bit per piece */
 static float s_kx, s_ky;                        /* the stick, -1..1, y down */
 static Uint64 s_touch_ns;
+static struct { float fx, fy; int size, show; float x, y, r; } s_it[AM_TI_COUNT];   /* the layout; as placed */
+static int s_loaded, s_again;                   /* s_again: place anew */
+static int s_edit, s_pick = -1, s_dirty;
+static struct { SDL_FingerID id; int on, moved; float x0, y0, dx, dy; } s_drag;
 
 static int allowed(void)
 {
@@ -46,11 +64,77 @@ static int allowed(void)
 
 static void put(int p, float x, float y, float r) { s_c[p].x = x; s_c[p].y = y; s_c[p].r = r; }
 
+static void item_default(int i)
+{
+    s_it[i].fx = s_it[i].fy = -1;
+    s_it[i].size = 100;
+    s_it[i].show = i != AM_TI_BLACK && i != AM_TI_WHITE;
+}
+
+static void load(void)
+{
+    int i;
+    s_loaded = 1;
+    for (i = 0; i < AM_TI_COUNT; i++) {
+        char v[80];
+        float x, y;
+        int size, show;
+        item_default(i);
+        GetPrivateProfileStringA("touch", KEY[i], "", v, sizeof v, am_ini_path());
+        if (sscanf(v, "%f,%f,%d,%d", &x, &y, &size, &show) != 4) continue;
+        if (x >= 0 && x <= 1 && y >= 0 && y <= 1) { s_it[i].fx = x; s_it[i].fy = y; }
+        if (size >= SIZE_MIN && size <= SIZE_MAX) s_it[i].size = size;
+        s_it[i].show = show != 0 || i == AM_TI_GEAR;
+    }
+}
+
+static void save(void)
+{
+    int i;
+    for (i = 0; i < AM_TI_COUNT; i++) {
+        char v[80], was[80];
+        int first = i != AM_TI_BLACK && i != AM_TI_WHITE;
+        if (s_it[i].fx < 0 && s_it[i].size == 100 && s_it[i].show == first) v[0] = 0;
+        else snprintf(v, sizeof v, "%.4f,%.4f,%d,%d", s_it[i].fx, s_it[i].fy, s_it[i].size, s_it[i].show);
+        GetPrivateProfileStringA("touch", KEY[i], "", was, sizeof was, am_ini_path());
+        if (strcmp(v, was) && !WritePrivateProfileStringA("touch", KEY[i], v[0] ? v : NULL, am_ini_path()))
+            fprintf(stderr, "[TOUCH] could not save the layout\n");
+    }
+}
+
+/* The player's layout over the first one: each control's pieces about its middle. */
+static void arrange(int w, int h)
+{
+    int i, p;
+    for (i = 0; i < AM_TI_COUNT; i++) {
+        float cx = 0, cy = 0, r = 0, x, y, k = s_it[i].size / 100.0f;
+        if (i == AM_TI_DPAD) {
+            cx = s_c[P_UP].x; cy = s_c[P_LEFT].y;
+            r = cy - s_c[P_UP].y + s_c[P_UP].r;
+        } else
+            for (p = 0; p < P_N; p++)
+                if (ITEM[p] == i && p != P_KNOB) { cx = s_c[p].x; cy = s_c[p].y; r = s_c[p].r; }
+        r *= k;
+        x = s_it[i].fx < 0 ? cx : s_it[i].fx * w;
+        y = s_it[i].fy < 0 ? cy : s_it[i].fy * h;
+        x = x < r ? r : x > w - r ? w - r : x;  /* all of it on the screen */
+        y = y < r ? r : y > h - r ? h - r : y;
+        for (p = 0; p < P_N; p++)
+            if (ITEM[p] == i) {
+                s_c[p].x = x + (s_c[p].x - cx) * k;
+                s_c[p].y = y + (s_c[p].y - cy) * k;
+                s_c[p].r *= k;
+            }
+        s_it[i].x = x; s_it[i].y = y; s_it[i].r = r;
+    }
+}
+
 static void place(int w, int h)
 {
     float u, d = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()), m;
-    if (w == s_w && h == s_h) return;
-    s_w = w; s_h = h;
+    if (!s_loaded) load();
+    if (w == s_w && h == s_h && !s_again) return;
+    s_w = w; s_h = h; s_again = 0;
     if (d <= 0) d = 1;
     u = 66 * d;                                 /* a button: 66 dp, about 10 mm, unless the screen is small or huge */
     if (u > h * 0.165f) u = h * 0.165f;
@@ -66,10 +150,12 @@ static void place(int w, int h)
         float x = w - m - u * 1.55f, y = h - m - u * 1.55f, o = u * 0.98f, r = u * 0.55f;
         put(P_A, x, y + o, r); put(P_B, x + o, y, r); put(P_X, x - o, y, r); put(P_Y, x, y - o, r);
         put(P_LT, x - o * 1.05f, y - u * 2.45f, r); put(P_RT, x + o * 1.05f, y - u * 2.45f, r);
+        put(P_WHITE, x - o * 1.05f, y - u * 3.6f, u * 0.42f); put(P_BLACK, x + o * 1.05f, y - u * 3.6f, u * 0.42f);
     }
     put(P_BACK, w * 0.5f - u * 1.1f, u * 0.5f, u * 0.38f);
     put(P_START, w * 0.5f, u * 0.5f, u * 0.38f);
     put(P_GEAR, w * 0.5f + u * 1.1f, u * 0.5f, u * 0.38f);
+    arrange(w, h);
 }
 
 static float dist(int p, float x, float y) { return hypotf(x - s_c[p].x, y - s_c[p].y); }
@@ -81,7 +167,7 @@ static int under(float x, float y)
     float b = 1.34f;
     for (p = P_UP; p < P_N; p++) {
         float q = dist(p, x, y) / s_c[p].r;
-        if (q < b) { b = q; best = p; }
+        if (s_it[ITEM[p]].show && q < b) { b = q; best = p; }
     }
     return best;
 }
@@ -124,7 +210,7 @@ int am_touch_event(const SDL_Event *ev, int w, int h)
             if (i == 10) for (i = 0; i < 10 && s_f[i].used; i++) ;
             if (i < 10) {
                 s_f[i].used = 1; s_f[i].id = ev->tfinger.fingerID;
-                s_f[i].stick = dist(P_STICK, x, y) < s_c[P_STICK].r * 1.25f && under(x, y) < 0;
+                s_f[i].stick = s_it[AM_TI_STICK].show && dist(P_STICK, x, y) < s_c[P_STICK].r * 1.25f && under(x, y) < 0;
                 s_f[i].x = x; s_f[i].y = y;
             }
         }
@@ -152,7 +238,9 @@ static int merge(XINPUT_GAMEPAD *g)
     static const struct { int p; WORD b; } B[] = {
         { P_UP, XINPUT_GAMEPAD_DPAD_UP }, { P_DOWN, XINPUT_GAMEPAD_DPAD_DOWN }, { P_LEFT, XINPUT_GAMEPAD_DPAD_LEFT },
         { P_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT }, { P_A, XINPUT_GAMEPAD_A }, { P_B, XINPUT_GAMEPAD_B },
-        { P_X, XINPUT_GAMEPAD_X }, { P_Y, XINPUT_GAMEPAD_Y }, { P_BACK, XINPUT_GAMEPAD_BACK },
+        { P_X, XINPUT_GAMEPAD_X }, { P_Y, XINPUT_GAMEPAD_Y },
+        { P_BLACK, XINPUT_GAMEPAD_LEFT_SHOULDER }, { P_WHITE, XINPUT_GAMEPAD_RIGHT_SHOULDER },   /* xinput_device.c */
+        { P_BACK, XINPUT_GAMEPAD_BACK },
         { P_START, XINPUT_GAMEPAD_START } };
     unsigned i, d;
     int on;
@@ -177,22 +265,125 @@ int am_touch_pieces(AmTouchPiece *out, int max, int w, int h)
         unsigned long long pad = sdl3pad_last_press_ns();
         pthread_mutex_lock(&s_lock);
         if (s_shown < 0) s_shown = 1;
-        if (pad > s_touch_ns && s_shown) { s_shown = 0; memset(s_f, 0, sizeof s_f); again(); }
+        if (pad > s_touch_ns && s_shown && !s_edit) { s_shown = 0; memset(s_f, 0, sizeof s_f); again(); }
     }
     place(w, h);
-    if (s_shown > 0)
-        for (p = 0; p < P_N && n < max; p++, n++) {
+    if (s_shown > 0 || s_edit)
+        for (p = 0; p < P_N && n < max; p++) {
+            int it = ITEM[p], show = s_it[it].show;
+            if (!show && !s_edit) continue;
             float x = s_c[p].x, y = s_c[p].y, r = s_c[p].r;
             if (p == P_KNOB) {
                 x = s_c[P_STICK].x + s_kx * s_c[P_STICK].r * 0.7f;
                 y = s_c[P_STICK].y + s_ky * s_c[P_STICK].r * 0.7f;
             }
             r = floorf(r);
-            out[n].id = p; out[n].pressed = (int)(s_down >> p & 1);
+            out[n].id = p;
+            out[n].look = !s_edit ? (s_down >> p & 1 ? AM_TP_PRESSED : AM_TP_REST)
+                        : it == s_pick ? (show ? AM_TP_PICKED : AM_TP_PICKED_OFF) : show ? AM_TP_REST : AM_TP_OFF;
             out[n].x = floorf(x - r); out[n].y = floorf(y - r); out[n].w = out[n].h = r * 2;
+            n++;
         }
     pthread_mutex_unlock(&s_lock);
     return n;
+}
+
+/* ---- the editor ---- */
+
+void am_touch_edit(int on)
+{
+    pthread_mutex_lock(&s_lock);
+    if (on != s_edit) { s_edit = on; s_pick = -1; s_drag.on = 0; s_dirty = 1; }
+    pthread_mutex_unlock(&s_lock);
+}
+
+int am_touch_editing(void) { return s_edit; }
+
+int am_touch_edit_dirty(void) { int d = s_dirty; s_dirty = 0; return d; }
+
+int am_touch_edit_event(const SDL_Event *ev, int w, int h)
+{
+    float x = ev->tfinger.x * w, y = ev->tfinger.y * h;
+    int r = 0, i;
+    pthread_mutex_lock(&s_lock);
+    place(w, h);
+    if (ev->type == SDL_EVENT_FINGER_DOWN) {
+        if (!s_drag.on) {
+            int best = -1;
+            float b = 1.2f;
+            for (i = 0; i < AM_TI_COUNT; i++) {
+                float q = hypotf(x - s_it[i].x, y - s_it[i].y) / s_it[i].r;
+                if (q < b) { b = q; best = i; }
+            }
+            if (best != s_pick) { s_pick = best; r = 2; }
+            if (best >= 0) {
+                s_drag.on = 1; s_drag.moved = 0; s_drag.id = ev->tfinger.fingerID;
+                s_drag.x0 = x; s_drag.y0 = y;
+                s_drag.dx = s_it[best].x - x; s_drag.dy = s_it[best].y - y;
+            }
+        }
+    } else if (s_drag.on && s_drag.id == ev->tfinger.fingerID) {
+        /* a tap picks; past a few pixels it is a move */
+        if (!s_drag.moved && hypotf(x - s_drag.x0, y - s_drag.y0) > h * 0.012f) s_drag.moved = 1;
+        if (s_drag.moved && ev->type != SDL_EVENT_FINGER_CANCELED) {
+            float e = s_it[s_pick].r, cx = x + s_drag.dx, cy = y + s_drag.dy;
+            cx = cx < e ? e : cx > w - e ? w - e : cx;
+            cy = cy < e ? e : cy > h - e ? h - e : cy;
+            s_it[s_pick].fx = cx / w; s_it[s_pick].fy = cy / h;
+            s_again = 1;
+            r = 1;
+        }
+        if (ev->type != SDL_EVENT_FINGER_MOTION) {
+            s_drag.on = 0;
+            if (s_drag.moved) save();
+        }
+    }
+    if (r) s_dirty = 1;
+    pthread_mutex_unlock(&s_lock);
+    return r;
+}
+
+void am_touch_edit_info(AmTouchInfo *out)
+{
+    int i;
+    pthread_mutex_lock(&s_lock);
+    out->item = s_pick;
+    out->size = s_it[s_pick < 0 ? 0 : s_pick].size;
+    for (i = 0; s_pick < 0 && i < AM_TI_COUNT; i++) if (s_it[i].size != s_it[0].size) out->size = 0;
+    out->shown = s_pick < 0 || s_it[s_pick].show;
+    out->can_remove = s_pick >= 0 && s_pick != AM_TI_GEAR;
+    pthread_mutex_unlock(&s_lock);
+}
+
+void am_touch_edit_size(int dir)
+{
+    int i;
+    pthread_mutex_lock(&s_lock);
+    for (i = 0; i < AM_TI_COUNT; i++) {
+        int z = s_it[i].size + dir * SIZE_STEP;
+        if ((s_pick < 0 || i == s_pick) && z >= SIZE_MIN && z <= SIZE_MAX) s_it[i].size = z;
+    }
+    s_again = s_dirty = 1;
+    save();
+    pthread_mutex_unlock(&s_lock);
+}
+
+void am_touch_edit_toggle(void)
+{
+    pthread_mutex_lock(&s_lock);
+    if (s_pick >= 0 && s_pick != AM_TI_GEAR) { s_it[s_pick].show = !s_it[s_pick].show; s_dirty = 1; save(); }
+    pthread_mutex_unlock(&s_lock);
+}
+
+void am_touch_edit_reset(void)
+{
+    int i;
+    pthread_mutex_lock(&s_lock);
+    for (i = 0; i < AM_TI_COUNT; i++) item_default(i);
+    s_pick = -1; s_drag.on = 0;
+    s_again = s_dirty = 1;
+    save();
+    pthread_mutex_unlock(&s_lock);
 }
 
 /* ---- the pictures ---- */
@@ -204,11 +395,13 @@ static const char *glyph(char c)
     case 'A': return "0620 2046 1434";
     case 'B': return "0006 0030 3041 4142 4233 0333 3344 4445 4536 3606";
     case 'C': return "4130 3010 1001 0105 0516 1636 3645";
+    case 'H': return "0006 4046 0343";
     case 'K': return "0006 4003 1346";
     case 'L': return "0006 0646";
     case 'R': return "0006 0030 3041 4142 4233 3303 2346";
     case 'S': return "4130 3010 1001 0102 0213 1333 3344 4445 4536 3616 1605";
     case 'T': return "0040 2026";
+    case 'W': return "0016 1623 2336 3640";
     case 'X': return "0046 4006";
     case 'Y': return "0023 4023 2326";
     }
@@ -238,14 +431,16 @@ static float text_dist(const char *t, float x, float y, float size)
 
 static float cover(float d) { return d < -0.5f ? 1 : d > 0.5f ? 0 : 0.5f - d; }   /* a pixel's share inside an edge */
 
-void am_touch_picture(int id, int pressed, unsigned int *px, int size)
+void am_touch_picture(int id, int look, unsigned int *px, int size)
 {
     static const char *const NAME[P_N] = { [P_A] = "A", [P_B] = "B", [P_X] = "X", [P_Y] = "Y", [P_LT] = "LT",
-                                           [P_RT] = "RT", [P_BACK] = "BACK", [P_START] = "START" };
+                                           [P_RT] = "RT", [P_BLACK] = "BLK", [P_WHITE] = "WHT", [P_BACK] = "BACK", [P_START] = "START" };
     static const unsigned COLOR[P_N] = { [P_A] = 0x7CD67C, [P_B] = 0xF08080, [P_X] = 0x86B4F8, [P_Y] = 0xF4D860 };
     float R = size * 0.5f, line = size * 0.022f + 0.8f;
     unsigned col = COLOR[id] ? COLOR[id] : 0xFFFFFF;
-    int ix, iy;
+    int ix, iy, pressed = look == AM_TP_PRESSED, picked = look == AM_TP_PICKED || look == AM_TP_PICKED_OFF;
+    float faint = look == AM_TP_OFF ? 0.35f : look == AM_TP_PICKED_OFF ? 0.55f : 1.0f;
+    if (picked) { col = 0xFFC021; line *= 1.6f; }
     for (iy = 0; iy < size; iy++)
         for (ix = 0; ix < size; ix++) {
             float x = ix + 0.5f - R, y = iy + 0.5f - R, r = hypotf(x, y), ink = 0, a, fill;
@@ -253,7 +448,7 @@ void am_touch_picture(int id, int pressed, unsigned int *px, int size)
             ink = cover(fabsf(r - (R - 1 - line)) - line) * 0.75f;
             if (NAME[id]) {
                 size_t n = strlen(NAME[id]);
-                float hgt = size * (n == 1 ? 0.42f : n == 2 ? 0.30f : 0.16f);
+                float hgt = size * (n == 1 ? 0.42f : n == 2 ? 0.30f : n == 3 ? 0.22f : 0.16f);
                 float g = cover(text_dist(NAME[id], x, y, hgt) - hgt * 0.085f - 0.3f) * 0.95f;
                 if (g > ink) ink = g;
             } else if (id >= P_UP && id <= P_RIGHT) {   /* an arrow: a triangle that points its way */
@@ -269,6 +464,7 @@ void am_touch_picture(int id, int pressed, unsigned int *px, int size)
                 if (g > ink) ink = g;
             }
             if (id == P_KNOB) { ink = ink > 0.5f ? ink : 0; fill *= 1.3f; }
+            ink *= faint; fill *= faint;
             a = ink + fill * (1 - ink);
             {
                 float dark = pressed ? 0.75f : 0.0f;    /* pressed: a light disc */

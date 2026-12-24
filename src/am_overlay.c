@@ -78,7 +78,7 @@ extern int xbox_InputSdlKeyToSideVk(int key);
 
 #define WM_AM_FULLSCREEN (WM_APP + 41)       /* posted to the game's window: AM_FULLSCREEN changed */
 
-enum { MODE_NONE, MODE_QUIT, MODE_SET };
+enum { MODE_NONE, MODE_QUIT, MODE_SET, MODE_TOUCH };   /* MODE_TOUCH: Android, moving the on-screen controls */
 
 static CRITICAL_SECTION s_lock;
 static HWND s_game, s_hwnd;
@@ -87,6 +87,9 @@ static int s_quit_yes;
 static int s_restart;                         /* the quit prompt asks to restart (a new language) */
 static RECT s_quit_r[2];
 static int s_inited;
+#ifndef _WIN32
+static int s_touch_swallow;                   /* the tap that opened the menu: its touch-mouse events go nowhere */
+#endif
 
 /* ---- keyboard play --------------------------------------------------------- */
 
@@ -190,6 +193,9 @@ static void host_apply(int opt, int index)
 static void host_keys(const AmKeyMap *m) { s_keys = *m; }
 
 static void open_mode(int mode);
+#ifdef __ANDROID__
+#include "android/am_touch.h"
+#endif
 
 /* The language saved in the menu differs from the one this run started with
  * (the game reads it at start only). */
@@ -201,6 +207,7 @@ static int language_pending(void)
 static void close_menu(void)
 {
     if (s_mode == MODE_NONE) return;
+    if (s_mode == MODE_TOUCH) { open_mode(MODE_SET); return; }      /* back to the page it came from */
     if (s_mode == MODE_SET && language_pending()) {   /* ask once, on the way out */
         s_restart = 1;
         open_mode(MODE_QUIT);
@@ -305,14 +312,20 @@ static void open_mode(int mode)
 {
     if (mode == MODE_SET && s_mode != MODE_SET) am_menu_reload();
     if (mode == MODE_QUIT) s_quit_yes = s_restart;   /* restart: yes first */
+#ifdef __ANDROID__
+    am_touch_edit(mode == MODE_TOUCH);
+#endif
     InterlockedExchange(&s_mode, mode);
     keys_release_all();                       /* nothing stays held under the menu */
     pause_set(1);
     InterlockedExchange(&s_dirty, 1);
-    fprintf(stderr, "[MENU] %s\n", mode == MODE_SET ? "settings" : s_restart ? "restart prompt" : "quit prompt");
+    fprintf(stderr, "[MENU] %s\n", mode == MODE_SET ? "settings" : mode == MODE_TOUCH ? "touch controls editor" : s_restart ? "restart prompt" : "quit prompt");
 }
 
 static void host_quit(void) { open_mode(MODE_QUIT); }
+#ifdef __ANDROID__
+static void host_touch(void) { open_mode(MODE_TOUCH); }
+#endif
 
 /* While paused no frame comes to pump the window; the GPU model's thread
  * does it here (the toolkit calls this on each pass). */
@@ -353,6 +366,107 @@ static void draw_quit(HDC dc, int w, int h, RECT *box)
     }
     am_fonts_free(&f);
 }
+
+#ifdef __ANDROID__
+/* The on-screen controls' editor: a panel in the middle, moved by its empty parts so that nothing stays under it. The
+ * controls themselves are drawn over it (d3d11_backend.c). */
+enum { TB_MINUS, TB_PLUS, TB_SHOW, TB_RESET, TB_DONE, TB_COUNT };
+static RECT s_tb[TB_COUNT], s_tpanel;
+static int s_tpx, s_tpy;                      /* moved by, pixels */
+static int s_treset;                          /* "reset all" was tapped once */
+static struct { SDL_FingerID id; int on, x, y; } s_tdrag;
+
+static void draw_touch(HDC dc, int w, int h, RECT *box)
+{
+    static const char *const NAME[AM_TI_COUNT][2] = {   /* the control, and what it does: a label of the CONTROLS page */
+        { NULL, "steering" }, { NULL, "d-pad" }, { "A", "accelerator" }, { "B", "emergency brake" }, { "X", "brake" },
+        { "Y", "hazard lights" }, { "LT", "down shift" }, { "RT", "up shift" }, { "BLK", "rear view" },
+        { "WHT", "change view" }, { "BACK", "horn" }, { "START", "start / pause" }, { NULL, "settings" } };
+    static const int PEDALS[4][2] = { { AM_TI_A, AM_TI_RT }, { AM_TI_RT, AM_TI_A }, { AM_TI_X, AM_TI_LT }, { AM_TI_LT, AM_TI_X } };
+    AmFonts f;
+    RECT scr, r;
+    AmTouchInfo t;
+    char line[120];
+    float sc = (float)w / 960.0f;
+    int bw, bh, x, y, i, rh, does;
+    if ((float)h / 640.0f < sc) sc = (float)h / 640.0f;
+    am_touch_edit_info(&t);
+    am_fonts_make(&f, sc);
+    bw = am_px(&f, 420); bh = am_px(&f, 340); rh = am_px(&f, 34);
+    x = (w - bw) / 2 + s_tpx; y = (h - bh) / 2 + s_tpy;
+    x = x < 0 ? 0 : x > w - bw ? w - bw : x;
+    y = y < 0 ? 0 : y > h - bh ? h - bh : y;
+    s_tpx = x - (w - bw) / 2; s_tpy = y - (h - bh) / 2;
+    SetRect(box, x, y, x + bw, y + bh);
+    s_tpanel = *box;
+    am_ui_backdrop_ex(dc, &f, box, &scr, 0);
+    am_ui_tag(dc, &f, scr.left + am_px(&f, 16), scr.top - am_px(&f, 14), T("touch controls"), 0, 1, 0, NULL);
+    y = scr.top + am_px(&f, 30);
+    if (t.item < 0) snprintf(line, sizeof line, "%s", T("all controls"));
+    else {
+        does = t.item;
+        for (i = 0; am_opt_get(OPT_TRIGGERS, 1) && i < 4; i++) if (PEDALS[i][0] == t.item) does = PEDALS[i][1];
+        if (NAME[t.item][0]) snprintf(line, sizeof line, "%s: %s", NAME[t.item][0], T(NAME[does][1]));
+        else snprintf(line, sizeof line, "%s", T(NAME[does][1]));
+    }
+    SetRect(&r, scr.left, y, scr.right, y + am_px(&f, 30));
+    am_ui_text(dc, f.tag, AM_C_NAVY, &r, line, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    y += am_px(&f, 34);
+    x = (scr.left + scr.right) / 2;
+    SetRect(&s_tb[TB_MINUS], x - am_px(&f, 150), y, x - am_px(&f, 80), y + rh);
+    SetRect(&s_tb[TB_PLUS], x + am_px(&f, 80), y, x + am_px(&f, 150), y + rh);
+    am_ui_button(dc, &f, &s_tb[TB_MINUS], "-", 0, 0, 0, 0);
+    am_ui_button(dc, &f, &s_tb[TB_PLUS], "+", 0, 0, 0, 0);
+    if (t.size) snprintf(line, sizeof line, "%s %d%%", T("size"), t.size);
+    else snprintf(line, sizeof line, "%s", T("size"));
+    SetRect(&r, x - am_px(&f, 80), y, x + am_px(&f, 80), y + rh);
+    am_ui_text(dc, f.row, AM_C_NAVY, &r, line, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    y += am_px(&f, 42);
+    SetRect(&s_tb[TB_SHOW], x - am_px(&f, 150), y, x + am_px(&f, 150), y + rh);
+    if (t.can_remove) am_ui_button(dc, &f, &s_tb[TB_SHOW], T(t.shown ? "remove this button" : "add this button"), 0, 0, 0, 0);
+    else am_ui_button_off(dc, &f, &s_tb[TB_SHOW], T("remove this button"));
+    y += am_px(&f, 42);
+    SetRect(&s_tb[TB_RESET], x - am_px(&f, 150), y, x - am_px(&f, 4), y + rh);
+    SetRect(&s_tb[TB_DONE], x + am_px(&f, 4), y, x + am_px(&f, 150), y + rh);
+    am_ui_button(dc, &f, &s_tb[TB_RESET], T(s_treset ? "tap again" : "reset all"), 0, 0, 0, 0);
+    am_ui_button(dc, &f, &s_tb[TB_DONE], T("done"), 1, 0, 0, 0);
+    y += am_px(&f, 40);
+    SetRect(&r, scr.left + am_px(&f, 24), y, scr.right - am_px(&f, 24), scr.bottom - am_px(&f, 6));
+    am_ui_text(dc, f.small, AM_C_NAVY, &r, T("Drag a button to move it, tap it to pick it. Faint ones are removed. This panel moves too."),
+               DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+    am_fonts_free(&f);
+}
+
+/* A finger in the editor. Under s_lock. */
+static void touch_finger(const SDL_Event *ev, int w, int h)
+{
+    POINT p;
+    int i;
+    p.x = (int)(ev->tfinger.x * w); p.y = (int)(ev->tfinger.y * h);
+    if (ev->type == SDL_EVENT_FINGER_DOWN && PtInRect(&s_tpanel, p)) {
+        int sure = s_treset;
+        s_treset = 0;
+        for (i = 0; i < TB_COUNT && !PtInRect(&s_tb[i], p); i++) ;
+        switch (i) {
+        case TB_MINUS: am_touch_edit_size(-1); break;
+        case TB_PLUS: am_touch_edit_size(1); break;
+        case TB_SHOW: am_touch_edit_toggle(); break;
+        case TB_RESET: if (sure) am_touch_edit_reset(); else s_treset = 1; break;
+        case TB_DONE: s_touch_swallow = 1; close_menu(); break;
+        default:
+            if (!s_tdrag.on) { s_tdrag.on = 1; s_tdrag.id = ev->tfinger.fingerID; s_tdrag.x = p.x - s_tpx; s_tdrag.y = p.y - s_tpy; }
+        }
+        InterlockedExchange(&s_dirty, 1);
+    } else if (s_tdrag.on && s_tdrag.id == ev->tfinger.fingerID) {
+        if (ev->type == SDL_EVENT_FINGER_MOTION) { s_tpx = p.x - s_tdrag.x; s_tpy = p.y - s_tdrag.y; }
+        else s_tdrag.on = 0;
+        InterlockedExchange(&s_dirty, 1);
+    } else if (am_touch_edit_event(ev, w, h) == 2) {
+        s_treset = 0;
+        InterlockedExchange(&s_dirty, 1);
+    }
+}
+#endif
 
 #ifdef _WIN32
 static void paint(void)
@@ -531,7 +645,6 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
 #else
 static volatile int s_away;                   /* Android: the app is not on the screen */
 #ifdef __ANDROID__
-#include "android/am_touch.h"
 /* The app left the screen or is back (d3d11_backend.c): the game stands still meanwhile, a race with others too. */
 void am_overlay_background(int on)
 {
@@ -560,7 +673,6 @@ void am_overlay_background(int on)
 static volatile DWORD s_gear_until;           /* GetTickCount() while the gear shows; 0 hidden */
 static RECT s_gear_r;                         /* where it is drawn, window pixels */
 static RECT s_gear_hit;                       /* where a tap opens the menu: the corner, a bit larger */
-static int s_touch_swallow;                   /* the tap that opened the menu: its touch-mouse events go nowhere */
 
 static int gear_visible(void)
 {
@@ -615,6 +727,20 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
 {
     int handled = 0;
     if (!s_inited) return 0;
+#ifdef __ANDROID__
+    if (s_mode == MODE_TOUCH) {                     /* the editor has the fingers, not the mouse made of them */
+        if (ev->type == SDL_EVENT_FINGER_DOWN || ev->type == SDL_EVENT_FINGER_MOTION ||
+            ev->type == SDL_EVENT_FINGER_UP || ev->type == SDL_EVENT_FINGER_CANCELED) {
+            int w = 0, h = 0;
+            am_d3d11_window_pixels(&w, &h);
+            EnterCriticalSection(&s_lock);
+            if (w > 0 && h > 0) touch_finger(ev, w, h);
+            LeaveCriticalSection(&s_lock);
+            return 1;
+        }
+        if (ev->type >= SDL_EVENT_MOUSE_MOTION && ev->type <= SDL_EVENT_MOUSE_WHEEL) return 1;
+    }
+#endif
     switch (ev->type) {
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         keys_release_all();
@@ -749,6 +875,8 @@ static void poll_pad(void)
         if (press & 0x000C) s_quit_yes = !s_quit_yes;
         if (press & XINPUT_GAMEPAD_A) { if (s_quit_yes) prompt_yes(); close_menu(); unblock = 1; }
         if (press & XINPUT_GAMEPAD_B) { close_menu(); unblock = 1; }
+    } else if (s_mode == MODE_TOUCH) {
+        if (press & (XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)) { close_menu(); unblock = 1; }
     } else if (s_mode == MODE_SET) {
         am_menu_pad(press, b);
         if (s_mode == MODE_NONE) unblock = 1;          /* B closed it */
@@ -834,12 +962,17 @@ static void paint_linux(void)
     } else {
         RECT box;
         int x, y;
+        unsigned int dim = 0xA0000000u;
+#ifdef __ANDROID__
+        if (mode == MODE_TOUCH) { draw_touch(mem, w, h, &box); dim = 0x60000000u; }
+        else
+#endif
         draw_quit(mem, w, h, &box);
         for (y = 0; y < h; y++)
             for (x = 0; x < w; x++) {
                 unsigned int *p = &px[(size_t)y * w + x];
                 if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) *p |= 0xFF000000u;
-                else *p = 0xA0000000u;
+                else *p = dim;
             }
     }
     LeaveCriticalSection(&s_lock);
@@ -907,6 +1040,9 @@ void am_overlay_start(HWND game)
         host.music_now = am_music_now;
         host.wheel_ui = am_wheel_ui;
     }
+#ifdef __ANDROID__
+    host.touch_edit = host_touch;
+#endif
     am_menu_init(&host);
     am_keys_load(&s_keys);
     s_kb_on = am_opt_get(OPT_KEYBOARD, 1) == 0;

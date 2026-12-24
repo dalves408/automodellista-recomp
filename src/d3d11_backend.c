@@ -690,6 +690,12 @@ void am_d3d11_pump(void)
     if (!s_win) return;
     pump();
     if (s_away) return;
+#ifdef __ANDROID__
+    {
+        extern int am_touch_edit_dirty(void);   /* a control dragged in the editor */
+        if (s_ov_on && am_touch_edit_dirty()) s_ov_last = GetTickCount() - 1000;
+    }
+#endif
     if (s_ov_on && (s_ov_new || GetTickCount() - s_ov_last > 100)) {
         s_ov_last = GetTickCount();
         present_again();
@@ -4342,12 +4348,12 @@ void am_d3d11_overlay_set(const unsigned int *px, int w, int h)
  * shader and blending are set. */
 static void touch_draw(const AmTouchPiece *p, int n)
 {
-    static ID3D11ShaderResourceView *srv[AM_TOUCH_IDS][2];
-    static int size[AM_TOUCH_IDS][2];
+    static ID3D11ShaderResourceView *srv[AM_TOUCH_IDS][AM_TP_LOOKS];
+    static int size[AM_TOUCH_IDS][AM_TP_LOOKS];
     ID3D11ShaderResourceView *none = NULL;
     int i;
     for (i = 0; i < n; i++) {
-        int id = p[i].id, dn = p[i].pressed != 0, z = (int)p[i].w;
+        int id = p[i].id, dn = p[i].look, z = (int)p[i].w;
         D3D11_VIEWPORT vp;
         if (z < 8) continue;
         if (size[id][dn] != z) {
@@ -4389,7 +4395,7 @@ static void overlay_draw(int w, int h)
 #ifdef __ANDROID__
     AmTouchPiece piece[AM_TOUCH_IDS];
     extern int am_overlay_open(void);
-    if (!am_overlay_open()) touch = am_touch_pieces(piece, AM_TOUCH_IDS, w, h);
+    if (!am_overlay_open() || am_touch_editing()) touch = am_touch_pieces(piece, AM_TOUCH_IDS, w, h);
 #endif
     if (!s_ov_on && !s_ov_new && !touch) return;
     if (!s_ov_ps) {

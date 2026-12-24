@@ -21,7 +21,8 @@ static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", 
 #define C_TRIGGERS 1
 #define C_ACTION0  2
 #define C_DEFAULTS (C_ACTION0 + am_action_count)
-#define C_COUNT    (C_DEFAULTS + 1)
+#define C_TOUCH    (C_DEFAULTS + 1)             /* only where there are on-screen controls */
+#define C_COUNT    (C_DEFAULTS + 1 + (s_host.touch_edit != NULL))
 /* WHEEL BUTTONS: the wheel to use, one row an action (AM_WB_*), two buttons. */
 #define B_DEVICE   0
 #define B_ACTION0  1
@@ -457,6 +458,7 @@ static void activate(void)
         return;
     }
     if (controls_opt(s_sel) >= 0) nudge(controls_opt(s_sel), 1);
+    else if (s_sel == C_TOUCH) s_host.touch_edit();
     else if (s_sel == C_DEFAULTS) {
         am_keys_defaults(&s_map);
         keys_saved();
@@ -697,6 +699,7 @@ static void help_for(char *out, size_t n)
         return;
     }
     if (controls_opt(s_sel) >= 0) snprintf(out, n, "%s", T(am_options[controls_opt(s_sel)].help));
+    else if (s_sel == C_TOUCH) snprintf(out, n, "%s", T("Move, resize, remove or add the buttons on the screen."));
     else if (s_sel == C_DEFAULTS) snprintf(out, n, "%s", T("Put every key back the way it came."));
     else
         snprintf(out, n, T("%s. Enter or a click: press the new key. Right-click or Delete clears it."),
@@ -932,6 +935,11 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
         SetRect(&b, x + cw / 4, y[1], x + cw - cw / 4, y[1] + rh);
         s_item_r[C_DEFAULTS] = b;
         am_ui_button(dc, f, &b, T("restore defaults"), s_sel == C_DEFAULTS, s_hover == C_DEFAULTS && s_sel != C_DEFAULTS, 0, 0);
+        if (s_host.touch_edit) {                  /* across from it, under the driving column */
+            SetRect(&b, xl + cw / 8, y[1], xl + cw - cw / 8, y[1] + rh);
+            s_item_r[C_TOUCH] = b;
+            am_ui_button(dc, f, &b, T("edit touch controls"), s_sel == C_TOUCH, s_hover == C_TOUCH && s_sel != C_TOUCH, 0, 0);
+        }
     }
 }
 
