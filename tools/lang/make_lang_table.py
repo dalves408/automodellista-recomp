@@ -576,6 +576,17 @@ WHEEL = [
     ("Saved: %s. That input no longer does %s.",
      ("Guardado: %s. Ya no hace %s.", "Enregistré : %s. Ne fait plus %s.", "Gespeichert: %s. Nicht mehr für %s.",
       "Salvato: %s. Non fa più %s.", "保存しました：%s（%sからは外れました）", "Salvo: %s. Não faz mais %s.")),
+    # the controller's triggers
+    ("triggers", ("gatillos", "gâchettes", "Trigger", "grilletti", "トリガー", "gatilhos")),
+    ("shift gears", ("marchas", "vitesses", "schalten", "marce", "変速", "marchas")),
+    ("gas and brake", ("gas y freno", "gaz et frein", "Gas, Bremse", "gas e freno", "加減速", "gás e freio")),
+    ("Gas and brake: a controller's right trigger is the accelerator and the left one the brake, both analog. A and X shift gears.",
+     ("Gas y freno: en el mando, el gatillo derecho acelera y el izquierdo frena, ambos analógicos. A y X cambian de marcha.",
+      "Gaz et frein : sur la manette, la gâchette droite accélère et la gauche freine, toutes deux analogiques. A et X changent de vitesse.",
+      "Gas, Bremse: Am Controller gibt der rechte Trigger Gas, der linke bremst, beide analog. A und X schalten die Gänge.",
+      "Gas e freno: sul controller il grilletto destro accelera e il sinistro frena, entrambi analogici. A e X cambiano marcia.",
+      "加減速：コントローラーの右トリガーがアクセル、左がブレーキになり、踏み加減が効きます。変速はAとXです。",
+      "Gás e freio: no controle, o gatilho direito acelera e o esquerdo freia, ambos analógicos. A e X trocam de marcha.")),
 ]
 for _n in range(1, 7):
     WHEEL.append((f"gear {_n}", (f"marcha {_n}", f"rapport {_n}", f"Gang {_n}", f"marcia {_n}", f"{_n}速", f"marcha {_n}")))

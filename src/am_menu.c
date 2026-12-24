@@ -12,15 +12,16 @@
 enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_WBUTTONS, PAGE_TEXTURES, PAGE_COUNT };
 static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "wheel buttons", "textures" };
 
-/* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, the
- * actions, "restore defaults". */
+/* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, what
+ * a controller's triggers do, the actions, "restore defaults". */
 #define V_BTN1     OPT_VIDEO_COUNT
 #define V_BTN2     (OPT_VIDEO_COUNT + 1)
 #define V_COUNT    (OPT_VIDEO_COUNT + 2)
 #define C_KEYBOARD 0
-#define C_ACTION0  1
-#define C_DEFAULTS (am_action_count + 1)
-#define C_COUNT    (am_action_count + 2)
+#define C_TRIGGERS 1
+#define C_ACTION0  2
+#define C_DEFAULTS (C_ACTION0 + am_action_count)
+#define C_COUNT    (C_DEFAULTS + 1)
 /* WHEEL BUTTONS: the wheel to use, one row an action (AM_WB_*), two buttons. */
 #define B_DEVICE   0
 #define B_ACTION0  1
@@ -66,6 +67,9 @@ static int wheel_opt(int row)
     int o[OPT_COUNT], n = wheel_rows(o);
     return o[row < 0 ? 0 : row < n ? row : n - 1];
 }
+
+/* The CONTROLS page's settings; -1 another row. */
+static int controls_opt(int row) { return row == C_KEYBOARD ? OPT_KEYBOARD : row == C_TRIGGERS ? OPT_TRIGGERS : -1; }
 
 static int item_count(void)
 {
@@ -452,7 +456,7 @@ static void activate(void)
         }
         return;
     }
-    if (s_sel == C_KEYBOARD) nudge(OPT_KEYBOARD, 1);
+    if (controls_opt(s_sel) >= 0) nudge(controls_opt(s_sel), 1);
     else if (s_sel == C_DEFAULTS) {
         am_keys_defaults(&s_map);
         keys_saved();
@@ -506,8 +510,8 @@ static void sideways(int dir)
         else if (to >= 0) { s_sel = to; s_status[0] = 0; }
     } else if (s_page == PAGE_TEXTURES)
         return;
-    else if (s_sel == C_KEYBOARD)
-        nudge(OPT_KEYBOARD, dir);
+    else if (controls_opt(s_sel) >= 0)
+        nudge(controls_opt(s_sel), dir);
     else if (s_sel >= C_ACTION0 && s_sel < C_DEFAULTS)
         s_slot = dir > 0 ? 1 : 0;
 }
@@ -562,7 +566,7 @@ void am_menu_pad(WORD pressed, WORD held)
     if (pressed & 0x1000) activate();
     if (pressed & 0x2000) { if (s_host.close) s_host.close(); return; }
     /* left/right repeat on a setting, after a short hold */
-    if ((held & 0x000C) && s_sel >= 0 && s_page != PAGE_TEXTURES && s_page != PAGE_WBUTTONS && !(s_page == PAGE_CONTROLS && s_sel != C_KEYBOARD)) {
+    if ((held & 0x000C) && s_sel >= 0 && s_page != PAGE_TEXTURES && s_page != PAGE_WBUTTONS && !(s_page == PAGE_CONTROLS && controls_opt(s_sel) < 0)) {
         int dir = (held & 0x0008) ? 1 : -1;
         if (repeat_dir != dir) { repeat_dir = dir; repeat_at = now + 380; }
         else if (now >= repeat_at) { sideways(dir); repeat_at = now + 140; }
@@ -634,7 +638,7 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
         int opt = s_page == PAGE_VIDEO ? (item < OPT_VIDEO_COUNT ? item : -1)
                 : s_page == PAGE_WHEEL ? wheel_opt(item)
                 : s_page == PAGE_TEXTURES ? -1
-                : (item == C_KEYBOARD ? OPT_KEYBOARD : -1);
+                : controls_opt(item);
         if (opt >= 0) {
             if (msg == WM_RBUTTONDOWN || PtInRect(&s_prev_r[item], p)) nudge(opt, -1);
             else nudge(opt, 1);
@@ -692,7 +696,7 @@ static void help_for(char *out, size_t n)
             snprintf(out, n, "%s", T("Downloads the pack from the project's GitHub page, checks it and unpacks it into the textures folder."));
         return;
     }
-    if (s_sel == C_KEYBOARD) snprintf(out, n, "%s", T(am_options[OPT_KEYBOARD].help));
+    if (controls_opt(s_sel) >= 0) snprintf(out, n, "%s", T(am_options[controls_opt(s_sel)].help));
     else if (s_sel == C_DEFAULTS) snprintf(out, n, "%s", T("Put every key back the way it came."));
     else
         snprintf(out, n, T("%s. Enter or a click: press the new key. Right-click or Delete clears it."),
@@ -841,6 +845,16 @@ static void draw_textures(HDC dc, const AmFonts *f, const RECT *s, int rail_l, i
         am_ui_button(dc, f, &r, line, s_sel == 0, s_hover == 0 && s_sel != 0, s_sel == 0 ? rail_l : 0, rail_r);
 }
 
+/* The controller button shown for an action: the triggers as pedals trade with A and X. */
+static const char *pad_button(const AmAction *a)
+{
+    static const char *const TRADE[4][2] = { { "A", "R" }, { "R", "A" }, { "X", "L" }, { "L", "X" } };
+    int i;
+    for (i = 0; s_val[OPT_TRIGGERS] && i < 4; i++)
+        if (!strcmp(a->button, TRADE[i][0])) return TRADE[i][1];
+    return a->button;
+}
+
 static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
 {
     int gap = am_px(f, 26), xl = s->left + am_px(f, 46), xr = s->right - am_px(f, 46);
@@ -850,17 +864,18 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
     int i;
     y[0] = y[1] = top;
 
-    /* keyboard on/off heads the left column */
-    {
+    /* the two settings head the left column */
+    for (i = C_KEYBOARD; i <= C_TRIGGERS; i++) {
+        const AmOption *o = &am_options[controls_opt(i)];
         RECT row;
-        char v[32];
+        char v[64];
         SetRect(&row, xl, y[0], xl + cw, y[0] + rh);
-        s_item_r[C_KEYBOARD] = row;
-        snprintf(v, sizeof v, "%s", T(am_options[OPT_KEYBOARD].text[s_val[OPT_KEYBOARD]]));
-        am_ui_row(dc, f, &row, T(am_options[OPT_KEYBOARD].label), v, s_sel == C_KEYBOARD,
-                  s_hover == C_KEYBOARD && s_sel != C_KEYBOARD, 0, 0, &s_prev_r[C_KEYBOARD], &s_next_r[C_KEYBOARD]);
-        y[0] += pitch + am_px(f, 4);
+        s_item_r[i] = row;
+        snprintf(v, sizeof v, "%s", T(o->text[s_val[controls_opt(i)]]));
+        am_ui_row(dc, f, &row, T(o->label), v, s_sel == i, s_hover == i && s_sel != i, 0, 0, &s_prev_r[i], &s_next_r[i]);
+        y[0] += pitch;
     }
+    y[0] += am_px(f, 4);
     for (i = 0; i < am_action_count; i++) {
         const AmAction *a = &am_actions[i];
         int it = C_ACTION0 + i, k, sel = s_sel == it, x;
@@ -888,7 +903,7 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
             SelectObject(dc, ob); SelectObject(dc, op);
             DeleteObject(br); DeleteObject(pen);
         }
-        am_ui_glyph(dc, f, row.left + am_px(f, 8), (row.top + row.bottom) / 2, rh - am_px(f, 6), a->button);
+        am_ui_glyph(dc, f, row.left + am_px(f, 8), (row.top + row.bottom) / 2, rh - am_px(f, 6), pad_button(a));
         lab = row;
         lab.left += am_px(f, 8) + (rh - am_px(f, 6)) * (!strcmp(a->button, "BACK") || !strcmp(a->button, "START") ? 2 : 1)
                   + am_px(f, 8);

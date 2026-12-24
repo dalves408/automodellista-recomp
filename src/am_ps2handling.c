@@ -29,6 +29,7 @@
 #include "recomp/gen/recomp_types.h"
 #include "am_ps2handling.h"
 #include "am_wheel.h"
+#include "am_triggers.h"
 #include "am_ps2handling_data.h"
 
 #define FPS     60.0f
@@ -38,6 +39,7 @@
 static volatile LONG s_want;     /* the menu's switch */
 static int s_race;               /* what this race started with */
 static uint32_t s_car;           /* the car being moved by the PS2 code, else 0 */
+static uint32_t s_us_car;        /* a player's car being moved by this game's own, else 0 */
 
 void am_ps2h_set(int on) { InterlockedExchange(&s_want, on != 0); }
 int  am_ps2h_wanted(void) { return s_want != 0; }
@@ -147,7 +149,13 @@ void am_ps2h_car_move(void (*gen)(void))
     uint32_t c = MEM32(g_esp + 4);
     Swap sw;
     if (wheel_car(c) && B(0x34) != 3) am_wheel_game_car(c);
-    if (!jp_car(c)) { gen(); if (local_player(c)) trace(c); return; }
+    if (!jp_car(c)) {
+        s_us_car = !cpu_car(c) && B(0x34) != 3 ? c : 0;
+        gen();
+        s_us_car = 0;
+        if (local_player(c)) trace(c);
+        return;
+    }
     rec_swap(c, &sw);
     s_car = c;
     gen();
@@ -308,32 +316,38 @@ int am_ps2h_side_brake(void)                /* takes hold over a second, not a s
     return 1;
 }
 
-/* A wheel's pedals, analogue as on the PS2 with a GT Force. This game's code can
+/* A wheel's pedals, analogue as on the PS2 with a GT Force, and a pad's
+ * triggers when they are the pedals (am_triggers.c; either handling). This game's code can
  * still do it, for a pad of type 4 (a wheel): for one call the car's entry in the
  * pad table is one (wheel_check, 000ACCE0, reads it there), with the pedal
  * (0-127) where that code looks. The PS2
  * takes 240 of 255 as the floor; its accelerator does nothing for the first
- * half of the way, its brake for the first quarter. */
+ * half of the way, its brake for the first quarter; triggers count from their
+ * first touch, as a wheel's do with AM_WHEEL_PEDALS=full. */
 static void with_pedal(uint32_t c, int brake, void (*gen)(void))
 {
     uint32_t pad = MEM32(c + 0x6D4), at = pad + (brake ? 0x28 : 0x24), kind = 0x8D2962u + (uint32_t)(SMEM8(c + 0x6F0) * 140);
-    double ws, gas, brk, p;
+    double ws, gas, brk, p = am_triggers_pedal(pad, brake);
     uint16_t type;
     uint8_t was;
-    if (!wheel_car(c) || !am_wheel_drive(&ws, &gas, &brk)) { gen(); return; }
-    p = brake ? brk : gas;
-    if (p <= 0 && (MEM32(pad + 8) & (brake ? 0x100 : 0x10))) { gen(); return; }   /* a button or the keyboard */
-    if (am_wheel_ps2_pedals()) p = p * 255.0 / 240.0;
+    int ps2 = 0;
+    if (p <= 0) {
+        if (!s_car || !wheel_car(c) || !am_wheel_drive(&ws, &gas, &brk)) { gen(); return; }
+        p = brake ? brk : gas;
+        if (p <= 0 && (MEM32(pad + 8) & (brake ? 0x100 : 0x10))) { gen(); return; }   /* a button or the keyboard */
+        ps2 = am_wheel_ps2_pedals();
+    }
+    if (ps2) p = p * 255.0 / 240.0;
     else if (brake && p > 0) p = (30 + 97 * p) / 127;   /* from its first touch: under 30 is no brake */
     type = MEM16(kind);
     was = MEM8(at);
     MEM16(kind) = 4;
     MEM8(at) = (uint8_t)((p > 1 ? 1 : p) * 127 + 0.5);
-    if (!brake && !am_wheel_ps2_pedals() && p > 0 && p < 0.5) {
+    if (!brake && !ps2 && p > 0 && p < 0.5) {
         /* The game's code takes no accelerator below half; its engine does. */
         MEM8(at) = 64;
         gen();
-        if (B(0x12A) == 64) B(0x12A) = (uint8_t)(p * 127 + 0.5);
+        if (B(0x12A)) B(0x12A) = (uint8_t)(p * 126 + 1);      /* 0: it cut the engine */
     } else
         gen();
     MEM16(kind) = type;
@@ -343,7 +357,7 @@ static void with_pedal(uint32_t c, int brake, void (*gen)(void))
 void am_ps2h_brake_input(void (*gen)(void))
 {
     uint32_t c = g_eax;
-    if (!s_car || c != s_car) { gen(); return; }
+    if (!c || (c != s_car && c != s_us_car)) { gen(); return; }
     with_pedal(c, 1, gen);
 }
 
@@ -360,6 +374,7 @@ void am_ps2h_accel_input(void (*gen)(void))
 {
     uint32_t c = g_eax;
     int n;
+    if (c && c == s_us_car) { with_pedal(c, 0, gen); return; }
     if (!s_car || c != s_car) { gen(); return; }
     n = B(0x138);                           /* the engine lets go when the handbrake is full on: 10 there, 60 here */
     B(0x138) = n == 60 ? 10 : 0;

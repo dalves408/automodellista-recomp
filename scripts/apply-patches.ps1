@@ -28,6 +28,8 @@
 #   xboxrecomp-zzzzzzzz-file-remap.patch  xbox_FileRemap: a file shown to the game put together from
 #                                    pieces of other files (custom music, src/am_music.c); named to
 #                                    apply last
+#   xboxrecomp-zzzzzzzzzz-pad-mark.patch  a pad's own buttons marked, so its triggers can be the pedals
+#                                    (g_xbox_pad_mark, src/am_triggers.c); applies last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.
 #

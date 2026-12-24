@@ -54,6 +54,8 @@ static const char *const FORCE_INI[] = { "original", "spring" };
 static const char *const FORCE_TXT[] = { "original", "simple spring" };
 static const char *const SHAKE_INI[] = { "0", "25", "50", "75", "100" };
 static const char *const SHAKE_TXT[] = { "off", "25%", "50%", "75%", "100%" };
+static const char *const TRIG_INI[] = { "shift", "drive" };
+static const char *const TRIG_TXT[] = { "shift gears", "gas and brake" };
 static const char *const TYPE_INI[] = { "a", "c" };
 static const char *const TYPE_TXT[] = { "type A", "type C" };
 static const char *const HANDLING_INI[] = { "jp", "us" };
@@ -88,6 +90,8 @@ const AmOption am_options[OPT_COUNT] = {
       "Japanese drives like the original PlayStation 2 release, US like the Xbox one. Changes at the next race." },
     { "AM_KEYBOARD", "keyboard play", 2, 0, ON1_INI, ONOFF_TXT, AM_LIVE,
       "Drive with the keys below. A controller works alongside it either way." },
+    { "AM_TRIGGERS", "triggers", 2, 0, TRIG_INI, TRIG_TXT, AM_LIVE,
+      "Gas and brake: a controller's right trigger is the accelerator and the left one the brake, both analog. A and X shift gears." },
     { "AM_WHEEL", "racing wheel", 2, 0, ON1_INI, ONOFF_TXT, AM_NEXT_START,
       "Logitech and other racing wheels drive the first controller, with force feedback." },
     { "AM_WHEEL_LOCK", "wheel rotation", 10, 8, LOCK_INI, LOCK_TXT, AM_LIVE,

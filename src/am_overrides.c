@@ -403,6 +403,10 @@ extern void sub_000D3800_gen(void);
 void sub_000D3800(void) { am_ps2h_accel_input(sub_000D3800_gen); }
 extern void sub_000D13A0_gen(void);
 void sub_000D13A0(void) { am_ps2h_brake_input(sub_000D13A0_gen); }
+/* The triggers as analog pedals (src/am_triggers.c): buttons to actions, in a race. */
+#include "am_triggers.h"
+extern void sub_000E6910_gen(void);
+void sub_000E6910(void) { am_triggers_map(sub_000E6910_gen); }
 extern void sub_000CF520_gen(void);
 void sub_000CF520(void) { am_ps2h_force(); sub_000CF520_gen(); }
 extern void sub_000D0BD0_gen(void);

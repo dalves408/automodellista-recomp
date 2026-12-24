@@ -1,0 +1,30 @@
+# g_xbox_pad_mark: a pad's own analog buttons marked in the high byte of its buttons, so the triggers
+# can be the pedals (AM_TRIGGERS, src/am_triggers.c) without moving the keyboard's or a wheel's buttons.
+# Named to apply last.
+diff --git a/src/input/xinput_device.c b/src/input/xinput_device.c
+--- a/src/input/xinput_device.c
++++ b/src/input/xinput_device.c
+@@ -91,6 +91,11 @@
+ int  (*g_xbox_input_extra)(DWORD dwPort, XBOX_INPUT_STATE *pState);
+ void (*g_xbox_rumble_extra)(DWORD dwPort, WORD wLeft, WORD wRight);
+ 
++/* Nonzero: a pad's own analog buttons that are down are marked in the high
++ * byte of its buttons (bit n is bAnalogButtons[n]), which the Xbox leaves
++ * empty, so a project can tell them from the keyboard's or its own device's. */
++volatile int g_xbox_pad_mark;
++
+ /* The keyboard on port 0 (RECOMP_KEYBOARD=1) comes from keyboard.c, shared
+  * with the SDL backend; the GDI window in fb_present.c records the keys. */
+ 
+@@ -161,6 +166,11 @@
+     pState->Gamepad.sThumbRX = xi_state.Gamepad.sThumbRX;
+     pState->Gamepad.sThumbRY = xi_state.Gamepad.sThumbRY;
+ 
++    if (g_xbox_pad_mark)
++        for (int i = 0; i < 8; i++)
++            if (pState->Gamepad.bAnalogButtons[i])
++                pState->Gamepad.wButtons |= (WORD)(0x100 << i);
++
+     if (dwPort == 0)
+         keyboard_merge(pState);
+ 

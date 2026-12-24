@@ -87,6 +87,7 @@ set(GAME_SOURCES
     src/am_ps2handling.c    # the Japanese PS2 handling (AM_HANDLING, wrappers in am_overrides.c)
     src/am_profiler.c       # RECOMP_PROFILE=1 sampling profiler
     src/am_smaa.c           # AM_AA=smaa: SMAA on the presented frame (external/smaa)
+    src/am_triggers.c       # a controller's triggers as analog accelerator and brake (AM_TRIGGERS)
     src/am_wheel.c          # racing wheels: steering, pedals, shifter, force feedback
     src/am_music.c          # custom music: the player's songs in place of the game's (music folder)
     src/am_music_dec.c      # its decoders (external/dr_libs, external/stb)

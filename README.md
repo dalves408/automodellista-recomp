@@ -539,6 +539,12 @@ triggers (analog) and rumble are supported. The log shows
 must sit next to the exe; the build copies it there. To go back to XInput,
 configure with `-DAM_INPUT_SDL3=OFF`.
 
+**Analog gas and brake.** The game drives with A and X, on or off, and shifts with the triggers. With **triggers**
+set to *gas and brake* (F1 menu or Config, *controls* page; `AM_TRIGGERS=drive`) the right trigger is the accelerator
+and the left one the brake, both analog, and A and X shift up and down. It works for every controller and with both
+car handlings, changes at once and leaves the menus, the keyboard and a racing wheel as they are. The default, *shift
+gears* (`shift`), is the game's own.
+
 A racing wheel drives the first controller, alongside any pad or the keyboard: [docs/wheels.md](docs/wheels.md)
 has the supported wheels, the `AM_WHEEL_*` settings and how to log what a wheel sends.
 
