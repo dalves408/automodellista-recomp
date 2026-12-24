@@ -1,0 +1,104 @@
+# The host's pads are opened when the USB model starts, before the title runs. Opened by the first report,
+# they held up the USB frames for about 50 ms, which is when XAPI cancels a control transfer (the rare hang
+# at the start on Linux; see sub_002B827E in src/am_overrides.c). HcInterruptStatus changes are atomic.
+# Named to apply last.
+diff --git a/src/usb/ohci.c b/src/usb/ohci.c
+--- a/src/usb/ohci.c
++++ b/src/usb/ohci.c
+@@ -179,6 +179,17 @@
+ } OhciController;
+ 
+ static OhciController s_hc[2];
++
++/* HcInterruptStatus is set by the controller thread and cleared by the
++ * title's own threads: a plain |= or &= there could lose the other's bit. */
++static void ists_set(OhciController *hc, uint32_t bits)
++{
++    InterlockedOr((volatile LONG *)&hc->reg[HcInterruptStatus / 4], (LONG)bits);
++}
++static void ists_clear(OhciController *hc, uint32_t bits)
++{
++    InterlockedAnd((volatile LONG *)&hc->reg[HcInterruptStatus / 4], (LONG)~bits);
++}
+ /* Which controller carries the device, and so which one this thread services.
+  * XAPI numbers its four gamepad slots across both controllers, and which end
+  * it starts from decides whether a pad shows up as player 1 or player 3 --
+@@ -286,7 +297,7 @@
+                 wr32(hcca + HCCA_DONE_HEAD, 0);
+             hc->reg[HcDoneHead / 4] = 0;
+         }
+-        *r &= ~v;                       /* write 1 to clear                 */
++        ists_clear(hc, v);              /* write 1 to clear                 */
+         hc->ack_seq++;
+         return;
+ 
+@@ -357,7 +368,7 @@
+             if (*ps & PORT_CCS)
+                 *ps |= PORT_PES;
+             *ps |= PORT_PRSC;
+-            hc->reg[HcInterruptStatus / 4] |= INTR_RHSC;
++            ists_set(hc, INTR_RHSC);
+         }
+         return;
+     }
+@@ -779,7 +790,7 @@
+     if (hcca)
+         wr32(hcca + HCCA_DONE_HEAD, done_head);
+     hc->reg[HcDoneHead / 4] = done_head;
+-    hc->reg[HcInterruptStatus / 4] |= INTR_WDH;
++    ists_set(hc, INTR_WDH);
+ }
+ 
+ /* Both runners add to the caller's done queue rather than publishing their
+@@ -979,7 +990,7 @@
+     uint32_t enable = hc->reg[HcInterruptEnable / 4];
+     int claimed;
+ 
+-    hc->reg[HcInterruptStatus / 4] |= source;
++    ists_set(hc, source);
+ 
+     if (!(enable & INTR_MIE) || !(enable & source))
+         return;
+@@ -1127,7 +1138,7 @@
+             unsigned port = pspec ? (unsigned)atoi(pspec) : (s_ndp >= 4 ? 2u : 0u);
+             if (port >= s_ndp) port = s_ndp - 1u;
+             hc->reg[(HcRhPortStatus1 + port * 4) / 4] |= PORT_CCS | PORT_CSC;
+-            hc->reg[HcInterruptStatus / 4] |= INTR_RHSC;
++            ists_set(hc, INTR_RHSC);
+             plugged = 1;
+             s_plugged_pads = 1;
+             first_port = port;
+@@ -1145,7 +1156,7 @@
+             if (++settle > 50) {                 /* ~1 s after the last */
+                 unsigned port = (first_port + (unsigned)s_plugged_pads) % s_ndp;
+                 hc->reg[(HcRhPortStatus1 + port * 4) / 4] |= PORT_CCS | PORT_CSC;
+-                hc->reg[HcInterruptStatus / 4] |= INTR_RHSC;
++                ists_set(hc, INTR_RHSC);
+                 fprintf(stderr, "  [OHCI0] pad %d arriving on port %u%c",
+                         s_plugged_pads + 1, port + 1, 10);
+                 fflush(stderr);
+@@ -1177,7 +1188,7 @@
+              * controller zeroes, so a dword write is what hardware does. */
+             if (hcca)
+                 wr32(hcca + 0x80, hc->reg[HcFmNumber / 4]);
+-            hc->reg[HcInterruptStatus / 4] |= INTR_SF;
++            ists_set(hc, INTR_SF);
+         }
+ 
+         /* Be the bus master. ControlListEnable in HcControl says the driver
+@@ -1382,6 +1393,15 @@
+     return;
+ #endif
+ 
++    /* Open the host's pads now, before the title runs. Left to the first
++     * report, it happened on the controller thread: some 50 ms with no USB
++     * frame, and XAPI gives a control transfer 50 ms before it cancels it. */
++    {
++        XBOX_INPUT_STATE st;
++        xbox_InputInit();
++        xbox_InputGetState(0, &st);
++    }
++
+     ohci_reset(&s_hc[0], XBOX_OHCI0_BASE, 0);
+     ohci_reset(&s_hc[1], XBOX_OHCI1_BASE, 1);
+ 

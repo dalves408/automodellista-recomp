@@ -423,3 +423,42 @@ extern void sub_000D12A0_gen(void);
 void sub_000D12A0(void) { if (!am_ps2h_rpm_for_speed()) sub_000D12A0_gen(); }
 extern void sub_000D5580_gen(void);
 void sub_000D5580(void) { if (!am_ps2h_gear_down()) sub_000D5580_gen(); }
+
+/* ── The USB driver's cancel (XPP, guest 0x002B827E) ────────────────────
+ *
+ * The game gives a request to the controller 50 ms, then cancels it and
+ * waits for the cancel to finish. The original raises the IRQL and goes on
+ * without looking whether the request completed in the meantime: it pauses
+ * the endpoint, and if the finished request is reused for another endpoint
+ * before the clean-up, the wrong one is resumed. The game then hung before its
+ * first picture (some Linux starts: opening the pads held USB up for 50 ms).
+ *
+ * So raise first, which also runs a completion that is already queued, and
+ * leave a completed request alone: its completion routine has run. The flags
+ * at +0x22 are 2 from the submit on, and gain 8 only when it completes.
+ *
+ * stdcall (controller, request); the result is the original's "pending". */
+#define eax g_eax                       /* the call macro names it */
+extern void sub_002B827E_gen(void);
+void sub_002B827E(void)
+{
+    uint32_t request = MEM32(g_esp + 8);
+    uint32_t saved = g_esp, old;
+
+    PUSH32(g_esp, 0x002B829Bu);
+    RECOMP_ICALL_SAFE_AT(MEM32(0x002BC16Cu), saved, 0x002B8295u);   /* KeRaiseIrqlToDpcLevel */
+    old = LO8(g_eax);
+    if (MEM8(request + 0x22) & 8) {
+        g_eax = 0x40020000u;
+        g_esp += 12;                    /* ret 8 */
+    } else {
+        sub_002B827E_gen();
+    }
+    request = g_eax;
+    saved = g_esp;
+    g_ecx = old;
+    PUSH32(g_esp, 0x002B832Du);
+    RECOMP_ICALL_SAFE_AT(MEM32(0x002BC168u), saved, 0x002B8327u);   /* KfLowerIrql */
+    g_eax = request;
+}
+#undef eax

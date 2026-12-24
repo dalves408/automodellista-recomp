@@ -29,7 +29,9 @@
 #                                    pieces of other files (custom music, src/am_music.c); named to
 #                                    apply last
 #   xboxrecomp-zzzzzzzzzz-pad-mark.patch  a pad's own buttons marked, so its triggers can be the pedals
-#                                    (g_xbox_pad_mark, src/am_triggers.c); applies last
+#                                    (g_xbox_pad_mark, src/am_triggers.c)
+#   xboxrecomp-zzzzzzzzzzz-pads-before-usb.patch  the host's pads opened before the title runs, and atomic
+#                                    HcInterruptStatus (the rare hang at the start on Linux); applies last
 # Run once after cloning / `git submodule update --init`. Safe to re-run:
 # each patch is skipped if already applied.
 #
