@@ -326,6 +326,12 @@ static int file_size(int fd, unsigned long long *size)
 
 /* strict: the file must be right as it is (a game folder kept without copying); else a clean XBE is right too (a
  * source folder: it gets the media patch as it is copied). */
+/* The disc image by name; Android's setup screen has it as an open descriptor (src/android/am_import_jni.c). */
+#ifndef AM_SOURCE_OPEN
+#define AM_SOURCE_OPEN(p)       open(p, O_RDONLY)
+#define AM_SOURCE_STAT(p, st)   stat(p, st)
+#endif
+
 static int file_ok(const char *path, int i, int count, int strict)
 {
     int f = open(path, O_RDONLY), ok = 0;
@@ -442,7 +448,7 @@ static int import_image(const char *source)
     unsigned long long rs;
     unsigned rsz;
     int i, missing = 0, x = manifest_xbe();
-    g_img = open(source, O_RDONLY);
+    g_img = AM_SOURCE_OPEN(source);
     if (g_img < 0) { printf("ERROR The disc image could not be opened.\n"); return 2; }
 #ifdef POSIX_FADV_SEQUENTIAL
     posix_fadvise(g_img, 0, 0, POSIX_FADV_SEQUENTIAL);
@@ -598,7 +604,7 @@ static int run_import(const char *source, const char *dest, const char *reuse)
     for (i = 0; i < MANIFEST_COUNT; i++) g_total += MANIFEST[i].size;
     progress();
     if (reuse) reuse_existing(reuse);
-    if (stat(source, &st)) { printf("ERROR The disc image or folder was not found.\n"); return 2; }
+    if (AM_SOURCE_STAT(source, &st)) { printf("ERROR The disc image or folder was not found.\n"); return 2; }
     i = S_ISDIR(st.st_mode) ? import_folder(source) : import_image(source);
     if (!i) { g_done = g_total; progress(); }
     return i;

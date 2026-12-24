@@ -407,11 +407,21 @@ static VkFormat vkfmt(DXGI_FORMAT f)
     case DXGI_FORMAT_BC6H_UF16:           return VK_FORMAT_BC6H_UFLOAT_BLOCK;
     case DXGI_FORMAT_BC7_UNORM:           return VK_FORMAT_BC7_UNORM_BLOCK;
     case DXGI_FORMAT_BC7_UNORM_SRGB:      return VK_FORMAT_BC7_SRGB_BLOCK;
+    case DXGI_FORMAT_ASTC_4X4_UNORM:      return VK_FORMAT_ASTC_4x4_UNORM_BLOCK;
+    case DXGI_FORMAT_ASTC_5X5_UNORM:      return VK_FORMAT_ASTC_5x5_UNORM_BLOCK;
+    case DXGI_FORMAT_ASTC_6X6_UNORM:      return VK_FORMAT_ASTC_6x6_UNORM_BLOCK;
+    case DXGI_FORMAT_ASTC_8X8_UNORM:      return VK_FORMAT_ASTC_8x8_UNORM_BLOCK;
     default:                              return VK_FORMAT_UNDEFINED;
     }
 }
 
-/* Bytes per texel, or per 4x4 block for the BC formats (*block = 4). */
+static int is_astc(DXGI_FORMAT f)
+{
+    return f == DXGI_FORMAT_ASTC_4X4_UNORM || f == DXGI_FORMAT_ASTC_5X5_UNORM || f == DXGI_FORMAT_ASTC_6X6_UNORM
+        || f == DXGI_FORMAT_ASTC_8X8_UNORM;
+}
+
+/* Bytes per texel, or per block for the BC (4x4) and ASTC formats (*block: its side). */
 static uint32_t fmt_bytes(DXGI_FORMAT f, uint32_t *block)
 {
     *block = 1;
@@ -426,6 +436,10 @@ static uint32_t fmt_bytes(DXGI_FORMAT f, uint32_t *block)
     case DXGI_FORMAT_BC3_UNORM_SRGB: case DXGI_FORMAT_BC5_UNORM: case DXGI_FORMAT_BC6H_UF16:
     case DXGI_FORMAT_BC7_UNORM: case DXGI_FORMAT_BC7_UNORM_SRGB:
         *block = 4; return 16;
+    case DXGI_FORMAT_ASTC_4X4_UNORM: *block = 4; return 16;
+    case DXGI_FORMAT_ASTC_5X5_UNORM: *block = 5; return 16;
+    case DXGI_FORMAT_ASTC_6X6_UNORM: *block = 6; return 16;
+    case DXGI_FORMAT_ASTC_8X8_UNORM: *block = 8; return 16;
     default: return 4;
     }
 }
@@ -483,10 +497,25 @@ static void rec(void)
     s_draws_since_submit = 0;
 }
 
+/* AM_VK_PASSES=N: every N-th frame's passes on stderr (size, what is loaded or cleared, draws). */
+static int      s_pt_every = -1;
+static int      s_pt_on;
+static unsigned s_pt_draws, s_pt_frame, s_pt_idx;
+
+static void passes_frame(void)
+{
+    if (s_pt_every < 0) { const char *e = getenv("AM_VK_PASSES"); s_pt_every = e ? atoi(e) : 0; }
+    if (s_pt_every <= 0) return;
+    s_pt_on = ++s_pt_frame % (unsigned)s_pt_every == 0;
+    if (s_pt_on) fprintf(stderr, "[PASS] ---- frame %u\n", s_pt_frame);
+}
+
 static void end_pass(void)
 {
     if (!P.open) return;
     am_vk_end_pass(am_vk.cmd);
+    if (s_pt_on) fprintf(stderr, "[PASS]   %u draws, %u vertices\n", s_pt_draws, s_pt_idx);
+    s_pt_draws = s_pt_idx = 0;
     P.open = 0;
 }
 
@@ -679,7 +708,7 @@ HRESULT am11_CreateTexture2D(AmDevice *d, const D3D11_TEXTURE2D_DESC *td, const 
     r->fmt = vkfmt(td->Format);
     r->ring_frame = ~0ull;
     bytes = fmt_bytes(td->Format, &block);
-    if (r->fmt == VK_FORMAT_UNDEFINED || (block == 4 && !am_vk.feat_bc)) { free(r); return E_INVALIDARG; }
+    if (r->fmt == VK_FORMAT_UNDEFINED || (block > 1 && !(is_astc(td->Format) ? am_vk.feat_astc : am_vk.feat_bc))) { free(r); return E_INVALIDARG; }
 
     if (td->Usage == D3D11_USAGE_STAGING) {   /* a CPU copy: a buffer */
         r->row_pitch = w * bytes;
@@ -1128,8 +1157,7 @@ HRESULT am11_CheckFeatureSupport(AmDevice *d, D3D11_FEATURE f, void *data, UINT 
         memset(o, 0, sizeof *o);
         o->ClearView = TRUE;
         o->MapNoOverwriteOnDynamicConstantBuffer = TRUE;
-        /* the vertex-program path: its shaders clip with SV_ClipDistance */
-        o->MapNoOverwriteOnDynamicBufferSRV = am_vk.feat_clip_distance ? TRUE : FALSE;
+        o->MapNoOverwriteOnDynamicBufferSRV = TRUE;     /* the vertex-program path */
         return S_OK;
     }
     return E_INVALIDARG;
@@ -1464,7 +1492,7 @@ static void copy_region(AmRes *dst, uint32_t dmip, uint32_t x, uint32_t y, AmRes
     if (src->backbuffer) {
         if (!am_vk_acquired()) return;
         simg = am_vk.sc_image[am_vk.image];
-        w = am_vk.extent.width; h = am_vk.extent.height;
+        w = am_vk.img_extent.width; h = am_vk.img_extent.height;
     } else simg = src->img;
     if (box) { sx = box->left; sy = box->top; w = box->right - box->left; h = box->bottom - box->top; }
     barrier(src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -1876,7 +1904,7 @@ static int begin_pass_for(AmView *rtv, AmView *dsv)
     if (cr->backbuffer) {
         if (!acquire_bb()) return 0;
         cv = am_vk.sc_view[am_vk.image];
-        w = am_vk.extent.width; h = am_vk.extent.height;
+        w = am_vk.img_extent.width; h = am_vk.img_extent.height;
     } else {
         cv = rtv->iv;
         w = cr->td.Width; h = cr->td.Height;
@@ -1916,6 +1944,9 @@ static int begin_pass_for(AmView *rtv, AmView *dsv)
     }
     cr->pend_c = 0;
     p.extent.width = w; p.extent.height = h;
+    if (s_pt_on)
+        fprintf(stderr, "[PASS] %s %p %ux%u %s, depth %p %s\n", cr->backbuffer ? "window" : "image", (void *)cr, w, h,
+                p.color_clear ? "clear" : "load", (void *)dr, !dr ? "-" : p.depth_clear ? "clear" : "load");
     am_vk_begin_pass(am_vk.cmd, &p);
     P.open = 1;
     P.cv = cv;
@@ -1973,6 +2004,13 @@ static int draw_prepare(int indexed)
     if (!E.vp) {
         VkViewport vp = C.vp;
         if (vp.width <= 0.0f || vp.height <= 0.0f) { vp.x = vp.y = 0; vp.width = (float)P.w; vp.height = (float)P.h; vp.maxDepth = 1; }
+        if (P.cres->backbuffer && am_vk.turn) {
+            VkViewport a = vp;
+            float W = (float)am_vk.extent.width, H = (float)am_vk.extent.height;
+            if (am_vk.turn == 90) { vp.x = H - a.y - a.height; vp.y = a.x; vp.width = a.height; vp.height = a.width; }
+            else if (am_vk.turn == 270) { vp.x = a.y; vp.y = W - a.x - a.width; vp.width = a.height; vp.height = a.width; }
+            else { vp.x = W - a.x - a.width; vp.y = H - a.y - a.height; }
+        }
         vkCmdSetViewport(am_vk.cmd, 0, 1, &vp);
         E.vp = 1;
     }
@@ -2026,6 +2064,7 @@ void am11_Draw(AmDevice *d, UINT n, UINT first)
     (void)d;
     if (!n || !draw_prepare(0)) return;
     vkCmdDraw(am_vk.cmd, n, 1, first, 0);
+    s_pt_draws++; s_pt_idx += n;
     maybe_flush();
 }
 
@@ -2034,6 +2073,7 @@ void am11_DrawIndexed(AmDevice *d, UINT n, UINT first, INT base)
     (void)d;
     if (!n || !draw_prepare(1)) return;
     vkCmdDrawIndexed(am_vk.cmd, n, 1, first, base, 0);
+    s_pt_draws++; s_pt_idx += n;
     maybe_flush();
 }
 
@@ -2153,6 +2193,14 @@ static void submit_now(int present)
     /* small buffers' ring copies belong to the slot just submitted */
 }
 
+/* How far the picture has to be turned as it is drawn into the window (am_vk.turn); this frame's image is had first,
+ * for that is when a turned tablet shows. */
+int am11_window_turn(void)
+{
+    if (!am_vk_acquired()) { rec(); if (!acquire_bb()) return 0; }
+    return am_vk.turn;
+}
+
 HRESULT am11_Present(AmSwap *s, UINT sync, UINT flags)
 {
     (void)s; (void)flags;
@@ -2162,6 +2210,7 @@ HRESULT am11_Present(AmSwap *s, UINT sync, UINT flags)
     if (am_vk_acquired()) {
         submit_now(1);
     } else submit_now(0);
+    passes_frame();
     return S_OK;
 }
 

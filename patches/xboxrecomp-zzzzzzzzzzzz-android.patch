@@ -1,0 +1,1057 @@
+# Android on ARM64: registers in one structure, voice and sample addresses found once, the sound unit's
+# maths vectorised, a software depth clear only when asked for, Tailscale peers learned from what they send,
+# on-screen controls added to the first pad. Named to apply after the others.
+--- a/src/apu/CMakeLists.txt
++++ b/src/apu/CMakeLists.txt
+@@ -22,6 +22,14 @@
+     ${CMAKE_CURRENT_SOURCE_DIR}/../nv2a
+ )
+ 
++# On ARM (a phone or tablet, on battery) the filters and the mix may be reordered and fused, so the compiler can run
++# them four samples at a time: the 31-tap HRTF filter was a sixth of all the game's work. Sound is not part of what
++# two consoles must agree on. Infinities and NaNs keep their meaning.
++if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
++    target_compile_options(xbox_apu PRIVATE -O3 -fassociative-math -fno-signed-zeros -fno-trapping-math
++                                            -fno-math-errno -ffp-contract=fast)
++endif()
++
+ if(MSVC)
+     target_compile_options(xbox_apu PRIVATE
+         /W3
+--- a/src/apu/apu_core.c
++++ b/src/apu/apu_core.c
+@@ -92,7 +92,8 @@
+ uint8_t *mcpx_apu_phys(uint64_t addr)
+ {
+     uint32_t a = (uint32_t)addr & 0x0FFFFFFFu;
+-    uint32_t alias = xbox_PhysRamAlias();
++    static uint32_t s_alias;            /* it does not change once it is there */
++    uint32_t alias = s_alias ? s_alias : (s_alias = xbox_PhysRamAlias());
+     /* A heap page's name: its alias in the first RAM mirror
+      * (xbox_PhysRamName), so it is RAM whatever the window holds at the same
+      * offset. Before the 64 MB case, which would read a 128 MB map's alias as
+@@ -1125,10 +1126,21 @@
+                            - (int64_t)k * d->pace_span_us / 8;
+ }
+ 
++/* The sound hardware stands still while set (a phone app off the screen): no
++ * frames, no interrupts. The host sets it only with the title's vblanks held
++ * (xbox_VblankHold), so the title is not waiting for sound. */
++volatile int g_mcpx_apu_hold;
++
+ static void throttle(MCPXAPUState *d)
+ {
+     int64_t start_us = qemu_clock_get_us(QEMU_CLOCK_REALTIME);
+ 
++    if (g_mcpx_apu_hold) {
++        while (g_mcpx_apu_hold && !d->pause_requested)
++            qemu_cond_timedwait(&d->cond, &d->lock, 50);
++        d->next_frame_time_us = 0;          /* restart the schedule */
++    }
++
+     while (!d->pause_requested) {
+         int64_t wait_us = mcpx_apu_pace_step(
+             d, qemu_clock_get_us(QEMU_CLOCK_REALTIME));
+--- a/src/apu/apu_sdl2.c
++++ b/src/apu/apu_sdl2.c
+@@ -222,6 +222,14 @@
+     return (int)(bytes / (SDLA_CHANNELS * sizeof(int16_t)));
+ }
+ 
++/* The device stopped or going again (a phone app off the screen). Stopped,
++ * the queue stays full, so the frame thread waits on it as on a pause. */
++void xa2_device_hold(int on)
++{
++    if (!g_initialized || !g_dev) return;
++    if (on) SDL_PauseAudioStreamDevice(g_dev); else SDL_ResumeAudioStreamDevice(g_dev);
++}
++
+ void xa2_expect_drain(void)
+ {
+     g_dry = 1;
+--- a/src/apu/apu_state.h
++++ b/src/apu/apu_state.h
+@@ -244,9 +244,39 @@
+     }
+ }
+ 
++/* The coefficients glide to a new direction's by 1 % a sample. On ARM (a
++ * phone or tablet, on battery) by the same amount every fourth sample, and
++ * not at all once they have arrived: the glide cost as much as the filter. */
++#if defined(__aarch64__)
++#define HRTF_STEP_EVERY 4
++#define HRTF_STEP_ALPHA 0.03940399f     /* 1 - 0.99^4 */
++#else
++#define HRTF_STEP_EVERY 1
++#define HRTF_STEP_ALPHA HRTF_PARAM_SMOOTH_ALPHA
++#endif
++
+ static inline float hrtf_filter_smooth_param(float cur, float tar) {
+-    return cur + HRTF_PARAM_SMOOTH_ALPHA * (tar - cur);
++    return cur + HRTF_STEP_ALPHA * (tar - cur);
++}
++
++#if defined(__aarch64__)
++/* Arrived: within a millionth, which is then taken as there. */
++static inline int hrtf_filter_settled(HrtfFilter *f) {
++    float far = fabsf(f->itd_tar - f->itd_cur);
++    for (int ch = 0; ch < 2; ch++)
++        for (int k = 0; k < HRTF_NUM_TAPS; k++) {
++            float e = fabsf(f->ch[ch].hrir_coeff_tar[k] - f->ch[ch].hrir_coeff_cur[k]);
++            far = e > far ? e : far;
++        }
++    if (far > 1e-6f) return 0;
++    f->itd_cur = f->itd_tar;
++    for (int ch = 0; ch < 2; ch++)
++        memcpy(f->ch[ch].hrir_coeff_cur, f->ch[ch].hrir_coeff_tar, sizeof f->ch[ch].hrir_coeff_cur);
++    return 1;
+ }
++#else
++static inline int hrtf_filter_settled(HrtfFilter *f) { (void)f; return 0; }
++#endif
+ 
+ static inline void hrtf_filter_step_parameters(HrtfFilter *f) {
+     for (int ch = 0; ch < 2; ch++) {
+@@ -268,8 +298,10 @@
+ static inline void hrtf_filter_process(HrtfFilter *f,
+                                        float in[][2],
+                                        float out[][2]) {
++    const int settled = hrtf_filter_settled(f);
+     for (int n = 0; n < HRTF_SAMPLES_PER_FRAME; n++) {
+-        hrtf_filter_step_parameters(f);
++        if (!settled && n % HRTF_STEP_EVERY == 0)
++            hrtf_filter_step_parameters(f);
+         for (int ch = 0; ch < 2; ch++) {
+             float *buf = f->ch[ch].buf;
+             const float *coeff = f->ch[ch].hrir_coeff_cur;
+--- a/src/apu/apu_vp.c
++++ b/src/apu/apu_vp.c
+@@ -133,11 +133,40 @@
+  * Voice register accessors (read/write voice struct in RAM)
+  * ============================================================ */
+ 
++/* Where the voice array is on the host: found once a frame, not for each of
++ * the forty fields a voice reads. Physically it is one run (the hardware
++ * takes a base address); taken only if it is one run here too. */
++static struct { hwaddr base; uint8_t *host; } s_varray[2];
++static volatile LONG s_varray_at;           /* the one in use */
++
++static void voice_array_find(MCPXAPUState *d)
++{
++    hwaddr base = d->regs[NV_PAPU_VPVADDR];
++    uint8_t *host = mcpx_apu_phys(base);
++    LONG at = s_varray_at;
++    for (uint32_t o = 0; host && o < MCPX_HW_MAX_VOICES * NV_PAVS_SIZE; o += 4096)
++        if (mcpx_apu_phys(base + o) != host + o) host = NULL;
++    if (host && mcpx_apu_phys(base + MCPX_HW_MAX_VOICES * NV_PAVS_SIZE - 4)
++                != host + MCPX_HW_MAX_VOICES * NV_PAVS_SIZE - 4) host = NULL;
++    if (s_varray[at].base == base && s_varray[at].host == host) return;
++    s_varray[at ^ 1].base = base;
++    s_varray[at ^ 1].host = host;
++    InterlockedExchange(&s_varray_at, at ^ 1);
++}
++
++static inline uint8_t *voice_field(MCPXAPUState *d, uint16_t v, hwaddr offset)
++{
++    hwaddr base = d->regs[NV_PAPU_VPVADDR];
++    LONG at = s_varray_at;
++    if (s_varray[at].host && s_varray[at].base == base && v < MCPX_HW_MAX_VOICES)
++        return s_varray[at].host + v * NV_PAVS_SIZE + offset;
++    return mcpx_apu_phys(base + v * NV_PAVS_SIZE + offset);
++}
++
+ static uint32_t voice_get_mask(MCPXAPUState *d, uint16_t voice_handle,
+                                hwaddr offset, uint32_t mask)
+ {
+-    hwaddr voice = d->regs[NV_PAPU_VPVADDR] + voice_handle * NV_PAVS_SIZE;
+-    return (ldl_le_phys(address_space_memory, voice + offset) & mask) >>
++    return (*(const uint32_t *)voice_field(d, voice_handle, offset) & mask) >>
+            ctz32(mask);
+ }
+ 
+@@ -152,8 +181,7 @@
+ static void voice_set_mask(MCPXAPUState *d, uint16_t voice_handle,
+                            hwaddr offset, uint32_t mask, uint32_t val)
+ {
+-    hwaddr voice = d->regs[NV_PAPU_VPVADDR] + voice_handle * NV_PAVS_SIZE;
+-    volatile LONG *p = (volatile LONG *)mcpx_apu_phys(voice + offset);
++    volatile LONG *p = (volatile LONG *)voice_field(d, voice_handle, offset);
+     LONG old, upd;
+ 
+     do {
+@@ -1251,6 +1279,11 @@
+ 
+     int sample_count = 0;
+     hwaddr stat_addr = 0;
++    uint32_t sge_page = 0xFFFFFFFFu;            /* the buffer page last looked up, */
++    hwaddr sge_phys = 0, page_addr = 0;         /* its physical address, */
++    const uint8_t *page_host = NULL;            /* and where that is here */
++    extern uint32_t xbox_PhysRamAlias(void);
++    const bool paged = xbox_PhysRamAlias() != 0;
+     for (; (sample_count < num_samples_requested) && (cbo <= ebo);
+          sample_count++, cbo++) {
+         if (sample_count == 0 && s_vstat_on != 0) {
+@@ -1297,10 +1330,33 @@
+                 addr = segment_offset + cbo * block_size;
+             } else {
+                 uint32_t linear_addr = ba + cbo * (uint32_t)block_size;
+-                addr = get_data_ptr(d->regs[NV_PAPU_VPSGEADDR], 0xFFFFFFFF,
+-                                    linear_addr);
++                if (sge_page != linear_addr / TARGET_PAGE_SIZE) {
++                    sge_page = linear_addr / TARGET_PAGE_SIZE;
++                    sge_phys = get_data_ptr(d->regs[NV_PAPU_VPSGEADDR],
++                                            0xFFFFFFFF, sge_page * TARGET_PAGE_SIZE);
++                }
++                addr = sge_phys + linear_addr % TARGET_PAGE_SIZE;
+             }
+ 
++            /* Physical memory is whole pages, so the page's host address
++             * serves every sample in it: looking each one up was a tenth of
++             * this thread. Only with heap pages under their own names
++             * (xbox_PhysRamAlias), where all of a page is one memory. */
++            const uint8_t *host = NULL;
++            if (paged && (addr & 4095u) + container_size * channels <= 4096u) {
++                if (!page_host || (addr & ~(hwaddr)4095u) != page_addr) {
++                    page_addr = addr & ~(hwaddr)4095u;
++                    page_host = mcpx_apu_phys(page_addr);
++                }
++                host = page_host + (addr & 4095u);
++            }
++            if (host && sample_size == NV_PAVS_VOICE_CFG_FMT_SAMPLE_SIZE_S16) {
++                for (unsigned int channel = 0; channel < channels; channel++) {
++                    int16_t s16;
++                    memcpy(&s16, host + channel * container_size, 2);
++                    samples[sample_count][channel] = int16_to_float(s16);
++                }
++            } else
+             for (unsigned int channel = 0; channel < channels; channel++) {
+                 uint32_t ival;
+                 float fval;
+@@ -1600,6 +1656,17 @@
+ 
+     if (voice_should_mute(v)) return;
+ 
++    /* Silent this frame and the last: nothing to filter or mix. (Its volume
++     * ramps up from zero when it is heard again, over the filters' short
++     * memory of what came before.) */
++    if (d->vp.filters[v].gain_valid && d->monitor.point != MCPX_APU_DEBUG_MON_VP) {
++        bool heard = false;
++        for (int b = 0; b < 8 && !heard; b++)
++            heard = d->vp.filters[v].gain_prev[b] != 0.0f
++                 || (ea_value > 0.0f && (vol[b] & 0xFFF) != 0xFFF);
++        if (!heard) return;
++    }
++
+     /* Low-pass filter */
+     int fmode = voice_get_mask(d, v, NV_PAVS_VOICE_CFG_MISC,
+                                NV_PAVS_VOICE_CFG_MISC_FMODE);
+@@ -1734,6 +1801,7 @@
+     uint16_t first_idle = 0xFFFF, next_idle = 0xFFFF;
+     bool past_last = d->vp.idle_trap_last == 0xFFFF;
+ 
++    voice_array_find(d);
+     memset(d->vp.sample_buf, 0, sizeof(d->vp.sample_buf));
+ 
+     for (int list = 0; list < 3; list++) {
+--- a/src/input/sdl3_pad.c
++++ b/src/input/sdl3_pad.c
+@@ -32,6 +32,10 @@
+  * opened as pads, even when SDL has a gamepad mapping for them. */
+ int (*g_sdl3pad_skip)(unsigned int joystick_id);
+ 
++/* On-screen controls a project draws: adds what they hold to the first
++ * controller, plugged in or not. 0: they are not in use. */
++int (*g_sdl3pad_touch)(XINPUT_GAMEPAD *pad);
++
+ static void start_locked(void)
+ {
+     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+@@ -144,9 +148,10 @@
+     if (port >= NPADS || !st)
+         return ERROR_BAD_ARGUMENTS;
+     AcquireSRWLockExclusive(&s_lock);
+-    if (ready_locked() && (g = s_pad[port]) != NULL) {
++    memset(&x, 0, sizeof x);
++    if (ready_locked() && ((g = s_pad[port]) != NULL || (port == 0 && g_sdl3pad_touch && g_sdl3pad_touch(&x)))) {
+         WORD b = 0;
+-        memset(&x, 0, sizeof x);
++        if (g) {
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP))        b |= XINPUT_GAMEPAD_DPAD_UP;
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_DOWN))      b |= XINPUT_GAMEPAD_DPAD_DOWN;
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT))      b |= XINPUT_GAMEPAD_DPAD_LEFT;
+@@ -163,13 +168,15 @@
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_WEST))           b |= XINPUT_GAMEPAD_X;
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_NORTH))          b |= XINPUT_GAMEPAD_Y;
+         /* Guide, touchpad, misc and paddles are left out on purpose. */
+-        x.wButtons = b;
++        x.wButtons |= b;
+         x.bLeftTrigger  = trigger(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
+         x.bRightTrigger = trigger(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+         x.sThumbLX = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX);
+         x.sThumbLY = flip_y(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY));
+         x.sThumbRX = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX);
+         x.sThumbRY = flip_y(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY));
++        if (port == 0 && g_sdl3pad_touch) g_sdl3pad_touch(&x);
++        }
+         if (memcmp(&x, &s_last[port], sizeof x) != 0) {   /* XInput's rule: new number on change */
+             s_last[port] = x;
+             s_packet[port]++;
+--- a/src/kernel/nv2a_pb_exec.c
++++ b/src/kernel/nv2a_pb_exec.c
+@@ -2362,7 +2362,7 @@
+  * the title does reads it back, so a float buffer per zeta offset is enough. */
+ #define NV_ZBUF_W 1280   /* 640x480 at 2x2 anti-aliasing */
+ #define NV_ZBUF_H 1024
+-static struct { uint32_t offset; float *z; } s_zbufs[4];
++static struct { uint32_t offset; int used, pending; float fill; float *z; } s_zbufs[4];
+ static int s_ftrace;            /* frame trace: 0 idle, 2 tracing, 3 done */
+ static int s_zbuf_next;
+ 
+@@ -2374,34 +2374,44 @@
+                    : (float)(s_gpu.zstencil_clear >> 8);
+ }
+ 
+-static float *zbuf_current(int create)
++static int zbuf_slot(void)
+ {
+     int i;
+-    size_t k;
+-
+     for (i = 0; i < 4; i++)
+-        if (s_zbufs[i].z && s_zbufs[i].offset == s_gpu.zeta_offset)
+-            return s_zbufs[i].z;
+-    if (!create)
+-        return NULL;
++        if (s_zbufs[i].used && s_zbufs[i].offset == s_gpu.zeta_offset)
++            return i;
+     i = s_zbuf_next++ & 3;
+-    if (!s_zbufs[i].z)
+-        s_zbufs[i].z = (float *)malloc(sizeof(float) * NV_ZBUF_W * NV_ZBUF_H);
+-    if (!s_zbufs[i].z)
+-        return NULL;
++    s_zbufs[i].used = 1;
+     s_zbufs[i].offset = s_gpu.zeta_offset;
+-    for (k = 0; k < (size_t)NV_ZBUF_W * NV_ZBUF_H; k++)
+-        s_zbufs[i].z[k] = 3.4e38f;
+-    return s_zbufs[i].z;
++    s_zbufs[i].pending = 1;
++    s_zbufs[i].fill = 3.4e38f;
++    return i;
+ }
+ 
+-static void zbuf_clear(void)
++/* The buffer to draw with. */
++static float *zbuf_current(void)
+ {
+-    float *z = zbuf_current(1), v = zclear_value();
++    int i = zbuf_slot();
+     size_t k;
+-    if (z)
++    if (!s_zbufs[i].z)
++        s_zbufs[i].z = (float *)malloc(sizeof(float) * NV_ZBUF_W * NV_ZBUF_H);
++    if (s_zbufs[i].z && s_zbufs[i].pending) {
++        float *z = s_zbufs[i].z, v = s_zbufs[i].fill;
+         for (k = 0; k < (size_t)NV_ZBUF_W * NV_ZBUF_H; k++)
+             z[k] = v;
++        s_zbufs[i].pending = 0;
++    }
++    return s_zbufs[i].z;
++}
++
++/* Only noted: zbuf_current writes it when a triangle is next rasterised here.
++ * With a GPU back end that is never, and writing 5 MB for each clear took a
++ * quarter of this thread's time on a tablet. */
++static void zbuf_clear(void)
++{
++    int i = zbuf_slot();
++    s_zbufs[i].pending = 1;
++    s_zbufs[i].fill = zclear_value();
+ }
+ 
+ static int depth_pass(float z, float stored)
+@@ -3165,7 +3175,7 @@
+     if (!surface_begin_batch(T.mem))
+         return;
+     if (s_gpu.depth_test || s_gpu.depth_mask)
+-        T.zb = zbuf_current(1);
++        T.zb = zbuf_current();
+     if (tex_size_from_format(s_gpu.texs[0].color)) {
+         su = (float)s_gpu.texs[0].width;
+         sv = (float)s_gpu.texs[0].height;
+@@ -3498,7 +3508,10 @@
+ {
+     enum { HB = 131072 };
+     static float (*inputs)[4];
+-    static uint32_t *tris, *cidx, *slot_of, *key, *tag, gen;
++    static uint32_t *tris, *cidx, gen;
++    static struct { uint32_t gen, key, slot; } *seen;
++    uint32_t lo, hi;
++    int direct;
+     static int on = -1, near_z = -1;
+     const uint32_t n = s_gpu.idx_count;
+     const uint32_t (*words)[4];
+@@ -3528,10 +3541,8 @@
+         inputs  = (float (*)[4])malloc((size_t)NV_MAX_INDICES * NV2A_VSH_INPUTS * sizeof *inputs);
+         tris    = (uint32_t *)malloc((size_t)NV_MAX_INDICES * 6 * sizeof *tris);
+         cidx    = (uint32_t *)malloc((size_t)NV_MAX_INDICES * sizeof *cidx);
+-        slot_of = (uint32_t *)malloc(HB * sizeof *slot_of);
+-        key     = (uint32_t *)malloc(HB * sizeof *key);
+-        tag     = (uint32_t *)calloc(HB, sizeof *tag);
+-        if (!inputs || !tris || !cidx || !slot_of || !key || !tag) {
++        seen    = calloc(HB, sizeof *seen);
++        if (!inputs || !tris || !cidx || !seen) {
+             free(inputs); inputs = NULL;
+             return 0;
+         }
+@@ -3539,16 +3550,24 @@
+     for (a = 0, nin = 0; a < NV2A_VSH_INPUTS; a++)
+         if (mask >> a & 1)
+             order[nin++] = (uint8_t)a;
+-    if (++gen == 0) { memset(tag, 0, HB * sizeof *tag); gen = 1; }
++    if (++gen == 0) { memset(seen, 0, HB * sizeof *seen); gen = 1; }
+ 
+-    /* Distinct indices -> compact vertex slots (open addressing). */
++    /* Distinct indices -> compact vertex slots. A batch's indices sit close
++     * together, so an index less the lowest is its own place in the table and
++     * neighbours share cache lines; hashed (open addressing, for a batch
++     * spread wider than the table) every one was a cache miss. */
++    for (lo = hi = s_gpu.idx[0], i = 1; i < n; i++) {
++        if (s_gpu.idx[i] < lo) lo = s_gpu.idx[i];
++        if (s_gpu.idx[i] > hi) hi = s_gpu.idx[i];
++    }
++    direct = hi - lo < HB;
+     for (i = 0; i < n; i++) {
+-        uint32_t ix = s_gpu.idx[i], h = (ix * 2654435761u) >> 15, k;
+-        while (tag[h] == gen && key[h] != ix)
++        uint32_t ix = s_gpu.idx[i], h = direct ? ix - lo : (ix * 2654435761u) >> 15, k;
++        while (seen[h].gen == gen && seen[h].key != ix)
+             h = (h + 1) & (HB - 1);
+-        if (tag[h] != gen) {
++        if (seen[h].gen != gen) {
+             float (*row)[4] = &inputs[(size_t)nverts * nin];
+-            tag[h] = gen; key[h] = ix; slot_of[h] = nverts++;
++            seen[h].gen = gen; seen[h].key = ix; seen[h].slot = nverts++;
+             for (k = 0; k < nin; k++) {
+                 a = order[k];
+                 if (!s_gpu.attr[a].size && a < NV_VERTEX_ATTRS)
+@@ -3557,7 +3576,7 @@
+                     fetch_attr(&s_gpu.attr[a], ix, row[k]);
+             }
+         }
+-        cidx[i] = slot_of[h];
++        cidx[i] = seen[h].slot;
+     }
+ 
+     /* Triangles, as raster_batch_program assembles them. */
+--- a/src/kernel/nvnet.c
++++ b/src/kernel/nvnet.c
+@@ -30,9 +30,13 @@
+ 
+ extern ptrdiff_t xbox_GetMemoryOffset(void);
+ 
+-#if defined(_WIN32) || (defined(__x86_64__) && defined(__linux__))
++#if defined(_WIN32) || ((defined(__x86_64__) || defined(__aarch64__)) && defined(__linux__))
+ #if !defined(_WIN32)
++#if defined(__aarch64__)
++#include "../platform/mmio_decode_a64.h"
++#else
+ #include "../platform/mmio_decode_x86_64.h"
++#endif
+ #include <unistd.h>
+ #endif
+ 
+@@ -667,12 +671,16 @@
+         return 0;
+ #if defined(_WIN32)
+     ok = mmio_emulate((PCONTEXT)ctx, va - NIC_BASE, NULL, nic_read, nic_write);
++#elif defined(__aarch64__)
++    ok = mmio_emulate_a64((ucontext_t *)ctx, va - NIC_BASE, NULL, nic_read, nic_write);
+ #else
+     ok = mmio_emulate_x86_64((ucontext_t *)ctx, va - NIC_BASE, NULL, nic_read, nic_write);
+ #endif
+     if (!ok && s_undecoded++ < 20) {
+ #if defined(_WIN32)
+         const uint8_t *ip = (const uint8_t *)((PCONTEXT)ctx)->Rip;
++#elif defined(__aarch64__)
++        const uint8_t *ip = (const uint8_t *)(uintptr_t)A64_CTX_PC((ucontext_t *)ctx);
+ #else
+         const uint8_t *ip = (const uint8_t *)(uintptr_t)((ucontext_t *)ctx)->uc_mcontext.gregs[REG_RIP];
+ #endif
+--- a/src/kernel/nvnet_link.c
++++ b/src/kernel/nvnet_link.c
+@@ -314,6 +314,10 @@
+ static void ts_seen(int up)
+ {
+     LONG was = InterlockedExchange(&s_ts_up, up);
++#if defined(__ANDROID__)
++    (void)was;                                  /* no command to ask: peers are learned (nvlink_recv) */
++    return;
++#endif
+     if (!up || !s_ts_allowed)
+         return;
+     if (!s_ts_wake) {
+@@ -573,11 +577,14 @@
+     if (select((int)s_sock + 1, &rs, NULL, NULL, &tv) <= 0)
+         return 0;
+     int off = 4;
++    uint32_t peer = 0;
++    (void)peer;
+     s_last_xemu = 0;
+     {
+         struct sockaddr_in from;
+         int fl = sizeof from;
+         n = recvfrom(s_sock, buf, sizeof buf, 0, (struct sockaddr *)&from, &fl);
++        if (n > 0) peer = from.sin_addr.s_addr;
+         if (n >= 14 && s_xemu.sin_port && from.sin_port == s_xemu.sin_port &&
+             from.sin_addr.s_addr == s_xemu.sin_addr.s_addr && memcmp(buf, LINK_MAGIC, 4) != 0)
+             off = 0;                            /* xemu's udp backend: a bare frame */
+@@ -588,6 +595,22 @@
+     s_last_xemu = off == 0;
+     if (memcmp(buf + off + 6, s_mac, 6) == 0)   /* our own, looped back */
+         return 0;
++#if defined(__ANDROID__)
++    /* An app cannot ask Tailscale for its peers. But a PC in the same tailnet
++     * sends to every online device, this one too, so whoever is heard from an
++     * address of Tailscale's (100.64.0.0/10) is answered there. */
++    if (off && s_ts_allowed && (ntohl(peer) & 0xFFC00000u) == 0x64400000u) {
++        int k;
++        EnterCriticalSection(&s_ts_lock);
++        for (k = 0; k < s_ts_n && s_ts_ip[k] != peer; k++) ;
++        if (k == s_ts_n && k < TS_MAX_PEERS) {
++            s_ts_ip[s_ts_n++] = peer;
++            s_last_scan = GetTickCount() - 20000u;      /* a destination from the next frame sent */
++            fprintf(stderr, "  [NVNET] Tailscale: %d peer(s) heard\n", s_ts_n);
++        }
++        LeaveCriticalSection(&s_ts_lock);
++    }
++#endif
+     if (n > max) n = max;
+     memcpy(frame, buf + off, (size_t)n);
+     InterlockedExchange((volatile LONG *)&s_last_peer, (LONG)GetTickCount());
+--- a/src/kernel/xbox_memory_layout.c
++++ b/src/kernel/xbox_memory_layout.c
+@@ -27,6 +27,10 @@
+ #include <setjmp.h>
+ #if !defined(_WIN32)
+ #include <unistd.h>   /* _exit */
++#include <time.h>
++#if defined(__linux__)
++#include <sys/syscall.h>
++#endif
+ #endif
+ 
+ /* XBE header field offsets (per xboxdevwiki.net/Xbe) */
+@@ -95,6 +99,20 @@
+  * atomic: the slice is unmapped, then mapped again with MAP_FIXED_NOREPLACE,
+  * and another thread's mmap could land in between. The window's map then fails
+  * and says so, as it did before the span held it. */
++#if !defined(_WIN32)
++LPVOID xbox_MapOverReserved(HANDLE mapping, SIZE_T count, LPVOID addr);   /* win32_compat.c */
++/* Android: the window's slice is replaced in one step instead (no gap for another thread's mmap). */
++static int span_holds(void *addr, size_t size)
++{
++#if defined(__ANDROID__)
++    uintptr_t a = (uintptr_t)addr, lo = (uintptr_t)g_span_base;
++    return g_span_whole_window && a >= lo && a + size <= lo + g_span_size;
++#else
++    (void)addr; (void)size;
++    return 0;
++#endif
++}
++#endif
+ static void span_release_for(void *addr, size_t size)
+ {
+ #if !defined(_WIN32)
+@@ -287,6 +305,10 @@
+                                 NULL, 0);
+     }
+ #endif
++#if !defined(_WIN32)
++    if (span_holds(addr, size))
++        return xbox_MapOverReserved(mapping, size, addr);
++#endif
+     span_release_for(addr, size);
+     return MapViewOfFileEx(mapping, FILE_MAP_ALL_ACCESS, 0, 0, size, addr);
+ }
+@@ -307,6 +329,10 @@
+         return VirtualAlloc(addr, size, MEM_COMMIT, PAGE_READWRITE);
+     }
+ #endif
++#if !defined(_WIN32)
++    if (span_holds(addr, size))
++        return xbox_MapOverReserved(NULL, size, addr);
++#endif
+     span_release_for(addr, size);
+     return VirtualAlloc(addr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+ }
+@@ -1414,6 +1440,30 @@
+ }
+ 
+ static int s_nv2a_trace = 0;
++/* The title's thread writes a segment of commands and then DMA_PUT, plain stores both. x86 makes them visible to this
++ * thread in that order; ARM does not, and the walk could read a segment's old bytes. The generated code carries no
++ * barriers, so the reading side pays, once a kick: membarrier() runs a full barrier on every core running one of this
++ * process's threads, and what the title stored before the PUT just read is then visible. */
++#if defined(__aarch64__)
++#if defined(__linux__) && defined(__NR_membarrier)
++static void gpu_kick_fence(void)
++{
++    static int ready = -1;
++    if (ready < 0) {
++        ready = syscall(__NR_membarrier, 1 << 4, 0) == 0;      /* REGISTER_PRIVATE_EXPEDITED */
++        fprintf(stderr, "[NV2A] kick barrier: %s\n", ready ? "membarrier" : "this thread's only (no membarrier)");
++    }
++    if (ready)
++        syscall(__NR_membarrier, 1 << 3, 0);                   /* PRIVATE_EXPEDITED */
++    __atomic_thread_fence(__ATOMIC_SEQ_CST);
++}
++#else
++static void gpu_kick_fence(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
++#endif
++#else
++#define gpu_kick_fence() ((void)0)
++#endif
++
+ /* The per-kick DMA_PUT line, only on an explicit RECOMP_NV2A_TRACE. The
+  * executor sets s_nv2a_trace too, and a line plus an fflush per kick is
+  * hundreds of stderr writes a second on the thread the title waits on. */
+@@ -1631,6 +1681,7 @@
+             uint32_t put = *(volatile uint32_t *)((char *)regs + NV2A_USER_DMA_PUT);
+             if (!flip_held
+                     && (put != last_put || (now_ms - last_put_ms) > 2000)) {
++                gpu_kick_fence();
+                 /* Survey the segment the title just submitted, once. */
+                 {
+                     extern void nv2a_pb_scan(uint32_t);
+@@ -1735,6 +1786,9 @@
+                     volatile uint32_t *get =
+                         (volatile uint32_t *)((char *)regs
+                                               + NV2A_USER_DMA_GET);
++#if defined(__aarch64__)
++                    __atomic_thread_fence(__ATOMIC_SEQ_CST);   /* all reads of the segment before GET frees it */
++#endif
+                     *get = put;
+                     get_written = put;
+                 }
+@@ -1887,8 +1941,79 @@
+  * at is. Zero total means the image had no TLS directory. */
+ static uint32_t g_tls_template_va, g_tls_total, g_tls_thread_size = 64;
+ 
++#if defined(__ANDROID__) && defined(__aarch64__)
++/* The guest registers as one structure (RECOMP_REGS_STRUCT in
++ * recomp_types.h), each also under its own name. */
++struct RecompRegs {
++    uint32_t r_eax;
++    uint32_t r_ecx;
++    uint32_t r_edx;
++    uint32_t r_esp;
++    uint32_t r_ebx;
++    uint32_t r_esi;
++    uint32_t r_edi;
++    uint32_t r_ebp;
++    uint32_t r_seh_ebp;
++    uint32_t r_eflags;
++    uint32_t r_mxcsr;
++    int r_df;
++    int r_fp_top;
++    int r_fp_cmp;
++    uint16_t r_fp_control_word;
++    uint16_t r_fp_cc;
++    uint32_t r_pad;
++    double r_fp_stack[8];
++    uint32_t r_xmm[8][4];
++    uint64_t r_mm[8];
++} __attribute__((aligned(64)));
++RECOMP_TLS struct RecompRegs recomp_regs = { .r_eflags = 0x00000202u, .r_mxcsr = 0x1F80u,
++    .r_fp_control_word = 0x037Fu, .r_fp_cc = 0x4000 };
++#define REG_NAME(name, at) \
++    __asm__(".globl " #name "\n.type " #name ", %tls_object\n.set " #name ", recomp_regs + " #at "\n")
++REG_NAME(g_eax, 0);
++REG_NAME(g_ecx, 4);
++REG_NAME(g_edx, 8);
++REG_NAME(g_esp, 12);
++REG_NAME(g_ebx, 16);
++REG_NAME(g_esi, 20);
++REG_NAME(g_edi, 24);
++REG_NAME(g_ebp, 28);
++REG_NAME(g_seh_ebp, 32);
++REG_NAME(g_eflags, 36);
++REG_NAME(g_mxcsr, 40);
++REG_NAME(g_df, 44);
++REG_NAME(g_fp_top, 48);
++REG_NAME(g_fp_cmp, 52);
++REG_NAME(g_fp_control_word, 56);
++REG_NAME(g_fp_cc, 58);
++REG_NAME(g_fp_stack, 64);
++REG_NAME(g_xmm0, 128);
++REG_NAME(g_mm0, 256);
++REG_NAME(g_xmm1, 144);
++REG_NAME(g_mm1, 264);
++REG_NAME(g_xmm2, 160);
++REG_NAME(g_mm2, 272);
++REG_NAME(g_xmm3, 176);
++REG_NAME(g_mm3, 280);
++REG_NAME(g_xmm4, 192);
++REG_NAME(g_mm4, 288);
++REG_NAME(g_xmm5, 208);
++REG_NAME(g_mm5, 296);
++REG_NAME(g_xmm6, 224);
++REG_NAME(g_mm6, 304);
++REG_NAME(g_xmm7, 240);
++REG_NAME(g_mm7, 312);
++extern RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp, g_seh_ebp, g_eflags, g_mxcsr;
++extern RECOMP_TLS int g_df, g_fp_top, g_fp_cmp;
++extern RECOMP_TLS uint16_t g_fp_control_word, g_fp_cc;
++extern RECOMP_TLS double g_fp_stack[8];
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint32_t g_eax = 0, g_ecx = 0, g_edx = 0, g_esp = 0;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint32_t g_ebx = 0, g_esi = 0, g_edi = 0;
++#endif
+ 
+ #ifdef RECOMP_ABI_CHECK
+ /* Report a lifted function that returned without restoring ebx/esi/edi.
+@@ -1950,9 +2075,15 @@
+ #endif
+ 
+ /* SEH frame pointer bridge (see recomp_types.h for explanation) */
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint32_t g_seh_ebp = 0;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS double g_fp_stack[8];
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS int g_fp_top = 0;
++#endif
+ 
+ /* Set once at startup. The generated code reads it at the ret of every
+  * --force-return function, so it has to be cheap and it has to default to
+@@ -1961,10 +2092,18 @@
+ int g_force_return = 0;
+ /* x87 control and status. The reset default masks every exception and
+  * rounds to nearest, which is what the CRT expects before _control87. */
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint16_t g_fp_control_word = 0x037Fu;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint32_t g_mxcsr = 0x1F80u;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS int g_fp_cmp = 0;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint16_t g_fp_cc = 0x4000;
++#endif
+ 
+ /* Defined below, with the other guest registers. */
+ extern RECOMP_TLS uint32_t g_ebp;
+@@ -2676,13 +2815,23 @@
+ }
+ 
+ /* SSE. 128 bits of architectural state, per-thread like the rest. */
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS RecompMmx g_mm0, g_mm1, g_mm2, g_mm3;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS RecompMmx g_mm4, g_mm5, g_mm6, g_mm7;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS RecompXmm g_xmm0, g_xmm1, g_xmm2, g_xmm3;
++#endif
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS RecompXmm g_xmm4, g_xmm5, g_xmm6, g_xmm7;
++#endif
+ /* Last frame established by `mov ebp, esp`. Read by frameless functions
+  * that address their caller's frame through ebp. */
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint32_t g_ebp = 0;
++#endif
+ 
+ /* EFLAGS.DF. Zero means the string instructions walk forwards, which is the
+  * ABI's resting state and what almost every one of them does -- so this is
+@@ -2691,10 +2840,14 @@
+  * `std; repne scasb`, and memmove goes backwards when its regions overlap the
+  * wrong way. Thread-local, because `std` and the `cld` that undoes it can land
+  * in different lifted bodies of the same guest routine. */
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS int g_df = 0;
++#endif
+ /* EFLAGS: the image pushfd and popfd use (see recomp_types.h). Bit 1 is
+  * always set and IF is on, as in any guest thread the kernel schedules. */
++#if !(defined(__ANDROID__) && defined(__aarch64__))
+ RECOMP_TLS uint32_t g_eflags = 0x00000202u;
++#endif
+ 
+ /* ICALL trace ring buffer */
+ volatile uint32_t g_icall_trace[16] = {0};
+@@ -2814,16 +2967,24 @@
+          * instead. Each fixed window is carved out of the span as it is
+          * mapped, and guest_vmem's range is handed over just before
+          * guest_vmem_init. Off by default; the stock span is unchanged. */
++#if defined(__ANDROID__)
++        if (1) {    /* always: the app's other threads map memory at any time */
++#else
+         if (ext_vma_span(g_span_size)) {
++#endif
+             g_span_size = (size_t)1 << 32;
+             g_span_whole_window = 1;
+         }
+         g_span_base = VirtualAlloc(NULL, g_span_size, MEM_RESERVE, PAGE_NOACCESS);
+         if (g_span_base) {
++            if (span_holds(g_span_base, g_memory_size))
++                g_memory_base = xbox_MapOverReserved(g_mapping_handle, g_memory_size, g_span_base);
++            else {
+             VirtualFree(g_span_base, g_memory_size, MEM_RELEASE);
+             g_memory_base = MapViewOfFileEx(g_mapping_handle,
+                                             FILE_MAP_ALL_ACCESS, 0, 0,
+                                             g_memory_size, g_span_base);
++            }
+             if (!g_memory_base) {
+                 VirtualFree(g_span_base, g_span_size, MEM_RELEASE);
+                 g_span_base = NULL;
+--- a/src/platform/win32_compat.c
++++ b/src/platform/win32_compat.c
+@@ -40,6 +40,12 @@
+ #else
+ #include <sys/sysinfo.h>
+ #endif
++#if defined(__ANDROID__)
++#include <sys/syscall.h>
++/* bionic has no pthread_*affinity_np; the kernel's calls take the thread id. */
++#define pthread_getaffinity_np(t, n, s) sched_getaffinity(pthread_gettid_np(t), (n), (s))
++#define pthread_setaffinity_np(t, n, s) sched_setaffinity(pthread_gettid_np(t), (n), (s))
++#endif
+ 
+ /* ===================================================================== */
+ /* Last-error (thread-local)                                             */
+@@ -1258,7 +1264,9 @@
+ {
+     w32_object *o = obj_from_handle(h);
+     if (!o || o->kind != K_THREAD) return FALSE;
++#if !defined(__ANDROID__)   /* bionic has no pthread_cancel: the thread is only marked ended */
+     pthread_cancel(o->thread);
++#endif
+     pthread_mutex_lock(&o->lock);
+     o->exit_code = exitCode;
+     o->exited    = 1;
+@@ -1826,6 +1834,11 @@
+ {
+ #if defined(__APPLE__)
+     memset_s(ptr, cnt, 0, cnt);
++#elif defined(__ANDROID__)
++    {
++        volatile unsigned char *p = (volatile unsigned char *)ptr;
++        while (cnt--) *p++ = 0;
++    }
+ #else
+     explicit_bzero(ptr, cnt);
+ #endif
+@@ -2137,6 +2150,8 @@
+     int fd = shm_open(shm_name, O_CREAT | O_RDWR | O_EXCL, 0600);
+     if (fd >= 0) shm_unlink(shm_name);
+     return fd;
++#elif defined(__ANDROID__)      /* bionic's wrapper needs API 30; the kernel has had the call far longer */
++    return (int)syscall(__NR_memfd_create, name ? name : "xbox_map", 0);
+ #else
+     return memfd_create(name ? name : "xbox_map", 0);
+ #endif
+@@ -2170,6 +2185,24 @@
+     return CreateFileMappingA(file, sa, protect, maxSizeHigh, maxSizeLow, NULL);
+ }
+ 
++/* POSIX, for the memory layout: map a view (or, with mapping NULL, zeroed private memory) over part of a reservation
++ * the caller holds, in one mmap(MAP_FIXED). Freeing the slice first and mapping it again leaves a gap in which another
++ * thread's mmap can take it; an Android app has driver, audio and Java threads running long before the guest's memory
++ * is laid out. MAP_FIXED replaces only what is there, which the caller guarantees is its own. */
++LPVOID xbox_MapOverReserved(HANDLE mapping, SIZE_T count, LPVOID addr)
++{
++    void *p;
++    if (mapping) {
++        w32_object *o = obj_from_handle(mapping);
++        if (!o || o->kind != K_FILEMAP) { SetLastError(ERROR_INVALID_HANDLE); return NULL; }
++        p = mmap(addr, count, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, o->fd, 0);
++    } else
++        p = mmap(addr, count, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
++    if (p == MAP_FAILED) { SetLastError(ERROR_NOT_ENOUGH_MEMORY); return NULL; }
++    view_register(p, count);
++    return p;
++}
++
+ LPVOID MapViewOfFileEx(HANDLE mapping, DWORD access, DWORD offHigh, DWORD offLow,
+                        SIZE_T count, LPVOID baseAddr)
+ {
+--- a/templates/runtime/recomp_types.h
++++ b/templates/runtime/recomp_types.h
+@@ -193,13 +193,85 @@
+ #  define RECOMP_TLS _Thread_local
+ #endif
+ 
++/* In a library an app loads (Android), each thread-local variable a function
++ * uses is found by a call of its own: 4 % of a game's time went there. With
++ * RECOMP_REGS_STRUCT (generated code only) the registers are one structure,
++ * so one call finds them all. The same memory carries their own names for
++ * everybody else (xbox_memory_layout.c). */
++#ifdef RECOMP_REGS_STRUCT
++struct RecompRegs {
++    uint32_t r_eax;
++    uint32_t r_ecx;
++    uint32_t r_edx;
++    uint32_t r_esp;
++    uint32_t r_ebx;
++    uint32_t r_esi;
++    uint32_t r_edi;
++    uint32_t r_ebp;
++    uint32_t r_seh_ebp;
++    uint32_t r_eflags;
++    uint32_t r_mxcsr;
++    int r_df;
++    int r_fp_top;
++    int r_fp_cmp;
++    uint16_t r_fp_control_word;
++    uint16_t r_fp_cc;
++    uint32_t r_pad;
++    double r_fp_stack[8];
++    uint32_t r_xmm[8][4];
++    uint64_t r_mm[8];
++} __attribute__((aligned(64)));
++extern RECOMP_TLS struct RecompRegs recomp_regs;
++#define g_eax recomp_regs.r_eax
++#define g_ecx recomp_regs.r_ecx
++#define g_edx recomp_regs.r_edx
++#define g_esp recomp_regs.r_esp
++#define g_ebx recomp_regs.r_ebx
++#define g_esi recomp_regs.r_esi
++#define g_edi recomp_regs.r_edi
++#define g_ebp recomp_regs.r_ebp
++#define g_seh_ebp recomp_regs.r_seh_ebp
++#define g_eflags recomp_regs.r_eflags
++#define g_mxcsr recomp_regs.r_mxcsr
++#define g_df recomp_regs.r_df
++#define g_fp_top recomp_regs.r_fp_top
++#define g_fp_cmp recomp_regs.r_fp_cmp
++#define g_fp_control_word recomp_regs.r_fp_control_word
++#define g_fp_cc recomp_regs.r_fp_cc
++#define g_fp_stack recomp_regs.r_fp_stack
++#define g_xmm0 (*(RecompXmm *)recomp_regs.r_xmm[0])
++#define g_xmm1 (*(RecompXmm *)recomp_regs.r_xmm[1])
++#define g_xmm2 (*(RecompXmm *)recomp_regs.r_xmm[2])
++#define g_xmm3 (*(RecompXmm *)recomp_regs.r_xmm[3])
++#define g_xmm4 (*(RecompXmm *)recomp_regs.r_xmm[4])
++#define g_xmm5 (*(RecompXmm *)recomp_regs.r_xmm[5])
++#define g_xmm6 (*(RecompXmm *)recomp_regs.r_xmm[6])
++#define g_xmm7 (*(RecompXmm *)recomp_regs.r_xmm[7])
++#define g_mm0 (*(RecompMmx *)&recomp_regs.r_mm[0])
++#define g_mm1 (*(RecompMmx *)&recomp_regs.r_mm[1])
++#define g_mm2 (*(RecompMmx *)&recomp_regs.r_mm[2])
++#define g_mm3 (*(RecompMmx *)&recomp_regs.r_mm[3])
++#define g_mm4 (*(RecompMmx *)&recomp_regs.r_mm[4])
++#define g_mm5 (*(RecompMmx *)&recomp_regs.r_mm[5])
++#define g_mm6 (*(RecompMmx *)&recomp_regs.r_mm[6])
++#define g_mm7 (*(RecompMmx *)&recomp_regs.r_mm[7])
++#endif
++
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp;
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint32_t g_ebx, g_esi, g_edi;
++#endif
+ 
+ /* x87 stack. Per-thread for the same reason the integer registers are:
+  * arguments are passed in st(0)/st(1) across call boundaries. */
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS double g_fp_stack[8];
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS int g_fp_top;
++#endif
+ 
+ /**
+  * SEH frame pointer bridge.
+@@ -220,7 +292,9 @@
+ extern RECOMP_TLS uint32_t g_fs_base;
+ #define XBOX_FS_BASE g_fs_base
+ 
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint32_t g_seh_ebp;
++#endif
+ 
+ /* ---- non-local jumps (setjmp / longjmp) --------------------------------
+  *
+@@ -262,7 +336,9 @@
+ #include <setjmp.h>
+ jmp_buf *recomp_setjmp_slot(uint32_t buf_va);
+ int recomp_guest_longjmp(uint32_t buf_va, uint32_t value);
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint32_t g_ebp;
++#endif
+ 
+ /* EFLAGS.DF, and the signed step the string instructions take because of it.
+  *
+@@ -276,8 +352,12 @@
+  * be found by name, and the dashboard rebooted rather than showing a UI.
+  * memmove's overlapping case is the same instruction and the same bug.
+  */
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS int g_df;
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint32_t g_eflags; /* EFLAGS image: pushfd, popfd, calls */
++#endif
+ #define RECOMP_DF_STEP(n) (g_df ? -(int32_t)(n) : (int32_t)(n))
+ 
+ /* EFLAGS as pushfd and popfd see it.
+@@ -314,16 +394,24 @@
+    above is: one guest routine can lift to several C functions, so a compare
+    and the FNSTSW that reads it can land in different bodies, and the control
+    word has to survive a call. (g_fp_stack/g_fp_top are declared above.) */
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint16_t g_fp_control_word;
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS int g_fp_cmp;
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint16_t g_fp_cc;
++#endif
+ /* SSE control and status (MXCSR), reset value 0x1F80: every exception
+  * masked, rounding to nearest. Like the x87 control word it is guest state
+  * that STMXCSR stores and LDMXCSR loads; the host's MXCSR is never changed.
+  * The rounding-control bits (13-14) steer CVTSS2SI/CVTSD2SI. The exception
+  * flags (bits 0-5) are not modelled and read as clear, as the x87 status
+  * word's exception byte is not. */
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS uint32_t g_mxcsr;
++#endif
+ /* x87 precision control (control word bits 8-9). The stack is double-backed,
+  * which matches PC=53 and is close enough for PC=64, but PC=24 -- what the
+  * Xbox runs with -- rounds every arithmetic result to float. A title that
+@@ -731,8 +819,12 @@
+ } RecompXmm;
+ #endif
+ 
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS RecompXmm g_xmm0, g_xmm1, g_xmm2, g_xmm3;
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS RecompXmm g_xmm4, g_xmm5, g_xmm6, g_xmm7;
++#endif
+ 
+ /* -- construction -- */
+ 
+@@ -1610,8 +1702,12 @@
+ } RecompMmx;
+ #endif
+ 
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS RecompMmx g_mm0, g_mm1, g_mm2, g_mm3;
++#endif
++#ifndef RECOMP_REGS_STRUCT
+ extern RECOMP_TLS RecompMmx g_mm4, g_mm5, g_mm6, g_mm7;
++#endif
+ 
+ static inline RecompMmx MMX_ZERO(void) { RecompMmx r; r.q = 0; return r; }
+ 

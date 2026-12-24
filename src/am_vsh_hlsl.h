@@ -4,6 +4,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The GPU has no clip distances: the near cut is the rasterizer's (am_vsh_hlsl.c). Set before the first program. */
+extern int am_vsh_no_clip_distance;
+
 /* Translate an NV2A vertex program (count instructions, the last FINAL) into
  * an HLSL vs_5_0 source with entry point "main" whose output is the D3D11
  * back end's pixel-shader input. mask: the inputs v0..v15 it reads, packed in

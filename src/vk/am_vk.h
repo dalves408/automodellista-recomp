@@ -45,14 +45,19 @@ typedef struct {
     VkPhysicalDeviceProperties       props;
     VkPhysicalDeviceMemoryProperties mem;
     VkPipelineCache   pipeline_cache;
-    int               feat_depth_clamp, feat_clip_distance, feat_bc, feat_aniso;
+    int               feat_depth_clamp, feat_clip_distance, feat_bc, feat_astc, feat_aniso;
 
     SDL_Window       *window;
     VkSurfaceKHR      surface;
     VkSwapchainKHR    swapchain;
     VkFormat          sc_format;
     VkColorSpaceKHR   sc_space;
-    VkExtent2D        extent;
+    VkExtent2D        extent;         /* the window's picture */
+    VkExtent2D        img_extent;     /* the swap-chain images: the same, or its sides swapped (turn 90, 270) */
+    int               turn;           /* degrees clockwise the picture is drawn turned into them (Android: the panel is
+                                       * upright, and turning the picture ourselves saves the system a pass of its own) */
+    int               turn_on;
+    VkSurfaceTransformFlagBitsKHR transform;
     VkPresentModeKHR  present_mode;
     uint32_t          sc_count;
     VkImage           sc_image[AM_VK_MAX_IMAGES];

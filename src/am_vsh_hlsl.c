@@ -25,6 +25,13 @@
  * banners vanished on the stretch next to the car. The rasterizer clamps
  * depth per pixel instead (DepthClipEnable off, be_draw_program's states).
  *
+ * A GPU without clip distances (am_vsh_no_clip_distance: Mali and other
+ * phone GPUs) gets the near cut from the rasterizer's own depth clipping,
+ * which is the same plane while z_near is 0 (be_draw_program sends any other
+ * draw to the CPU). DepthClipEnable is on there, and z is held to w here so
+ * that nothing past the far plane is cut away: out there z/w is within a
+ * hair of 1 already, so the depth of what reaches past it hardly changes.
+ *
  * Inputs come from a Buffer<float4>: vertex `vid` at in_base + vid * in_n,
  * one row per attribute the program reads, in v0..v15 order.
  */
@@ -33,6 +40,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+int am_vsh_no_clip_distance;
 
 typedef struct { char *p; size_t n, len; int overflow; } Out;
 
@@ -117,7 +126,10 @@ static const char k_head[] =
 "  float2 tsc; uint near_on; float z_near; };\n"
 "Buffer<float4> vin : register(t0);\n"
 "struct PO { float4 pos : SV_Position; float4 c : COLOR; float3 uv : TEXCOORD; float fog : FOG;\n"
-"            float2 clip : SV_ClipDistance0; };\n"
+"#ifndef NO_CLIP_DISTANCE\n"
+"            float2 clip : SV_ClipDistance0;\n"
+"#endif\n"
+"  };\n"
 "float4 cr(int i) { return vc[(i >= 0 && i < 192) ? i : 0]; }\n"
 "float4 rcc(float x) { float f = 1.0 / x; float a = abs(f);\n"
 "  if (a < 5.42101e-20) f = (f < 0) ? -5.42101e-20 : 5.42101e-20;\n"
@@ -148,7 +160,11 @@ static const char k_tail[] =
 "  float y = 1.0 - py / rtSize.y * 2.0;\n"
 "  float z = P.z / zscale;\n"
 "  o.pos = float4(x * w, y * w, z * w, w);\n"
+"#ifdef NO_CLIP_DISTANCE\n"
+"  if (w > 0.0) o.pos.z = min(o.pos.z, w);\n"
+"#else\n"
 "  o.clip = float2(w - 1e-3, near_on ? (P.z - z_near) * w : 1.0);\n"
+"#endif\n"
 "  float q = (O[9].w != 0.0 && hpPad.y < 0.5) ? O[9].w : 1.0;\n"
 "  o.c = saturate(O[3]); o.uv = float3(O[9].xy * tsc / texSize, q); o.fog = fogf(O[5].x);\n"
 "  return o; }\n";
@@ -162,6 +178,7 @@ size_t am_vsh_to_hlsl(const uint32_t (*prog)[4], uint32_t count, uint32_t mask, 
     o.p = buf; o.n = n; o.len = 0; o.overflow = 0;
     if (!n) return 0;
     buf[0] = 0;
+    if (am_vsh_no_clip_distance) put(&o, "#define NO_CLIP_DISTANCE 1\n");
     put(&o, "%s", k_head);
     for (k = 0; k < 16; k++)
         if (mask >> k & 1)

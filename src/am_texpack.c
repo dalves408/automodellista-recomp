@@ -406,7 +406,7 @@ static int load_dds(const PackFile *f, Image *im)
     FILE *fp = fopen(f->path, "rb");
     uint8_t *data = NULL, *p;
     long size;
-    uint32_t hdr[31], flags, pf_flags, cc, w, h, mips, block = 0, bpp = 0, l;
+    uint32_t hdr[31], flags, pf_flags, cc, w, h, mips, block = 0, side = 4, bpp = 0, l;
     DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN;
     size_t off, need;
     if (!fp) return 0;
@@ -449,14 +449,20 @@ static int load_dds(const PackFile *f, Image *im)
     case DXGI_FORMAT_BC2_UNORM: case DXGI_FORMAT_BC3_UNORM: case DXGI_FORMAT_BC5_UNORM:
     case DXGI_FORMAT_BC6H_UF16: case DXGI_FORMAT_BC7_UNORM: block = 16; break;
     case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM: bpp = 4; break;
+#ifndef _WIN32
+    case DXGI_FORMAT_ASTC_4X4_UNORM: block = 16; side = 4; break;   /* tools/textures/make_android_pack.py */
+    case DXGI_FORMAT_ASTC_5X5_UNORM: block = 16; side = 5; break;
+    case DXGI_FORMAT_ASTC_6X6_UNORM: block = 16; side = 6; break;
+    case DXGI_FORMAT_ASTC_8X8_UNORM: block = 16; side = 8; break;
+#endif
     default: free(data); return 0;
     }
     if (!scale_ok(f, w, h) || mips > 16) { free(data); return 0; }
     p = data + off;
     for (l = 0; l < mips; l++) {
         uint32_t lw = w >> l ? w >> l : 1, lh = h >> l ? h >> l : 1;
-        uint32_t pitch = block ? ((lw + 3) / 4) * block : lw * bpp;
-        uint32_t rows = block ? (lh + 3) / 4 : lh;
+        uint32_t pitch = block ? ((lw + side - 1) / side) * block : lw * bpp;
+        uint32_t rows = block ? (lh + side - 1) / side : lh;
         need = (size_t)pitch * rows;
         if ((size_t)(p - data) + need > (size_t)size) { mips = l; break; }
         im->sub[l].pSysMem = p; im->sub[l].SysMemPitch = pitch;

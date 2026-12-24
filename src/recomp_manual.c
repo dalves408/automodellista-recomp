@@ -160,8 +160,28 @@ static void am_svm_unlock(void)
 }
 #endif
 
+/* CRI's idle counter (sub_001AF610), a thread of the lowest priority that
+ * counts at 0x795844 until 0x79585C says stop. On the console it only ran
+ * when nothing else could, and nothing in the game reads the count; here it
+ * would keep a core of its own busy all the time. Same loop, asleep. */
+#if !defined(_WIN32)
+static void am_cri_idle(void)
+{
+    static const struct timespec nap = { 0, 5000000 };
+    while (!GUEST32(0x79585C)) {
+        GUEST32(0x795844)++;
+        nanosleep(&nap, NULL);
+    }
+    GUEST32(0x795860) = 1;
+    g_esp += 8;     /* ret 4 */
+}
+#endif
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
+#if !defined(_WIN32)
+    if (xbox_va == 0x001AF610u) return am_cri_idle;
+#endif
 #if !defined(_WIN32)
     if (xbox_va == 0x001AF4F0u) return am_svm_lock;
     if (xbox_va == 0x001AF540u) return am_svm_unlock;

@@ -201,27 +201,27 @@ static const char s_hlsl[] =
 "cbuffer RC : register(b1) {\n"
 "  uint4 rcSt[8]; float4 rcF0[8]; float4 rcF1[8];\n"
 "  uint4 rcFin; float4 rcFc0; float4 rcFc1; float4 rcFog; uint4 rcOn; };\n"
-"float mapIn(float x, uint b) {\n"
-"  float p = max(x, 0.0); uint m = (b >> 5) & 7;\n"
+"HF mapIn(HF x, uint b) {\n"
+"  HF p = max(x, 0.0); uint m = (b >> 5) & 7;\n"
 "  if (m == 0) return p; if (m == 1) return 1.0 - saturate(x);\n"
 "  if (m == 2) return 2.0 * p - 1.0; if (m == 3) return -2.0 * p + 1.0;\n"
 "  if (m == 4) return p - 0.5; if (m == 5) return -p + 0.5;\n"
 "  if (m == 6) return x; return -x; }\n"
-"float mapOut(float x, uint m) {\n"
+"HF mapOut(HF x, uint m) {\n"
 "  if (m == 0x08) return x - 0.5; if (m == 0x10) return x * 2.0;\n"
 "  if (m == 0x18) return (x - 0.5) * 2.0; if (m == 0x20) return x * 4.0;\n"
 "  if (m == 0x30) return x * 0.5; return x; }\n"
-"float3 mapOut3(float3 v, uint m) { return float3(mapOut(v.x, m), mapOut(v.y, m), mapOut(v.z, m)); }\n"
-"float3 rdRGB(float4 R[16], uint b) {\n"
-"  b &= 0xFF; float4 r = R[b & 15]; float3 v = (b & 16) ? r.aaa : r.rgb;\n"
-"  return float3(mapIn(v.x, b), mapIn(v.y, b), mapIn(v.z, b)); }\n"
-"float rdA(float4 R[16], uint b) {\n"
-"  b &= 0xFF; float4 r = R[b & 15]; return mapIn((b & 16) ? r.a : r.b, b); }\n"
-"float4 rcEval(float4 v0, float4 t0, float fogf) {\n"
-"  float4 R[16]; uint k;\n"
-"  [unroll] for (k = 0; k < 16; k++) R[k] = float4(0, 0, 0, 0);\n"
-"  R[3] = float4(rcFog.rgb, fogf);\n"
-"  R[4] = v0; R[8] = t0; R[9] = float4(0,0,0,1); R[10] = float4(0,0,0,1); R[11] = float4(0,0,0,1);\n"
+"HF3 mapOut3(HF3 v, uint m) { return HF3(mapOut(v.x, m), mapOut(v.y, m), mapOut(v.z, m)); }\n"
+"HF3 rdRGB(HF4 R[16], uint b) {\n"
+"  b &= 0xFF; HF4 r = R[b & 15]; HF3 v = (b & 16) ? r.aaa : r.rgb;\n"
+"  return HF3(mapIn(v.x, b), mapIn(v.y, b), mapIn(v.z, b)); }\n"
+"HF rdA(HF4 R[16], uint b) {\n"
+"  b &= 0xFF; HF4 r = R[b & 15]; return mapIn((b & 16) ? r.a : r.b, b); }\n"
+"HF4 rcEval(HF4 v0, HF4 t0, HF fogf) {\n"
+"  HF4 R[16]; uint k;\n"
+"  [unroll] for (k = 0; k < 16; k++) R[k] = HF4(0, 0, 0, 0);\n"
+"  R[3] = HF4(rcFog.rgb, fogf);\n"
+"  R[4] = v0; R[8] = t0; R[9] = HF4(0,0,0,1); R[10] = HF4(0,0,0,1); R[11] = HF4(0,0,0,1);\n"
 "  R[12].a = (RCFIN.w & 0x1F) ? t0.a : 1.0;\n"
 "  uint n = min(RCFIN.z & 0xFF, 8), fl0 = RCFIN.z >> 8;\n"
 "  RC_LOOP for (uint s = 0; s < n; s++) {\n"
@@ -229,37 +229,37 @@ static const char s_hlsl[] =
 "    uint fl = ocw >> 12, afl = aocw >> 12, d;\n"
 "    R[1] = rcF0[(fl0 & 0x010) ? s : 0]; R[2] = rcF1[(fl0 & 0x100) ? s : 0];\n"
 "    bool mux = (fl0 & 1) ? (R[12].a >= 0.5) : ((((int)(R[12].a * 255.0)) & 1) != 0);\n"
-"    float3 A = rdRGB(R, icw >> 24), B = rdRGB(R, icw >> 16), C = rdRGB(R, icw >> 8), D = rdRGB(R, icw);\n"
-"    float aA = rdA(R, aicw >> 24), aB = rdA(R, aicw >> 16), aC = rdA(R, aicw >> 8), aD = rdA(R, aicw);\n"
-"    float3 pab = (fl & 2) ? dot(A, B).xxx : A * B;\n"
-"    float3 pcd = (fl & 1) ? dot(C, D).xxx : C * D;\n"
-"    float3 sm = (fl & 4) ? (mux ? pcd : pab) : pab + pcd;\n"
-"    float3 ab = clamp(mapOut3(pab, fl & 0x38), -1.0, 1.0);\n"
-"    float3 cd = clamp(mapOut3(pcd, fl & 0x38), -1.0, 1.0);\n"
-"    float3 ms = clamp(mapOut3(sm, fl & 0x38), -1.0, 1.0);\n"
-"    float qab = aA * aB, qcd = aC * aD;\n"
-"    float qs = (afl & 4) ? (mux ? qcd : qab) : qab + qcd;\n"
-"    float aab = clamp(mapOut(qab, afl & 0x38), -1.0, 1.0);\n"
-"    float acd = clamp(mapOut(qcd, afl & 0x38), -1.0, 1.0);\n"
-"    float ams = clamp(mapOut(qs, afl & 0x38), -1.0, 1.0);\n"
+"    HF3 A = rdRGB(R, icw >> 24), B = rdRGB(R, icw >> 16), C = rdRGB(R, icw >> 8), D = rdRGB(R, icw);\n"
+"    HF aA = rdA(R, aicw >> 24), aB = rdA(R, aicw >> 16), aC = rdA(R, aicw >> 8), aD = rdA(R, aicw);\n"
+"    HF3 pab = (fl & 2) ? dot(A, B).xxx : A * B;\n"
+"    HF3 pcd = (fl & 1) ? dot(C, D).xxx : C * D;\n"
+"    HF3 sm = (fl & 4) ? (mux ? pcd : pab) : pab + pcd;\n"
+"    HF3 ab = clamp(mapOut3(pab, fl & 0x38), -1.0, 1.0);\n"
+"    HF3 cd = clamp(mapOut3(pcd, fl & 0x38), -1.0, 1.0);\n"
+"    HF3 ms = clamp(mapOut3(sm, fl & 0x38), -1.0, 1.0);\n"
+"    HF qab = aA * aB, qcd = aC * aD;\n"
+"    HF qs = (afl & 4) ? (mux ? qcd : qab) : qab + qcd;\n"
+"    HF aab = clamp(mapOut(qab, afl & 0x38), -1.0, 1.0);\n"
+"    HF acd = clamp(mapOut(qcd, afl & 0x38), -1.0, 1.0);\n"
+"    HF ams = clamp(mapOut(qs, afl & 0x38), -1.0, 1.0);\n"
 "    d = (ocw >> 4) & 15; if (d) { R[d].rgb = ab; if (fl & 0x80) R[d].a = ab.b; }\n"
 "    d = ocw & 15;        if (d) { R[d].rgb = cd; if (fl & 0x40) R[d].a = cd.b; }\n"
 "    d = (ocw >> 8) & 15; if (d) R[d].rgb = ms;\n"
 "    d = (aocw >> 4) & 15; if (d) R[d].a = aab;\n"
 "    d = aocw & 15;        if (d) R[d].a = acd;\n"
 "    d = (aocw >> 8) & 15; if (d) R[d].a = ams;\n"
-"    R[0] = float4(0, 0, 0, 0); }\n"
-"  float4 o;\n"
+"    R[0] = HF4(0, 0, 0, 0); }\n"
+"  HF4 o;\n"
 "  if (RCFIN.x || RCFIN.y) {\n"
 "    uint f0 = RCFIN.x, f1 = RCFIN.y, ff = f1 & 0xFF;\n"
 "    R[1] = rcFc0; R[2] = rcFc1;\n"
-"    float3 sa = (ff & 0x40) ? 1.0 - R[5].rgb : R[5].rgb;\n"
-"    float3 sb = (ff & 0x20) ? 1.0 - R[12].rgb : R[12].rgb;\n"
-"    R[14] = float4((ff & 0x80) ? saturate(sa + sb) : sa + sb, 0);\n"
-"    float3 E = rdRGB(R, f1 >> 24), F = rdRGB(R, f1 >> 16);\n"
-"    R[15] = float4(E * F, 0);\n"
-"    float3 A = rdRGB(R, f0 >> 24), B = rdRGB(R, f0 >> 16), C = rdRGB(R, f0 >> 8), D = rdRGB(R, f0);\n"
-"    o = float4(D + C * (1.0 - A) + B * A, rdA(R, f1 >> 8));\n"
+"    HF3 sa = (ff & 0x40) ? 1.0 - R[5].rgb : R[5].rgb;\n"
+"    HF3 sb = (ff & 0x20) ? 1.0 - R[12].rgb : R[12].rgb;\n"
+"    R[14] = HF4((ff & 0x80) ? saturate(sa + sb) : sa + sb, 0);\n"
+"    HF3 E = rdRGB(R, f1 >> 24), F = rdRGB(R, f1 >> 16);\n"
+"    R[15] = HF4(E * F, 0);\n"
+"    HF3 A = rdRGB(R, f0 >> 24), B = rdRGB(R, f0 >> 16), C = rdRGB(R, f0 >> 8), D = rdRGB(R, f0);\n"
+"    o = HF4(D + C * (1.0 - A) + B * A, rdA(R, f1 >> 8));\n"
 "  } else o = R[12];\n"
 "  return saturate(o); }\n"
 /* A glyph sheet (hpPad.x, s_tex_text): its 16-pixel letters drawn large.
@@ -267,19 +267,19 @@ static const char s_hlsl[] =
  * blurred edge tightened, so the letters are crisp at any size. */
 "float4 TS(float2 uv) {\n"
 "  float4 t = T.Sample(S, uv);\n"
-"  if (hpPad.x > 0.5) { t.rgb = saturate(t.rgb / max(t.a, 0.004)); t.a = smoothstep(0.3, 0.7, t.a); }\n"
+"  if (PTEXT) { t.rgb = saturate(t.rgb / max(t.a, 0.004)); t.a = smoothstep(0.3, 0.7, t.a); }\n"
 "  return t; }\n"
 "float4 ps_main(PI i) : SV_Target {\n"
 "  float4 col;\n"
-"  if (rcOn.x) {\n"
-"    float4 t0 = (textured > 0.5) ? TS(i.uv.xy / i.uv.z) : float4(0, 0, 0, 1);\n"
+"  if (PRC) {\n"
+"    float4 t0 = PTEX ? TS(i.uv.xy / i.uv.z) : float4(0, 0, 0, 1);\n"
 "    col = rcEval(i.c, t0, i.fog);\n"
 "  } else {\n"
 "    col = i.c;\n"
-"    if (textured > 0.5) col *= TS(i.uv.xy / i.uv.z);\n"
+"    if (PTEX) col *= TS(i.uv.xy / i.uv.z);\n"
 "  }\n"
-"  if (alphaFunc >= 0.0) {\n"
-"    float a = round(col.a * 255.0); int f = (int)alphaFunc; bool ok = true;\n"
+"  if (PALPHA >= 0) {\n"
+"    float a = round(col.a * 255.0); int f = PALPHA; bool ok = true;\n"
 "    if (f == 0) ok = false;\n"
 "    else if (f == 1) ok = a <  alphaRef;\n"
 "    else if (f == 2) ok = a == alphaRef;\n"
@@ -290,9 +290,11 @@ static const char s_hlsl[] =
 "    if (!ok) discard; }\n"
 "  return col; }\n"
 "struct BO { float4 pos : SV_Position; float2 uv : TEXCOORD; };\n"
+"\n#ifndef BLIT_TURN\n#define BLIT_TURN(p) (p).xy\n#endif\n"
 "BO blit_vs(uint id : SV_VertexID) {\n"
 "  BO o; float2 t = float2((id << 1) & 2, id & 2);\n"
-"  o.pos = float4(t * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = t; return o; }\n"
+"  o.pos = float4(t * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = t;\n"
+"  o.pos.xy = BLIT_TURN(o.pos); return o; }\n"
 "float4 blit_ps(BO i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); }\n"
 "float4 ov_ps(BO i) : SV_Target { return T.Sample(S, i.uv); }\n";
 
@@ -304,7 +306,27 @@ static const char s_hlsl[] =
  * as constants and the loop unrolled, so every index is known at compile time
  * and the registers are plain registers. */
 static const char s_generic_prefix[] =
-    "#define RCST rcSt\n#define RCFIN rcFin\n#define RC_LOOP [loop]\n";
+    "#define RCST rcSt\n#define RCFIN rcFin\n#define RC_LOOP [loop]\n"
+    "#define HF float\n#define HF3 float3\n#define HF4 float4\n"
+    "#define PTEXT (hpPad.x > 0.5)\n#define PRC (rcOn.x)\n#define PTEX (textured > 0.5)\n#define PALPHA ((int)alphaFunc)\n";
+
+/* A tablet's GPU sorts out hidden pixels before it runs their shader, but not for a shader that may discard: the alpha
+ * test as a run-time switch cost every draw that. So there each shader is also made for one state: the alpha test
+ * (none: no discard in it), textured or not, a glyph sheet or not, the combiners in use or not. Their arithmetic is on
+ * colours, for which 16-bit floats do. AM_PS_VARIANTS=0/1 (test setting). */
+static int ps_variants(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("AM_PS_VARIANTS");
+#ifdef __ANDROID__
+        on = !(e && e[0] == '0');
+#else
+        on = e && e[0] == '1';
+#endif
+    }
+    return on;
+}
 
 static ID3DBlob *compile_src(const char *prefix, const char *entry, const char *target)
 {
@@ -400,18 +422,19 @@ static void shader_compile(char *src, size_t len, const char *name, const char *
 }
 
 /* Per-program pixel shaders (see s_generic_prefix). */
-#define MAX_RC_PS 64
-typedef struct { uint32_t key[36]; ID3D11PixelShader *volatile ps; volatile LONG state; } RcPs;
+#define MAX_RC_PS 256
+typedef struct { uint32_t key[37]; ID3D11PixelShader *volatile ps; volatile LONG state; } RcPs;
 static RcPs s_rc_ps[MAX_RC_PS];
 static int  s_rc_ps_n;
 
-static ID3D11PixelShader *rc_ps_for(const uint32_t st[8][4], const uint32_t fin[4])
+/* state: 0, or 1 | alpha function + 1 << 4 | textured << 8 | glyph sheet << 9 | combiners << 10 (ps_variants). */
+static ID3D11PixelShader *rc_ps_for(const uint32_t st[8][4], const uint32_t fin[4], uint32_t state)
 {
-    uint32_t key[36];
-    char pre[2048];
+    uint32_t key[37];
+    char pre[3072];
     int i, n = 0;
     RcPs *e;
-    memcpy(key, st, 32 * 4); memcpy(key + 32, fin, 16);
+    memcpy(key, st, 32 * 4); memcpy(key + 32, fin, 16); key[36] = state;
     for (i = 0; i < s_rc_ps_n; i++)
         if (!memcmp(s_rc_ps[i].key, key, sizeof key))
             return s_rc_ps[i].state == SH_READY ? s_rc_ps[i].ps : NULL;
@@ -424,6 +447,13 @@ static ID3D11PixelShader *rc_ps_for(const uint32_t st[8][4], const uint32_t fin[
                   "};\nstatic const uint4 kFin = uint4(%uu,%uu,%uu,%uu);\n"
                   "#define RCST kSt\n#define RCFIN kFin\n#define RC_LOOP [unroll]\n",
                   fin[0], fin[1], fin[2], fin[3]);
+    if (state)
+        n += snprintf(pre + n, sizeof pre - n,
+                      "#define HF min16float\n#define HF3 min16float3\n#define HF4 min16float4\n"
+                      "#define PALPHA (%d)\n#define PTEX %d\n#define PTEXT %d\n#define PRC %d\n",
+                      (int)((state >> 4) & 15) - 1, (state >> 8) & 1, (state >> 9) & 1, (state >> 10) & 1);
+    else
+        n += snprintf(pre + n, sizeof pre - n, "%s", strstr(s_generic_prefix, "#define HF "));
     e = &s_rc_ps[s_rc_ps_n++];
     memcpy(e->key, key, sizeof key);
     e->ps = NULL; e->state = SH_PENDING;
@@ -556,6 +586,32 @@ static void toggle_fullscreen(HWND h)
     SDL_SetWindowFullscreen(s_win, s_is_full ? true : false);
 }
 
+static int s_away;                              /* Android: the app is not on the screen */
+
+#ifdef __ANDROID__
+/* Android's app events: SDL only calls watchers with them, on the thread that pumps events. No window from "to the
+ * background" until the app is back. */
+static bool SDLCALL app_event(void *ctx, SDL_Event *ev)
+{
+    extern void am_vk_surface_lost(void);       /* vk/am_vk.c */
+    extern void am_log_drain(void);             /* main_linux.c */
+    extern void am_overlay_background(int on);
+    (void)ctx;
+    if (ev->type == SDL_EVENT_WILL_ENTER_BACKGROUND || ev->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        am_vk_surface_lost();
+        s_away = ev->type == SDL_EVENT_WILL_ENTER_BACKGROUND;
+        am_overlay_background(s_away);
+        fprintf(stderr, "[ANDROID] %s\n", s_away ? "to the background" : "back in the foreground");
+        am_log_drain();
+    } else if (ev->type == SDL_EVENT_TERMINATING) {
+        fprintf(stderr, "[EXIT] closed by Android\n");
+        am_log_drain();
+        _exit(0);
+    }
+    return true;
+}
+#endif
+
 static void sdl_event(const SDL_Event *ev)
 {
     extern int am_overlay_sdl_event(const SDL_Event *ev, float scale);   /* am_overlay.c */
@@ -633,6 +689,7 @@ void am_d3d11_pump(void)
 {
     if (!s_win) return;
     pump();
+    if (s_away) return;
     if (s_ov_on && (s_ov_new || GetTickCount() - s_ov_last > 100)) {
         s_ov_last = GetTickCount();
         present_again();
@@ -806,6 +863,9 @@ static int init(void)
                 ww = (int)((float)ww * f); wh = (int)((float)wh * f);
             }
         }
+#ifdef __ANDROID__
+        SDL_AddEventWatch(app_event, NULL);
+#endif
         s_win = SDL_CreateWindow("Auto Modellista [Vulkan]", ww, wh,
                                  SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
         if (!s_win) {
@@ -1128,6 +1188,27 @@ static float shape_k(const char *e)
  * to the display the window is on (the primary one before there is a
  * window); its height there, over the guest's 480 lines, rounded up: 1080p
  * 3x (1440 lines, scaled down), a Steam Deck's 800 2x, 1440p 3x, 4K 4x. */
+/* AM_SCALE_EXACT=1 (Android's default): where the match is not a whole number,
+ * the targets are made at exactly the display's lines instead of the next
+ * whole multiple -- 2.5x for 1200 lines, where 3x would draw 44% more pixels
+ * and shrink them. s_scale is still the whole number above it, one step of
+ * scale_watch's ladder; s_scale_fit is what that top step really is. */
+static double s_scale_fit;
+static double scale_factor(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("AM_SCALE_EXACT");
+#ifdef __ANDROID__
+        on = !(e && e[0] == '0');
+#else
+        on = e && e[0] == '1';
+#endif
+    }
+    if (on && s_scale_match && s_scale_fit >= 1.0 && s_scale_fit < (double)s_scale) return s_scale_fit;
+    return (double)s_scale;
+}
+
 static unsigned match_scale(void)
 {
     long w = 0, h = 0;
@@ -1167,14 +1248,20 @@ static unsigned match_scale(void)
     }
     shown = (double)w / aspect < (double)h ? (double)w / aspect : (double)h;
     n = (unsigned)ceil(shown / 480.0 - 0.02);
+    s_scale_fit = shown / 480.0;
     n = n < 1 ? 1 : n > 4 ? 4 : n;
     if (n > s_scale_limit) {
         fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %ux, this GPU's limit (%ux would match)\n",
                 w, h, s_scale_limit, n);
         return s_scale_limit;
     }
-    fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %ux (%u lines for %.0f)\n",
-            w, h, n, 480 * n, shown);
+    {
+        unsigned was = s_scale;
+        s_scale = n;
+        fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %.4gx (%.0f lines for %.0f)\n",
+                w, h, scale_factor(), 480.0 * scale_factor(), shown);
+        s_scale = was;
+    }
     return n;
 }
 
@@ -1647,8 +1734,8 @@ static unsigned s_st_regrow;
 static int target_alloc(Target *t, uint32_t w, uint32_t h)
 {
     D3D11_TEXTURE2D_DESC td;
-    uint32_t hw = (hp_target(w, h) ? (uint32_t)((float)w / s_hp_k + 0.5f) : w) * s_scale;
-    uint32_t hh = h * s_scale;
+    uint32_t hw = (uint32_t)((hp_target(w, h) ? (uint32_t)((float)w / s_hp_k + 0.5f) : w) * scale_factor() + 0.5);
+    uint32_t hh = (uint32_t)(h * scale_factor() + 0.5);
     if (hw > 16384) hw = 16384;
     if (hh > 16384) hh = 16384;
 
@@ -1876,6 +1963,8 @@ typedef struct {
     int      dynamic;       /* changed after creation: re-checked on every draw */
     uint32_t hash_full;     /* whole-texture hash (textures <= 256 KB) */
     int      hash_full_valid;
+    uint32_t part[8], changed_frame;  /* AM_TEX_SETTLE: the sparse sample in eighths; the last change seen */
+    uint8_t  part_valid;
     ID3D11Texture2D *tex;
     ID3D11ShaderResourceView *srv;    /* NULL if the format could not be decoded */
     int      pack;                    /* am_texpack request, -1: no replacement, -2: pack_srv made here */
@@ -1945,6 +2034,40 @@ static uint32_t tex_bytes(const Nv2aTexture *t)
  * those letters never appeared. Bigger textures (track, car) rarely change
  * after loading and keep a sparse sample of 1,024 points. */
 #define TEX_FULL_HASH_MAX (256u * 1024u)
+/* On phones and tablets (AM_TEX_SETTLE) these reads were a third of the GPU
+ * thread and much of the memory traffic of a race, so there:
+ *  - a texture that changed once is hashed whole every frame only until it
+ *    has stood still for SETTLE_FRAMES; most "changed" because another
+ *    course or car was loaded over an old one. Text sheets and small
+ *    textures, which do change a little at a time, stay as they were.
+ *  - the sparse sample of a texture over 32 KB is taken an eighth at a time:
+ *    128 points over its whole length each frame, another 128 the next. A
+ *    texture replaced by another shows at once; a small change within eight
+ *    frames, or at the periodic whole hash. */
+#if defined(__ANDROID__)
+#define AM_TEX_SETTLE 1
+#else
+#define AM_TEX_SETTLE 0
+#endif
+#define SETTLE_FRAMES 120
+#define SETTLE_MIN (32u * 1024u)
+
+/* The sparse sample's eighth `ph`. */
+static uint32_t tex_hash_part(const Nv2aTexture *t, uint32_t ph)
+{
+    uint32_t len = tex_bytes(t), i, step = (len / 128) & ~63u;
+    uint64_t h = 1469598103934665603ull;
+    const uint8_t *base;
+    if (!guest_readable(t->offset, len)) return 0;
+    base = (const uint8_t *)xbox_GetMemoryOffset() + t->offset + (size_t)ph * ((step / 8) & ~7u);
+    for (i = 0; i < 128; i++) { h ^= *(const uint64_t *)(base + (size_t)i * step); h *= 1099511628211ull; }
+    if (t->palette && guest_readable(t->palette, 1024)) {
+        const uint64_t *pal = (const uint64_t *)((const uint8_t *)xbox_GetMemoryOffset() + t->palette);
+        for (i = 0; i < 128; i++) { h ^= pal[i]; h *= 1099511628211ull; }
+    }
+    return (uint32_t)(h ^ (h >> 32)) ^ len;
+}
+
 static uint32_t tex_hash(const Nv2aTexture *t, int full)
 {
     uint32_t len = tex_bytes(t), i;
@@ -1957,7 +2080,18 @@ static uint32_t tex_hash(const Nv2aTexture *t, int full)
     if (full == 2 || (full && len <= TEX_FULL_HASH_MAX)) {   /* 2: whole, any size */
         const uint64_t *q = (const uint64_t *)base;
         uint32_t n = len / 8;
-        for (i = 0; i < n; i++) { h ^= q[i]; h *= 1099511628211ull; }
+        /* four sums side by side: one alone waits for each multiply */
+        uint64_t h1 = h + 1, h2 = h + 2, h3 = h + 3;
+        for (i = 0; i + 4 <= n; i += 4) {
+            h  = (h  ^ q[i])     * 1099511628211ull;
+            h1 = (h1 ^ q[i + 1]) * 1099511628211ull;
+            h2 = (h2 ^ q[i + 2]) * 1099511628211ull;
+            h3 = (h3 ^ q[i + 3]) * 1099511628211ull;
+        }
+        for (; i < n; i++) { h ^= q[i]; h *= 1099511628211ull; }
+        h = (h ^ (h1 ^ h1 >> 29)) * 1099511628211ull;
+        h = (h ^ (h2 ^ h2 >> 29)) * 1099511628211ull;
+        h = (h ^ (h3 ^ h3 >> 29)) * 1099511628211ull;
     } else {
         uint32_t step = (len / 1024) & ~7u;
         for (i = 0; i < 1024; i++) { h ^= *(const uint64_t *)(base + (size_t)i * step); h *= 1099511628211ull; }
@@ -2185,7 +2319,9 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
      * palettised one, image-only (texels). AM_TEX_DUMP saves a new texture
      * once (not one the game keeps rewriting: glyph sheets, CPU-fed frames);
      * a hi-res pack (am_texpack.c) starts loading its replacement. */
-    if ((am_texdump_on() || am_texpack_installed() || s_hp_k < 0.999f || am_music_named()) && !s_tex_force_full) {
+    if ((am_texdump_on() || am_texpack_installed() || s_hp_k < 0.999f || am_music_named() ||
+         (t->width == 256 && t->height == 256 && t->color == 0x0B))     /* the menus' atlases: the network labels */
+        && !s_tex_force_full) {
         uint32_t len = tex_bytes(t);
         int pal = t->color == 0x0B && t->palette && guest_readable(t->palette, 1024);
         if (guest_readable(t->offset, len)) {
@@ -2284,10 +2420,22 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
         if (recheck) {
             int full = s_tex_force_full || e->dynamic || ((s_frame + (uint32_t)slot) & 31u) == 0;
             uint32_t h;
-            h = tex_hash(t, full ? 2 : 0);
+            int parts = AM_TEX_SETTLE && tex_bytes(t) > SETTLE_MIN && !e->text_sheet;
+            uint32_t ph = (s_frame + (uint32_t)slot) & 7u;
             e->checked_frame = s_frame;
+            if (!full && parts) {
+                h = tex_hash_part(t, ph);
+                if (!(e->part_valid >> ph & 1)) { e->part[ph] = h; e->part_valid |= (uint8_t)(1u << ph); }
+                if (h == e->part[ph]) goto same;
+                e->part_valid = 0;
+            }
+            h = tex_hash(t, full ? 2 : 0);
             if (full) {
+                if (h == e->hash_full && parts && e->dynamic && s_frame - e->changed_frame > SETTLE_FRAMES)
+                    e->dynamic = 0;
                 if (h != e->hash_full) {
+                    e->changed_frame = s_frame;
+                    e->part_valid = 0;
                     if (e->hash_full_valid && !e->dynamic) {
                         static int told;
                         e->dynamic = 1;
@@ -2299,13 +2447,15 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
                     tex_upload(e, t);
                     e->hash = tex_hash(t, 0);
                 }
-            } else if (h != e->hash) {
+            } else if (h != e->hash || parts) {
+                e->changed_frame = s_frame;
                 e->hash = h;
                 e->dynamic = 1;
                 tex_upload(e, t);
                 e->hash_full = tex_hash(t, 2); e->hash_full_valid = 1;
             }
         }
+same:
         e->last_used = s_frame;
         s_tex_title = e->title_edge;
         s_tex_text = e->text_sheet;
@@ -2849,7 +2999,11 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
         }
         ID3D11DeviceContext_PSSetConstantBuffers(s_ctx, 1, 1, &s_rc_cb);
         {
-            ID3D11PixelShader *sp = rc.on[0] ? rc_ps_for((const uint32_t (*)[4])rc.st, rc.fin) : NULL;
+            uint32_t state = !ps_variants() ? 0
+                : 1u | (c.alpha_func > 6.5f ? 0u : (uint32_t)((int)c.alpha_func + 1)) << 4 | (c.textured > 0.5f ? 0x100u : 0)
+                  | (c.hp_pad0 > 0.5f ? 0x200u : 0) | (rc.on[0] ? 0x400u : 0);
+            ID3D11PixelShader *sp = rc.on[0] || state
+                                  ? rc_ps_for((const uint32_t (*)[4])rc.st, rc.fin, state) : NULL;
             ID3D11DeviceContext_PSSetShader(s_ctx, sp ? sp : s_ps, NULL, 0);
         }
     }
@@ -3434,6 +3588,14 @@ static int vsh_init(void)
         fprintf(stderr, "[D3D11] vertex programs stay on the CPU (no MapNoOverwriteOnDynamicBufferSRV)\n");
         return 0;
     }
+#ifndef _WIN32
+    {
+        extern int am_vk_clip_distance(void);       /* vk/am_vk.c */
+        am_vsh_no_clip_distance = !am_vk_clip_distance();
+        if (am_vsh_no_clip_distance)
+            fprintf(stderr, "[D3D11] no clip distances on this GPU: the near cut is the depth clipping\n");
+    }
+#endif
     memset(&bd, 0, sizeof bd);
     bd.Usage = D3D11_USAGE_DYNAMIC;
     bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -3467,7 +3629,7 @@ static int vsh_init(void)
                  * The program shader leaves z unclamped (am_vsh_hlsl.c) so the
                  * near-plane cut interpolates true depth; the clip distances
                  * do the clipping. */
-                rd.DepthClipEnable = FALSE;
+                rd.DepthClipEnable = am_vsh_no_clip_distance ? TRUE : FALSE;
                 rd.ScissorEnable = TRUE;
                 if (FAILED(ID3D11Device_CreateRasterizerState(s_dev, &rd, &s_rs_cull[cm][ccw]))) return 0;
                 rd.DepthBias = POSTER_BIAS;
@@ -3537,6 +3699,7 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
         if (s_tex_hash == LABEL_ATLAS || (s_tex_hash == PROMPT_ATLAS && am_lan_quick_match_shown())) return 0;
     }
     if (!init() || !s->color_va || !s->width || !s->height || !vsh_init()) return 0;
+    if (am_vsh_no_clip_distance && (!p->near_z || p->z_near != 0.0f)) return 0;     /* not the plane it clips at */
     for (k = 0; k < 16; k++) nin += (p->input_mask >> k) & 1;
     rows = p->vertex_count * nin;
     if (!rows || rows > VIN_ROWS || p->index_count > VIB_IDX) return 0;
@@ -3929,6 +4092,31 @@ static void live_apply(void)
 }
 
 static void show_frame(int again);
+
+/* The blit's vertex shader for the window. On Android the window's images can lie turned (am_vk.turn). */
+static ID3D11VertexShader *window_vs(void)
+{
+#ifdef __ANDROID__
+    extern int am11_window_turn(void);
+    static ID3D11VertexShader *vs[4];
+    static const char *const turn[4] = { "", "#define BLIT_TURN(p) float2((p).y, -(p).x)\n",
+        "#define BLIT_TURN(p) float2(-(p).x, -(p).y)\n", "#define BLIT_TURN(p) float2(-(p).y, (p).x)\n" };
+    int t = am11_window_turn() / 90;
+    if (t > 0 && t < 4) {
+        if (!vs[t]) {
+            char pre[1024];
+            ID3DBlob *b;
+            snprintf(pre, sizeof pre, "%s%s", turn[t], s_generic_prefix);
+            if ((b = compile_src(pre, "blit_vs", "vs_5_0"))) {
+                ID3D11Device_CreateVertexShader(s_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &vs[t]);
+                ID3D10Blob_Release(b);
+            }
+        }
+        if (vs[t]) return vs[t];
+    }
+#endif
+    return s_blit_vs;
+}
 static void fps_count(void);
 static void overlay_draw(int w, int h);
 
@@ -3955,6 +4143,9 @@ static void be_flip(void)
     pump();
     live_apply();
     scale_watch();
+#ifndef _WIN32
+    if (s_away) return;
+#endif
     resize_now();
     if (!s_back_rtv) return;
 
@@ -4023,7 +4214,7 @@ static void show_frame(int again)
         ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
         ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
         ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+        ID3D11DeviceContext_VSSetShader(s_ctx, window_vs(), NULL, 0);
         ID3D11DeviceContext_PSSetShader(s_ctx, s_blit_ps, NULL, 0);
         ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &shown);
         ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1,
@@ -4071,7 +4262,7 @@ static void fps_count(void)
             QueryPerformanceCounter(&a);
 #ifdef _WIN32
             SetWindowTextA(s_hwnd, title);
-#else
+#elif !defined(__ANDROID__)
             SDL_SetWindowTitle(s_win, title);
 #endif
             QueryPerformanceCounter(&z); QueryPerformanceFrequency(&f);
@@ -4145,12 +4336,62 @@ void am_d3d11_overlay_set(const unsigned int *px, int w, int h)
     pthread_mutex_unlock(&s_ov_lock);
 }
 
+#ifdef __ANDROID__
+#include "android/am_touch.h"
+/* The on-screen controls, each a small picture of its own: a whole screen of blending would cost battery. The overlay's
+ * shader and blending are set. */
+static void touch_draw(const AmTouchPiece *p, int n)
+{
+    static ID3D11ShaderResourceView *srv[AM_TOUCH_IDS][2];
+    static int size[AM_TOUCH_IDS][2];
+    ID3D11ShaderResourceView *none = NULL;
+    int i;
+    for (i = 0; i < n; i++) {
+        int id = p[i].id, dn = p[i].pressed != 0, z = (int)p[i].w;
+        D3D11_VIEWPORT vp;
+        if (z < 8) continue;
+        if (size[id][dn] != z) {
+            D3D11_TEXTURE2D_DESC td;
+            D3D11_SUBRESOURCE_DATA sd;
+            ID3D11Texture2D *t = NULL;
+            unsigned int *px = (unsigned int *)malloc((size_t)z * z * 4);
+            if (!px) continue;
+            am_touch_picture(id, dn, px, z);
+            if (srv[id][dn]) { ID3D11ShaderResourceView_Release(srv[id][dn]); srv[id][dn] = NULL; }
+            memset(&td, 0, sizeof td); memset(&sd, 0, sizeof sd);
+            td.Width = td.Height = (UINT)z; td.MipLevels = 1; td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            sd.pSysMem = px; sd.SysMemPitch = (UINT)z * 4;
+            if (SUCCEEDED(ID3D11Device_CreateTexture2D(s_dev, &td, &sd, &t))) {
+                ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)t, NULL, &srv[id][dn]);
+                ID3D11Texture2D_Release(t);
+            }
+            size[id][dn] = z;
+            free(px);
+        }
+        if (!srv[id][dn]) continue;
+        memset(&vp, 0, sizeof vp);
+        vp.TopLeftX = p[i].x; vp.TopLeftY = p[i].y; vp.Width = p[i].w; vp.Height = p[i].h; vp.MaxDepth = 1.0f;
+        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &srv[id][dn]);
+        ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
+    }
+}
+#endif
+
 static void overlay_draw(int w, int h)
 {
-    int on;
+    int on, touch = 0;
     D3D11_VIEWPORT vp;
     ID3D11ShaderResourceView *none = NULL;
-    if (!s_ov_on && !s_ov_new) return;
+#ifdef __ANDROID__
+    AmTouchPiece piece[AM_TOUCH_IDS];
+    extern int am_overlay_open(void);
+    if (!am_overlay_open()) touch = am_touch_pieces(piece, AM_TOUCH_IDS, w, h);
+#endif
+    if (!s_ov_on && !s_ov_new && !touch) return;
     if (!s_ov_ps) {
         ID3DBlob *b = compile("ov_ps", "ps_5_0");
         D3D11_BLEND_DESC bd;
@@ -4191,7 +4432,8 @@ static void overlay_draw(int w, int h)
     }
     s_ov_new = 0;
     pthread_mutex_unlock(&s_ov_lock);
-    if (!on || !s_ov_srv || w <= 0 || h <= 0) return;
+    on = on && s_ov_srv;
+    if ((!on && !touch) || w <= 0 || h <= 0) return;
     memset(&vp, 0, sizeof vp);
     vp.Width = (float)w; vp.Height = (float)h; vp.MaxDepth = 1.0f;
     ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &s_back_rtv, NULL);
@@ -4199,14 +4441,19 @@ static void overlay_draw(int w, int h)
     ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
     ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
     ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+    ID3D11DeviceContext_VSSetShader(s_ctx, window_vs(), NULL, 0);
     ID3D11DeviceContext_PSSetShader(s_ctx, s_ov_ps, NULL, 0);
-    ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &s_ov_srv);
     ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, s_point_sampler ? &s_point_sampler : &s_blit_sampler);
     ID3D11DeviceContext_RSSetState(s_ctx, s_rs);
     ID3D11DeviceContext_OMSetBlendState(s_ctx, s_ov_blend, NULL, 0xFFFFFFFF);
     ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
-    ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+    if (on) {
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &s_ov_srv);
+        ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+    }
+#ifdef __ANDROID__
+    touch_draw(piece, touch);
+#endif
     ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
     ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
 }

@@ -291,9 +291,11 @@ static int create_device(void)
     on2.features.depthClamp = f2.features.depthClamp;
     on2.features.shaderClipDistance = f2.features.shaderClipDistance;
     on2.features.textureCompressionBC = f2.features.textureCompressionBC;
+    on2.features.textureCompressionASTC_LDR = f2.features.textureCompressionASTC_LDR;
     am_vk.feat_depth_clamp = f2.features.depthClamp;
-    am_vk.feat_clip_distance = f2.features.shaderClipDistance;
+    am_vk.feat_clip_distance = f2.features.shaderClipDistance && !getenv("AM_VK_NO_CLIP_DISTANCE");  /* a test setting */
     am_vk.feat_bc = f2.features.textureCompressionBC;
+    am_vk.feat_astc = f2.features.textureCompressionASTC_LDR;
     am_vk.feat_aniso = f2.features.samplerAnisotropy;
     if (am_vk.path13) {
         on13.dynamicRendering = VK_TRUE;
@@ -358,6 +360,57 @@ static VkPresentModeKHR pick_present_mode(void)
     return best;
 }
 
+/* The window's surface is gone or about to be: Android takes it away when the app goes to the background and makes
+ * another when it comes back. The next frame starts with a new surface and swap chain. */
+static int s_surface_lost;
+int am_vk_clip_distance(void) { return am_vk.feat_clip_distance; }
+void am_vk_surface_lost(void) { s_surface_lost = 1; }
+
+static int surface_again(void)
+{
+    vkDeviceWaitIdle(am_vk.device);
+    destroy_swapchain_views();
+    if (am_vk.swapchain) vkDestroySwapchainKHR(am_vk.device, am_vk.swapchain, NULL);
+    am_vk.swapchain = VK_NULL_HANDLE;
+    if (am_vk.surface) vkDestroySurfaceKHR(am_vk.instance, am_vk.surface, NULL);
+    am_vk.surface = VK_NULL_HANDLE;
+    am_vk.sc_stale = 1;
+    if (!SDL_Vulkan_CreateSurface(am_vk.window, am_vk.instance, NULL, &am_vk.surface)) {
+        am_vk.surface = VK_NULL_HANDLE;
+        return 0;                       /* still in the background */
+    }
+    s_surface_lost = 0;
+    LOG("new window surface");
+    return 1;
+}
+
+/* An image size or rotation the display would rather have. Android says so of every image while the screen is turned
+ * from the panel's own way (a tablet held in landscape): the system turns the picture itself, and a new swap chain
+ * would be told the same. A real change of size comes as a window event (am_vk_resized). */
+static void suboptimal(void)
+{
+#ifndef __ANDROID__
+    am_vk.sc_stale = 1;
+#endif
+}
+
+#ifdef __ANDROID__
+static void window_check(void)
+{
+    /* The window's true size can come late: it was made with the system's bars still up (1920x1074) and kept that size
+     * when they went, the picture stretched and its bottom rows lost. So the size is asked for now and then,
+     * and with it which way up the device is held. */
+    static unsigned n;
+    VkSurfaceCapabilitiesKHR caps;
+    if (n++ % 30u == 0
+        && vkGetPhysicalDeviceSurfaceCapabilitiesKHR(am_vk.phys, am_vk.surface, &caps) == VK_SUCCESS
+        && caps.currentExtent.width != 0xFFFFFFFFu
+        && (caps.currentExtent.width != am_vk.extent.width || caps.currentExtent.height != am_vk.extent.height
+            || (am_vk.turn_on && caps.currentTransform != am_vk.transform)))
+        am_vk.sc_stale = 1;
+}
+#endif
+
 static int create_swapchain(void)
 {
     VkSurfaceCapabilitiesKHR caps;
@@ -368,7 +421,12 @@ static int create_swapchain(void)
     int w = 0, h = 0;
     VkResult r;
 
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(am_vk.phys, am_vk.surface, &caps);
+    if (s_surface_lost) {
+        if (!surface_again()) return 0;
+        old = VK_NULL_HANDLE;
+    }
+    r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(am_vk.phys, am_vk.surface, &caps);
+    if (r == VK_ERROR_SURFACE_LOST_KHR) { s_surface_lost = 1; return 0; }
     SDL_GetWindowSizeInPixels(am_vk.window, &w, &h);
     if (caps.currentExtent.width != 0xFFFFFFFFu) am_vk.extent = caps.currentExtent;
     else {
@@ -403,12 +461,31 @@ static int create_swapchain(void)
     ci.minImageCount = count;
     ci.imageFormat = am_vk.sc_format;
     ci.imageColorSpace = am_vk.sc_space;
-    ci.imageExtent = am_vk.extent;
+    am_vk.img_extent = am_vk.extent;
+    am_vk.turn = 0;
+    am_vk.transform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+                    ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+#ifdef __ANDROID__
+    {   /* AM_VK_TURN=0: leave it to the system (test setting) */
+        const char *e = getenv("AM_VK_TURN");
+        am_vk.turn_on = !(e && e[0] == '0');
+        if (am_vk.turn_on) {
+            am_vk.transform = caps.currentTransform;
+            am_vk.turn = caps.currentTransform == VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR ? 90
+                       : caps.currentTransform == VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR ? 180
+                       : caps.currentTransform == VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR ? 270 : 0;
+            if (am_vk.turn == 90 || am_vk.turn == 270) {
+                am_vk.img_extent.width = am_vk.extent.height;
+                am_vk.img_extent.height = am_vk.extent.width;
+            }
+        }
+    }
+#endif
+    ci.imageExtent = am_vk.img_extent;
     ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    ci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
-                    ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+    ci.preTransform = am_vk.transform;
     ci.compositeAlpha = (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
                       ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
     ci.presentMode = am_vk.present_mode;
@@ -513,6 +590,7 @@ void am_vk_stat(int which, uint64_t ns)
     }
 }
 
+static void timing_begin(VkCommandBuffer cb);
 int am_vk_begin(void)
 {
     int f = (int)am_vk.frame;
@@ -529,6 +607,7 @@ int am_vk_begin(void)
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(s_frame[f].cmd, &bi);
     am_vk.cmd = s_frame[f].cmd;
+    timing_begin(am_vk.cmd);
     s_recording = 1;
     return 1;
 }
@@ -540,20 +619,24 @@ int am_vk_acquire(void)
     VkSemaphore sem;
 
     if (s_acquired) return 1;
+#ifdef __ANDROID__
+    window_check();
+#endif
     sem = s_acq[s_acq_n % (AM_VK_FRAMES + 1)];
     for (tries = 0; tries < 2; tries++) {
-        if (am_vk.sc_stale || !am_vk.swapchain)
+        if (am_vk.sc_stale || !am_vk.swapchain || s_surface_lost)
             if (!create_swapchain()) return 0;
         uint64_t t0 = stat_now();
         r = vkAcquireNextImageKHR(am_vk.device, am_vk.swapchain, UINT64_MAX,
                                   sem, VK_NULL_HANDLE, &am_vk.image);
         am_vk_stat(AM_VK_STAT_ACQUIRE, stat_now() - t0);
         if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) break;
+        if (r == VK_ERROR_SURFACE_LOST_KHR) { s_surface_lost = 1; continue; }
         if (r != VK_ERROR_OUT_OF_DATE_KHR) { LOG("vkAcquireNextImageKHR failed (%d)", (int)r); return 0; }
         am_vk.sc_stale = 1;
     }
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return 0;
-    if (r == VK_SUBOPTIMAL_KHR) am_vk.sc_stale = 1;
+    if (r == VK_SUBOPTIMAL_KHR) suboptimal();
     s_acq_n++;
     s_acquired = 1;
     s_acq_waited = 0;
@@ -606,7 +689,9 @@ void am_vk_submit(int present)
             r = vkQueuePresentKHR(am_vk.queue, &pi);
             am_vk_stat(AM_VK_STAT_PRESENT, stat_now() - t0);
         }
-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) am_vk.sc_stale = 1;
+        if (r == VK_SUBOPTIMAL_KHR) suboptimal();
+        else if (r == VK_ERROR_OUT_OF_DATE_KHR) am_vk.sc_stale = 1;
+        else if (r == VK_ERROR_SURFACE_LOST_KHR) s_surface_lost = 1;
         else if (r != VK_SUCCESS) LOG("vkQueuePresentKHR failed (%d)", (int)r);
         s_acquired = 0;
     }
@@ -864,6 +949,51 @@ void am_vk_forget_view(VkImageView view)
     }
 }
 
+/* AM_VK_PASSES: how long the GPU took over each pass of a frame. */
+static VkQueryPool s_tq[AM_VK_FRAMES];
+static unsigned s_tq_n[AM_VK_FRAMES];
+static int s_tq_on = -1;
+enum { TQ_MAX = 32 };
+
+static void timing_begin(VkCommandBuffer cb)       /* a frame's commands start; its slot's last ones are done */
+{
+    unsigned f = am_vk.frame, i;
+    static double sum[TQ_MAX], whole;
+    static unsigned frames;
+    if (s_tq_on < 0) { const char *e = getenv("AM_VK_PASSES"); s_tq_on = e && atoi(e) > 0; }
+    if (!s_tq_on) return;
+    if (!s_tq[f]) {
+        VkQueryPoolCreateInfo ci = { VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
+        ci.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        ci.queryCount = TQ_MAX;
+        if (vkCreateQueryPool(am_vk.device, &ci, NULL, &s_tq[f]) != VK_SUCCESS) { s_tq_on = 0; return; }
+    } else if (s_tq_n[f] > 1) {
+        uint64_t t[TQ_MAX];
+        VkPhysicalDeviceProperties pr;
+        if (vkGetQueryPoolResults(am_vk.device, s_tq[f], 0, s_tq_n[f], sizeof t, t, 8, VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+            vkGetPhysicalDeviceProperties(am_vk.phys, &pr);
+            for (i = 1; i < s_tq_n[f]; i++) sum[i] += (double)(t[i] - t[i - 1]) * pr.limits.timestampPeriod / 1e6;
+            whole += (double)(t[s_tq_n[f] - 1] - t[0]) * pr.limits.timestampPeriod / 1e6;
+            if (++frames == 300) {
+                fprintf(stderr, "[PASS] GPU ms a frame: %.2f; passes", whole / frames);
+                for (i = 1; i < TQ_MAX && sum[i] > 0.0; i++) fprintf(stderr, " %.2f", sum[i] / frames);
+                fputc('\n', stderr);
+                memset(sum, 0, sizeof sum); whole = 0.0; frames = 0;
+            }
+        }
+    }
+    vkCmdResetQueryPool(cb, s_tq[f], 0, TQ_MAX);
+    vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, s_tq[f], 0);
+    s_tq_n[f] = 1;
+}
+
+static void timing_mark(VkCommandBuffer cb)
+{
+    unsigned f = am_vk.frame;
+    if (s_tq_on != 1 || !s_tq[f] || !s_tq_n[f] || s_tq_n[f] >= TQ_MAX) return;
+    vkCmdWriteTimestamp(cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, s_tq[f], s_tq_n[f]++);
+}
+
 void am_vk_begin_pass(VkCommandBuffer cb, const AmVkPass *p)
 {
     if (am_vk.path13) {
@@ -911,6 +1041,7 @@ void am_vk_end_pass(VkCommandBuffer cb)
 {
     if (am_vk.path13) vkCmdEndRendering(cb);
     else vkCmdEndRenderPass(cb);
+    timing_mark(cb);
 }
 
 void am_vk_pipeline_target(AmVkPipelineTarget *t, VkFormat color, VkFormat depth,

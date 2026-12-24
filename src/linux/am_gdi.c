@@ -15,6 +15,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <dirent.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -643,11 +644,19 @@ static FontFile *load_file(const char *path, int index)
     if (s_nfiles == 32 || !(f = fopen(path, "rb"))) return NULL;
     fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
     ff = (FontFile *)calloc(1, sizeof *ff);
+#ifdef __ANDROID__                              /* the Japanese font is 19 MB: mapped, not read */
+    ff->data = (unsigned char *)mmap(NULL, (size_t)n, PROT_READ, MAP_PRIVATE, fileno(f), 0);
+    fclose(f);
+    if (ff->data == MAP_FAILED) { free(ff); return NULL; }
+    off = stbtt_GetFontOffsetForIndex(ff->data, index);
+    if (off < 0 || !stbtt_InitFont(&ff->info, ff->data, off)) { munmap(ff->data, (size_t)n); free(ff); return NULL; }
+#else
     ff->data = (unsigned char *)malloc((size_t)n);
     if (!ff->data || fread(ff->data, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(ff->data); free(ff); return NULL; }
     fclose(f);
     off = stbtt_GetFontOffsetForIndex(ff->data, index);
     if (off < 0 || !stbtt_InitFont(&ff->info, ff->data, off)) { free(ff->data); free(ff); return NULL; }
+#endif
     snprintf(ff->path, sizeof ff->path, "%s", path);
     ff->index = index;
     {
@@ -674,6 +683,10 @@ static FontFile *load_file(const char *path, int index)
 /* fc-match's best file for a pattern; family: what it matched. */
 static int fc_match(const char *pattern, char *file, size_t fn, int *index, char *family, size_t famn)
 {
+#ifdef __ANDROID__                              /* no fontconfig: scan_fallback, fallbacks */
+    (void)pattern; (void)file; (void)fn; (void)index; (void)family; (void)famn;
+    return 0;
+#else
     char cmd[512], buf[1200];
     FILE *p;
     size_t got;
@@ -691,6 +704,7 @@ static int fc_match(const char *pattern, char *file, size_t fn, int *index, char
     snprintf(file, fn, "%s", a);
     *index = atoi(b);
     return file[0] != 0;
+#endif
 }
 
 /* No fontconfig: a known file somewhere under the system's font folders. */
@@ -714,6 +728,20 @@ static int find_file(const char *dir, const char *name, char *out, size_t n, int
 
 static FontFile *scan_fallback(int bold, int mono)
 {
+#ifdef __ANDROID__
+    /* The system's fonts. Newer versions keep Roboto's weights in one variable file, which stb_truetype draws as
+     * Regular only: Source Sans Pro is there in bold. */
+    static const char *const f_mono[] = { "DroidSansMono", NULL }, *const f_bold[] = { "Roboto-Bold", "SourceSansPro-Bold", "NotoSans-Bold", "Roboto-Regular", NULL },
+                      *const f_reg[] = { "RobotoStatic-Regular", "Roboto-Regular", "SourceSansPro-Regular", NULL };
+    const char *const *l = mono ? f_mono : bold ? f_bold : f_reg;
+    for (; *l; l++) {
+        char path[128];
+        FontFile *f;
+        snprintf(path, sizeof path, "/system/fonts/%s.ttf", *l);
+        if ((f = load_file(path, 0))) return f;
+    }
+    return mono ? scan_fallback(bold, 0) : NULL;
+#else
     static const char *const sans[] = { "DejaVuSans-Bold.ttf", "NotoSans-Bold.ttf", "LiberationSans-Bold.ttf",
                                         "DejaVuSans.ttf", "NotoSans-Regular.ttf", "LiberationSans-Regular.ttf" };
     static const char *const mon[] = { "DejaVuSansMono-Bold.ttf", "LiberationMono-Bold.ttf", "DejaVuSansMono.ttf" };
@@ -728,6 +756,7 @@ static FontFile *scan_fallback(int bold, int mono)
             return f;
     }
     return mono ? scan_fallback(bold, 0) : NULL;
+#endif
 }
 
 typedef struct { char face[LF_FACESIZE]; int weight, italic; FontFile *f; } FaceMap;
@@ -778,6 +807,12 @@ static void fallbacks(void)
     int i;
     if (s_nfallback >= 0) return;
     s_nfallback = 0;
+#ifdef __ANDROID__
+    {
+        FontFile *f = load_file("/system/fonts/NotoSansCJK-Regular.ttc", 0);      /* 0: the Japanese shapes */
+        if (f) s_fallback[s_nfallback++] = f;
+    }
+#endif
     for (i = 0; i < 4; i++) {
         char file[1024], fam[256];
         int idx, k, dup = 0;

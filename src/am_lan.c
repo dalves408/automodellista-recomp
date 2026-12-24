@@ -65,6 +65,10 @@ void am_lan_set_mode(int lan)
     if (lan != s_mode)
         fprintf(stderr, "[LAN] %s\n", lan ? "System Link chosen: Xbox Live sign-in and matchmaking answered on the LAN"
                                          : "Xbox Live chosen");
+#ifdef __ANDROID__
+    extern void am_android_link_play(int on);
+    am_android_link_play(lan);                  /* Wi-Fi as games on the network need it */
+#endif
     s_mode = lan;
 }
 

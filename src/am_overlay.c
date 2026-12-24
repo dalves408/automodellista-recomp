@@ -219,6 +219,9 @@ static void quit_now(void)
     am_d3d11_release();
 #endif
     am_log_drain();
+#ifdef __ANDROID__
+    { extern void am_android_quit(void); am_android_quit(); Sleep(300); }
+#endif
 #ifdef _WIN32
     TerminateProcess(GetCurrentProcess(), 0);
 #else
@@ -267,6 +270,17 @@ static void restart_now(void)
         setenv(am_options[i].key, am_options[i].ini[v], 1);
     }
     am_language_env(am_opt_get(OPT_LANGUAGE, 0));
+#ifdef __ANDROID__
+    /* The app has no program of its own to run again: Android opens it once this process has ended. The settings are
+     * in the ini, the language among them. */
+    {
+        extern void am_android_restart(void);
+        fprintf(stderr, "[EXIT] restart for the language (%s)\n", getenv("AM_LANGUAGE"));
+        am_log_drain();
+        am_android_restart();                   /* ends this process */
+        for (;;) Sleep(1000);
+    }
+#endif
     n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n > 0) {
         char *argv[2];
@@ -515,6 +529,30 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
     return handled;
 }
 #else
+static volatile int s_away;                   /* Android: the app is not on the screen */
+#ifdef __ANDROID__
+#include "android/am_touch.h"
+/* The app left the screen or is back (d3d11_backend.c): the game stands still meanwhile, a race with others too. */
+void am_overlay_background(int on)
+{
+    extern void xa2_device_hold(int on);           /* the toolkit's sound output */
+    extern volatile int g_mcpx_apu_hold;            /* and its sound hardware */
+    static int held;
+    xa2_device_hold(on);
+    if (on && !s_paused) {
+        held = 1;
+        am_touch_release();
+        InterlockedExchange(&s_paused, 1);
+        xbox_VblankHold(1);
+        g_audio_muted = 1;
+    } else if (!on && held) {
+        held = 0;
+        if (s_mode == MODE_NONE) pause_set(0);
+    }
+    g_mcpx_apu_hold = on;
+    s_away = on;
+}
+#endif
 /* Linux touchscreens (the Steam Deck's): a tap while playing shows a gear in the top right corner for 3 seconds;
  * a tap on it opens the settings. Taps in the menus stay clicks (SDL's touch mouse); the tap that opens the
  * menu is kept from it (its touch-mouse events until the finger lifts). */
@@ -583,7 +621,19 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         return 0;
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP: {
-        int vk = xbox_InputSdlKeyToSideVk((int)ev->key.key);
+        int vk;
+#ifdef __ANDROID__
+        if (ev->key.scancode == SDL_SCANCODE_AC_BACK) {     /* Android's Back: opens the settings, and closes them */
+            if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
+                EnterCriticalSection(&s_lock);
+                on_key(s_mode == MODE_NONE ? VK_F1 : VK_ESCAPE, 1, 0, 0);
+                on_key(s_mode == MODE_NONE ? VK_ESCAPE : VK_F1, 0, 0, 0);
+                LeaveCriticalSection(&s_lock);
+            }
+            return 1;
+        }
+#endif
+        vk = xbox_InputSdlKeyToSideVk((int)ev->key.key);
         if (!vk) vk = xbox_InputSdlKeyToVk((int)ev->key.key);
         if (!vk) return 1;
         EnterCriticalSection(&s_lock);
@@ -622,6 +672,18 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         if (s_mode != MODE_NONE) return 0;          /* the menus take taps as clicks */
         am_d3d11_window_pixels(&w, &h);
         if (w <= 0 || h <= 0) return 0;
+#ifdef __ANDROID__
+        switch (am_touch_event(ev, w, h)) {         /* the on-screen controls, the gear one of them */
+        case 2:
+            am_touch_release();
+            EnterCriticalSection(&s_lock);
+            s_touch_swallow = 1;
+            open_mode(MODE_SET);
+            LeaveCriticalSection(&s_lock);
+            return 1;
+        case 1: return 1;
+        }
+#endif
         p.x = (int)(ev->tfinger.x * w); p.y = (int)(ev->tfinger.y * h);
         EnterCriticalSection(&s_lock);
         gear_place(w, h);
@@ -636,8 +698,22 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         LeaveCriticalSection(&s_lock);
         return 1;
     }
+#ifdef __ANDROID__
+    case SDL_EVENT_FINGER_MOTION: {
+        int w = 0, h = 0;
+        am_d3d11_window_pixels(&w, &h);
+        return s_mode == MODE_NONE && w > 0 && am_touch_event(ev, w, h);
+    }
+#endif
     case SDL_EVENT_FINGER_UP:
     case SDL_EVENT_FINGER_CANCELED:
+#ifdef __ANDROID__
+        {
+            int w = 0, h = 0;
+            am_d3d11_window_pixels(&w, &h);
+            if (w > 0) am_touch_event(ev, w, h);
+        }
+#endif
         s_touch_swallow = 0;
         return 0;
     }
@@ -780,6 +856,7 @@ static DWORD WINAPI overlay_thread(LPVOID unused)
     fprintf(stderr, "[MENU] ready: Esc quit, F1 (or BACK + START) settings\n");
     for (;;) {
         Sleep(16);
+        while (s_away) Sleep(100);
         poll_pad();
         if (s_mode != MODE_NONE) {
             int w = 0, h = 0;

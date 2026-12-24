@@ -17,11 +17,19 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    # clang and gcc fuse a*b+c on ARM by default: one rounding where the Xbox did two. The physics, replays and
+    # LAN races must come out as on the PC.
+    add_compile_options(-ffp-contract=off)
+endif()
 find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
 set(XBOX_INPUT_SDL3 ON CACHE BOOL "" FORCE)
 set(XBOXRECOMP_BUILD_D3D8 OFF CACHE BOOL "" FORCE)
 add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
 
+if(NOT ANDROID)
+    set(AM_PTHREAD pthread)     # part of libc on Android
+endif()
 option(AM_VULKAN "Render with the Vulkan back end (off: the toolkit's CPU renderer only)" ON)
 
 file(GLOB RECOMP_GEN_SOURCES CONFIGURE_DEPENDS "src/recomp/gen/*.c")
@@ -60,7 +68,41 @@ set(GAME_SOURCES
     src/linux/am_wide.c     # the wide-character file functions am_music.c uses
 )
 
-add_executable(automodellista_recomp ${GAME_SOURCES} ${RECOMP_GEN_SOURCES})
+if(ANDROID)
+    # The game's wait for the graphics chip (0x002093A0) spins on a register until the executor clears it, most of a
+    # frame when the frame is done early. am_flush_wait sleeps there instead: the battery.
+    foreach(_g ${RECOMP_GEN_SOURCES})
+        file(STRINGS ${_g} _hit REGEX "^loc_002093A0: ;")
+        if(_hit)
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_g})
+            file(READ ${_g} _src)
+            string(REPLACE "loc_002093A0: ;" "loc_002093A0: ; { extern void am_flush_wait(void); am_flush_wait(); }" _src "${_src}")
+            get_filename_component(_n ${_g} NAME)
+            file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gen/${_n} CONTENT "${_src}" @ONLY)
+            list(REMOVE_ITEM RECOMP_GEN_SOURCES ${_g})
+            list(APPEND RECOMP_GEN_SOURCES ${CMAKE_CURRENT_BINARY_DIR}/gen/${_n})
+            include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen)
+            set(_flush_patched 1)
+        endif()
+    endforeach()
+    if(NOT _flush_patched)
+        message(FATAL_ERROR "the graphics wait at 0x002093A0 is not in src/recomp/gen")
+    endif()
+    # SDLActivity loads the game as a library, libmain.so (android/).
+    add_library(automodellista_recomp SHARED ${GAME_SOURCES} ${RECOMP_GEN_SOURCES})
+    set_target_properties(automodellista_recomp PROPERTIES OUTPUT_NAME main)
+    # Calls inside the library go straight to their target, not through its symbol table.
+    target_link_options(automodellista_recomp PRIVATE -Wl,-Bsymbolic)
+    target_sources(automodellista_recomp PRIVATE src/android/am_android.c src/android/am_touch.c)
+    # the setup screen's disc importer
+    add_library(amimport SHARED src/android/am_import_jni.c)
+    target_include_directories(amimport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_options(amimport PRIVATE -Wl,-z,max-page-size=16384)
+    target_link_options(automodellista_recomp PRIVATE -Wl,-z,max-page-size=16384)
+    target_link_libraries(automodellista_recomp PRIVATE android log)
+else()
+    add_executable(automodellista_recomp ${GAME_SOURCES} ${RECOMP_GEN_SOURCES})
+endif()
 target_include_directories(automodellista_recomp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -76,9 +118,14 @@ target_include_directories(automodellista_recomp PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_compile_definitions(automodellista_recomp PRIVATE
     AM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/game_files" _GNU_SOURCE)
-target_link_libraries(automodellista_recomp PRIVATE xboxrecomp SDL3::SDL3-shared m pthread ${CMAKE_DL_LIBS})
+target_link_libraries(automodellista_recomp PRIVATE xboxrecomp SDL3::SDL3-shared m ${AM_PTHREAD} ${CMAKE_DL_LIBS})
 # The generated code is huge and plain: -O2, no warnings from it.
-set_source_files_properties(${RECOMP_GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing")
+set(AM_GEN_OPTIONS "-w;-fno-strict-aliasing")
+if(ANDROID)
+    # The guest registers as one thread-local structure (recomp_types.h).
+    list(APPEND AM_GEN_OPTIONS -DRECOMP_REGS_STRUCT=1)
+endif()
+set_source_files_properties(${RECOMP_GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "${AM_GEN_OPTIONS}")
 target_compile_options(automodellista_recomp PRIVATE -fno-strict-aliasing -Wno-unused-parameter
     -include ${CMAKE_CURRENT_SOURCE_DIR}/src/linux/include/am_linux_compat.h)
 # Run from wherever it is unpacked: libSDL3.so beside the binary.
@@ -112,6 +159,10 @@ if(AM_VULKAN)
         src/linux/am_linux_render_stubs.c)
     target_compile_definitions(automodellista_recomp PRIVATE AM_HAVE_RENDERER AM_INPUT_SDL3)
     target_link_libraries(automodellista_recomp PRIVATE am_vk)
+endif()
+
+if(ANDROID)
+    return()    # the programs below are desktop ones; the app does their work (android/)
 endif()
 
 # ── Config ────────────────────────────────────────────────────────────

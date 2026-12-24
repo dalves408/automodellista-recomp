@@ -34,7 +34,15 @@
 #include <ucontext.h>
 #include <unistd.h>
 #include <dirent.h>
+#ifndef __ANDROID__
 #include <execinfo.h>
+#else
+#include <dlfcn.h>
+#include <sys/system_properties.h>
+#include <unwind.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>      /* main is SDL_main here: SDLActivity calls it (android/) */
+#endif
 #include <sys/select.h>
 
 #include <xbox/xboxrecomp.h>
@@ -390,8 +398,22 @@ static void log_build_line(void)
             }
         fclose(f);
     }
+#ifdef __ANDROID__
+    {
+        char rel[PROP_VALUE_MAX] = "?", mk[PROP_VALUE_MAX] = "", md[PROP_VALUE_MAX] = "", soc[PROP_VALUE_MAX] = "?";
+        __system_property_get("ro.build.version.release", rel);
+        __system_property_get("ro.product.manufacturer", mk);
+        __system_property_get("ro.product.model", md);
+        __system_property_get("ro.board.platform", soc);
+        snprintf(os, sizeof os, "Android %.20s, %.50s %.50s", rel, mk, md);
+        snprintf(cpu, sizeof cpu, "%s", soc);
+    }
+#define AM_OS_NAME "Android"
+#else
+#define AM_OS_NAME "Linux"
+#endif
     uname(&u);
-    fprintf(stderr, "[BUILD] Auto Modellista Recomp %s (Linux) | %s, kernel %s | %s, %ld logical CPUs | %ld GB%s\n",
+    fprintf(stderr, "[BUILD] Auto Modellista Recomp %s (" AM_OS_NAME ") | %s, kernel %s | %s, %ld logical CPUs | %ld GB%s\n",
             AM_VERSION_STR, os, u.release, cpu, sysconf(_SC_NPROCESSORS_ONLN), (mem_kb + (1 << 19)) >> 20,
             getenv("SteamDeck") ? " | Steam Deck" : "");
 }
@@ -467,6 +489,34 @@ static void *log_flusher(void *u)
 
 static struct sigaction s_prev_segv, s_prev_bus;
 
+#if defined(__aarch64__)
+#define CTX_PC(uc) ((unsigned long long)(uc)->uc_mcontext.pc)
+#define PC_NAME "PC"
+#else
+#define CTX_PC(uc) ((unsigned long long)(uc)->uc_mcontext.gregs[REG_RIP])
+#define PC_NAME "RIP"
+#endif
+
+#ifdef __ANDROID__
+/* bionic's backtrace() needs API 33. */
+struct bt_state { int n; };
+static _Unwind_Reason_Code bt_frame(struct _Unwind_Context *c, void *arg)
+{
+    struct bt_state *s = (struct bt_state *)arg;
+    uintptr_t pc = _Unwind_GetIP(c);
+    Dl_info di;
+    if (!pc || s->n >= 32) return _URC_END_OF_STACK;
+    if (dladdr((void *)pc, &di) && di.dli_fname) {
+        const char *b = strrchr(di.dli_fname, '/');
+        fprintf(stderr, "    #%02d %s+0x%llx (%s)\n", s->n, b ? b + 1 : di.dli_fname,
+                (unsigned long long)(pc - (uintptr_t)di.dli_fbase), di.dli_sname ? di.dli_sname : "?");
+    } else
+        fprintf(stderr, "    #%02d 0x%llx\n", s->n, (unsigned long long)pc);
+    s->n++;
+    return _URC_NO_REASON;
+}
+#endif
+
 static void fault_handler(int sig, siginfo_t *si, void *ucv)
 {
     uintptr_t fault = (uintptr_t)si->si_addr;
@@ -474,17 +524,25 @@ static void fault_handler(int sig, siginfo_t *si, void *ucv)
     static volatile int in_crash;
     if (xbox_PosixMmioFault(ucv, fault)) return;
     if (in_crash++) _exit(128 + sig);
-    fprintf(stderr, "[CRASH] %s at RIP=0x%llX, fault addr=0x%llX\n", sig == SIGBUS ? "SIGBUS" : "SIGSEGV",
-            (unsigned long long)uc->uc_mcontext.gregs[REG_RIP], (unsigned long long)fault);
+    fprintf(stderr, "[CRASH] %s at " PC_NAME "=0x%llX, fault addr=0x%llX\n", sig == SIGBUS ? "SIGBUS" : "SIGSEGV",
+            CTX_PC(uc), (unsigned long long)fault);
     fprintf(stderr, "  Xbox regs: eax=0x%08X ecx=0x%08X edx=0x%08X esp=0x%08X\n", g_eax, g_ecx, g_edx, g_esp);
     fprintf(stderr, "  Xbox regs: ebx=0x%08X esi=0x%08X edi=0x%08X\n", g_ebx, g_esi, g_edi);
     fprintf(stderr, "  Xbox VA of fault: 0x%08X\n", (uint32_t)(fault - (uintptr_t)g_xbox_mem_offset));
+#ifdef __ANDROID__
+    {
+        struct bt_state s = { 0 };
+        _Unwind_Backtrace(bt_frame, &s);
+        fflush(stderr);
+    }
+#else
     {
         void *bt[32];
         int n = backtrace(bt, 32);
         fflush(stderr);
         backtrace_symbols_fd(bt, n, STDERR_FILENO);
     }
+#endif
     if (g_xbox_mem_offset && g_esp) {
         const uint32_t *sp = (const uint32_t *)((uintptr_t)g_xbox_mem_offset + g_esp);
         int i, shown = 0;
@@ -589,6 +647,9 @@ int main(int argc, char **argv)
     size_t xbe_size = 0;
     (void)argc; (void)argv;
 
+#ifdef __ANDROID__
+    { extern void am_android_boot(void); am_android_boot(); }   /* src/android: the app's folder, the game's core */
+#endif
     exe_dir();
     log_start();
     {
@@ -608,7 +669,7 @@ int main(int argc, char **argv)
     }
 #endif
 
-    printf("=== Auto Modellista - Static Recompilation (Linux) ===\n");
+    printf("=== Auto Modellista - Static Recompilation (" AM_OS_NAME ") ===\n");
     install_fault_handler();
     install_quit_signals();
 
