@@ -87,7 +87,8 @@ newest one to a bug report.
 - **Linux and Steam Deck**: a native build with its own Vulkan renderer, no Wine or Proton. One AppImage installs
   and plays the game; on a Steam Deck it also adds it to Game Mode ([guide](docs/linux-player.md)).
 - **Racing wheels**: steering, pedals, paddles or an H shifter, the wheel's buttons and force feedback. Logitech
-  wheels from the Driving Force to the G923 are set up out of the box; others through a few settings
+  wheels from the Driving Force to the G923 are set up out of the box; others, and separate USB pedals or
+  shifters, step by step in the F1 menu
   ([guide](docs/wheels.md)).
 - **Custom music**: drop `BGM 01 - Song Name.mp3` in the `music` folder and it plays instead of race song BGM 01,
   with its name on the select BGM screen and as loud as the game's song. Menu and garage music too

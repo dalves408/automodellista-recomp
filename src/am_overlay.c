@@ -659,6 +659,7 @@ static void poll_pad(void)
         if (st.Gamepad.sThumbLX < -20000) b |= 0x0004;
         if (st.Gamepad.sThumbLX > 20000) b |= 0x0008;
     }
+    b |= (WORD)am_wheel_menu_bits();                  /* a racing wheel's d-pad and buttons */
     press = (WORD)(b & ~prev);
     prev = b;
     if (unblock) { if (!b) unblock = 0; return; }     /* buttons still held from before */
@@ -673,6 +674,7 @@ static void poll_pad(void)
     } else if (s_mode == MODE_SET) {
         am_menu_pad(press, b);
         if (s_mode == MODE_NONE) unblock = 1;          /* B closed it */
+        else if (am_menu_tick()) InterlockedExchange(&s_dirty, 1);
     }
     if (press) InterlockedExchange(&s_dirty, 1);
     LeaveCriticalSection(&s_lock);
@@ -824,7 +826,7 @@ void am_overlay_start(HWND game)
     {
         extern const char *am_music_now(char *buf, size_t n);
         host.music_now = am_music_now;
-        host.wheel_now = am_wheel_now;
+        host.wheel_ui = am_wheel_ui;
     }
     am_menu_init(&host);
     am_keys_load(&s_keys);

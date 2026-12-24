@@ -2,12 +2,12 @@
 
 A racing wheel drives the first controller: steering, pedals, paddles or an H shifter, the wheel's buttons and
 force feedback. Logitech wheels have their layouts built in (Driving Force, MOMO, Driving Force Pro / GT, G25, G27,
-G29, G920, G923). Any other wheel SDL can read works with the settings below. An Xbox controller or the keyboard
-can stay connected and works alongside the wheel.
+G29, G920, G923). Any other wheel, and pedals or a shifter on a USB cable of their own, can be set up in the F1
+menu. An Xbox controller or the keyboard can stay connected and works alongside the wheel.
 
 Status: built and tested against a simulated G27 (`AM_WHEEL_SIM`, below). The button and axis numbers of real
-wheels come from their published layouts and still need checking on the hardware. If something is off, the
-settings below fix it without a new build, and a log with `AM_WHEEL_LOG=1` shows what the wheel really sends.
+wheels come from their published layouts and still need checking on the hardware. If something is off, the F1
+menu's **wheel buttons** page fixes it, and a log with `AM_WHEEL_LOG=1` shows what the wheel really sends.
 
 ## Setting up
 
@@ -18,7 +18,9 @@ settings below fix it without a new build, and a log with `AM_WHEEL_LOG=1` shows
    200 degrees of rotation, and the G27's shifter and clutch don't work in it. Logitech's driver software
    (Logitech Gaming Software or G HUB) switches them to their full mode. Set the wheel's rotation there; 900 is
    what the settings below expect.
-3. Settings go in `automodellista.ini` next to the exe, under `[settings]`, one per line, for example:
+3. In the game, press F1 (or hold horn and press start on the wheel) and go to **wheel buttons**. If the pedals
+   and buttons light up in the right rows, there is nothing to do. If not, pick **set up the wheel**: see below.
+4. Settings go in `automodellista.ini` next to the exe, under `[settings]`, one per line, for example:
 
    ```ini
    [settings]
@@ -27,6 +29,38 @@ settings below fix it without a new build, and a log with `AM_WHEEL_LOG=1` shows
    ```
 
    Environment variables of the same names work too.
+
+## The wheel buttons page
+
+It shows the wheel in use, which of its inputs does what, and lights up each row as you use it.
+
+- **set up the wheel** asks for everything in turn: turn the wheel right, press each pedal all the way and let go,
+  then each button and shifter gear. Enter or a click skips one (so does waiting 12 seconds), and skipping gear 1
+  skips the whole H shifter. Esc stops; what was done so far is kept.
+- To change one thing, pick its row (Enter, a click, or the wheel's ok button) and use it on the wheel. Delete or a
+  right-click clears a row. An input does one thing: giving it a new one takes it off the old one.
+- Pedals are measured while you press them, so a pedal that runs backwards, or doesn't reach the end of its range,
+  comes out right. So does a steering axis that runs backwards.
+- Pedals, shifters and handbrakes with a USB cable of their own work: use them when asked. They show as "USB".
+- **wheel** at the top is for a wheel that isn't found, or when the wrong device is: pick yours by name.
+- **restore defaults** goes back to the built-in layout.
+
+The assignments are kept for each wheel in `automodellista.ini`:
+
+```ini
+[wheel 046D:C24F]
+accelerator=axis 1 100>-97
+emergency_brake=button 3 @1234:0001
+menu_up=hat 0 up
+horn=none
+```
+
+An axis has its number, then its position at rest and fully pressed, in %. `@VID:PID` is another USB device. A line
+can have up to three, separated by commas. Lines that aren't there use the built-in layout (and `AM_WHEEL_AXES`,
+`AM_WHEEL_GEARS`, `AM_WHEEL_BUTTONS`).
+
+The wheel also works the F1 menu itself: its d-pad and ok button, emergency brake for back, and horn with start to
+open and close it.
 
 ## How the game reads it
 
@@ -37,6 +71,9 @@ supported Logitech's GT Force; the steering curve, pedals and forces below are t
 - **the accelerator and brake are analogue**. The accelerator does nothing for the first half of its travel, and the
   brake nothing for about the first quarter. That is the original's design;
 - **force feedback** is a spring whose centre and strength follow the steering and the speed, and the game's own shakes.
+
+Each can be changed on the F1 menu's wheel page: **steering curve**, **pedals** (full travel makes both count from
+the first touch) and **force style**.
 
 The rest of this section is about the US handling, and Xbox Live, which always has it.
 
@@ -86,23 +123,27 @@ reading is taken as the pedal at rest, so keep your feet off the pedals while th
 
 ## Settings
 
-The F1 menu's **wheel** page (and Config.exe's) has the main ones: racing wheel on/off, wheel rotation
-(`AM_WHEEL_LOCK`), steering lock (`AM_WHEEL_RANGE`), force feedback, the game's dead zone, a centre dead zone,
-part pedal (`AM_WHEEL_PULSE`), shifter clutch and the game's controller type. In the game they take effect at
-once (racing wheel on/off at the next start), and the page shows the wheel in use with a bar for the steering
-the game gets. They are saved to `automodellista.ini` like the rest; the others below go there by hand.
+The F1 menu's **wheel** page (and Config.exe's) has the main ones. In the game they take effect at once (racing
+wheel on/off and a new car handling later, as the page says), and the page shows the wheel in use with a bar for
+the steering the game gets. The page has the settings that count with the car handling picked: pedals and force
+style with the Japanese one, the game's dead zone and part pedal with the US one. They are saved to
+`automodellista.ini` like the rest; the others below go there by hand.
 
 | Setting | Default | |
 |---|---|---|
 | `AM_WHEEL` | `1` | `0` turns wheel support off (the wheel is then an ordinary controller to SDL). |
+| `AM_WHEEL_DEVICE` | | `VID:PID` of the wheel to use (the wheel buttons page's top row). Not set: found by itself. |
 | `AM_WHEEL_NAME` | | Part of a device name (case ignored), to use a wheel SDL doesn't report as one. |
 | `AM_WHEEL_LOCK` | `900` | The wheel's rotation lock to lock, in degrees, as set in the driver software (G HUB, Logitech Gaming Software). It must match: a G29 set to 270 there needs `AM_WHEEL_LOCK=270`, or the steering is 3.3 times too quick. |
 | `AM_WHEEL_RANGE` | `270` | Degrees of wheel rotation for the game's full lock (half each way). Lower is quicker steering. |
 | `AM_WHEEL_DEADZONE` | `0` | Steering dead zone at the centre, %. |
-| `AM_WHEEL_CURVE` | `100` | Steering curve: the steering is raised to the power curve/100. `100` linear, `150` gentle, `200` gentler: small turns of the wheel steer less, full lock is unchanged. |
+| `AM_WHEEL_CURVE` | `original` | Steering curve. `original`: the PS2 release's with the Japanese handling, linear with the US one. A number: the steering is raised to the power curve/100. `100` linear, `150` gentle, `200` gentler: small turns of the wheel steer less, full lock is unchanged. |
 | `AM_WHEEL_GAME_DEADZONE` | `24` | The game's own stick dead zone, %, which the wheel cancels so steering starts as soon as the wheel turns. `0` leaves the game's dead zone in. |
 | `AM_WHEEL_PEDAL_DEADZONE` | `3` | Pedal dead zone at both ends, %. |
 | `AM_WHEEL_FFB` | `70` | Force feedback strength, %; `0` turns it off. |
+| `AM_WHEEL_SHAKE` | `100` | How much of that goes to the shake over kerbs, on rough ground and on hits, %. |
+| `AM_WHEEL_PEDALS` | `original` | Japanese handling: `original` has the PS2 release's dead first part, `full` counts from the first touch. |
+| `AM_WHEEL_FORCES` | `original` | Japanese handling: `original` is the PS2 release's forces, `spring` the simple spring the US handling has. |
 | `AM_WHEEL_CLUTCH` | `0` | `1`: the H shifter changes gear only with the clutch pedal more than half down. |
 | `AM_WHEEL_TYPE` | `a` | `c` when the game's controller type is set to C. |
 | `AM_WHEEL_PULSE` | `0` | `1`: part-way pedals pulse the accelerator and brake (above). |
@@ -116,7 +157,7 @@ the game gets. They are saved to `automodellista.ini` like the rest; the others 
 
 With the Japanese handling, in a race: the PS2 release's GT Force effects, a spring with a moving centre that
 stiffens from 60 to 200 km/h, and a 70 ms shake where the game rumbles the pad. `AM_WHEEL_FFB` scales both, and
-`AM_WHEEL_LOG=1` shows them (`[WHEEL] PS2 forces: ...`). Otherwise, and in the menus:
+`AM_WHEEL_LOG=1` shows them (`[WHEEL] PS2 forces: ...`). Otherwise, with `AM_WHEEL_FORCES=spring`, and in the menus:
 
 The game has only the Xbox pad's rumble, so the wheel's forces are made here from its state:
 
@@ -131,7 +172,7 @@ Wheels without a spring effect get the same centring from a constant force. The 
 
 With `AM_WHEEL_LOG=1` the log (`SaveData\logs\automodellista-<date>-<time>.log`) shows:
 
-- every button press and release with its number and what it does: `[WHEEL] button 4 down (upshift)`, and the
+- every button press and release with its number and what it does: `[WHEEL] button 4 down (up_shift)`, and the
   hat: `[WHEEL] hat 1`;
 - every 0.5 s: steering, pedals, the game's gear and speed, and the force feedback sent, then every axis raw:
   ```
@@ -142,13 +183,13 @@ With `AM_WHEEL_LOG=1` the log (`SaveData\logs\automodellista-<date>-<time>.log`)
 
 The game's gear counts 0 reverse, 1 neutral, 2 first and so on, so 4 is third.
 
-To map a wheel: turn the wheel and press each pedal in turn, watching which value moves. Then press each button and
+The wheel buttons page is the easy way to map a wheel. By hand: turn the wheel and press each pedal in turn, watching which value moves. Then press each button and
 each shifter gear, noting the numbers. Then set `AM_WHEEL_AXES`, `AM_WHEEL_GEARS` and `AM_WHEEL_BUTTONS` to match.
 A log from a wheel whose layout was wrong is worth attaching to an issue, so the built-in layout can be fixed.
 
 ## For developers
 
-`src/am_wheel.c`. The wheel is an SDL joystick kept out of the SDL3 pad layer (`g_sdl3pad_skip`) and merged into
+`src/am_wheel.c`; the menu pages are in `src/am_menu.c`, through `src/am_wheelui.h`. The wheel is an SDL joystick kept out of the SDL3 pad layer (`g_sdl3pad_skip`) and merged into
 the first controller through the toolkit's `g_xbox_input_extra` hook, which runs after the pad and keyboard. The
 game's rumble comes in through `g_xbox_rumble_extra` (`patches/xboxrecomp-zzzzzz-wheel.patch`).
 
@@ -170,7 +211,13 @@ gas 1             gas, brake or clutch, 0 to 1
 btn 4 1           button 4 down (0 up)
 hat 1             hat: 1 up, 2 right, 4 down, 8 left
 gear 3            H shifter: 1-6, r, n
+axis 2 0.5        any axis, raw, -1 to 1
+paxis 0 1         an axis of the USB pedals (AM_WHEEL_SIM_PEDALS=1)
+pbtn 3 1          a button of the USB pedals
 ```
+
+`AM_WHEEL_SIM_PEDALS=1` adds a second device, pedals of their own (1234:0001). `AM_WHEEL_SIM_ID=1234:0002` makes the
+wheel one with no built-in layout.
 
 With `AM_WHEEL_SIM_SILENT=1` every axis reads 0 until the file moves it, as a real G29 does until its first
 report; the pedals' rest is only taken once an axis reads something other than 0.

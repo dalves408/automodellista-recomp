@@ -315,7 +315,7 @@ void am_ui_row(HDC dc, const AmFonts *f, const RECT *row, const char *label, con
     if (selected) tri(dc, (a.left + a.right) / 2, (a.top + a.bottom) / 2, am_px(f, 7), 1, C_GREEN);
     if (next) *next = a;
     SetRect(&v, in.left + (in.bottom - in.top), in.top, in.right - (in.bottom - in.top), in.bottom);
-    shadow_text(dc, f, f->row, AM_C_WHITE, &v, value, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    shadow_text(dc, f, f->row, AM_C_WHITE, &v, value, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOCLIP);
 }
 
 void am_ui_button(HDC dc, const AmFonts *f, const RECT *r, const char *text, int selected, int hover,
@@ -473,13 +473,13 @@ void am_ui_glyph(HDC dc, const AmFonts *f, int x, int cy, int h, const char *b)
     }
 }
 
-void am_ui_keyslot(HDC dc, const AmFonts *f, const RECT *r, const char *name, int selected, int listening,
+void am_ui_keyslot(HDC dc, const AmFonts *f, const RECT *r, const char *name, int selected, const char *listening,
                    int hover)
 {
     int rh = r->bottom - r->top;
     if (listening) {
         round_rect(dc, r, rh, AM_C_GOLD, RGB(0, 0, 0), am_px(f, 2));
-        am_ui_text(dc, f->key, AM_C_NAVY, r, "press a key", DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        am_ui_text(dc, f->key, AM_C_NAVY, r, listening, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
     round_rect(dc, r, rh, selected ? AM_C_NAVY : (hover ? RGB(214, 222, 250) : RGB(246, 247, 252)),

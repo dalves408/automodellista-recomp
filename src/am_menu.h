@@ -1,6 +1,6 @@
 /*
- * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS, WHEEL, and in Config
- * TEXTURES): what they show,
+ * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS, WHEEL, in the game
+ * WHEEL BUTTONS, in Config TEXTURES): what they show,
  * and keys, mouse and pad on them. The same pages are the game's F1 menu
  * (am_overlay.c) and Config.exe's window (config_main.c); the host says
  * which and supplies the actions that differ.
@@ -10,6 +10,7 @@
 
 #include <windows.h>
 #include "am_config.h"
+#include "am_wheelui.h"
 
 /* The hi-res texture pack, for Config's TEXTURES page (am_texjob.c). */
 enum { AM_TEX_CHECKING, AM_TEX_NONE, AM_TEX_OLDER, AM_TEX_CURRENT, AM_TEX_BUSY, AM_TEX_FAILED, AM_TEX_UNAVAILABLE };
@@ -29,7 +30,7 @@ typedef struct {
     void (*quit)(void);                           /* "quit game" (game) */
     void (*play)(void);                           /* "play" (Config.exe) */
     const char *(*music_now)(char *buf, size_t n); /* the song playing (game), NULL: none known */
-    int (*wheel_now)(char *name, size_t n, double *steer); /* the wheel in use and its steering -1..1 (game); 0: none */
+    const AmWheelUi *(*wheel_ui)(void);           /* the racing wheel (game): the WHEEL BUTTONS page; gives NULL when it is off */
     void (*tex_info)(AmTexInfo *t);               /* the TEXTURES page (Config); NULL: no such page */
     void (*tex_go)(void);                         /* its button: download / update / stop */
 } AmMenuHost;
@@ -49,7 +50,9 @@ int  am_menu_mouse(UINT msg, int x, int y, int wheel);
 /* Pad buttons newly pressed (XINPUT bits: 1 up 2 down 4 left 8 right,
  * 0x1000 A, 0x2000 B; held: the held set for left/right repeat). */
 void am_menu_pad(WORD pressed, WORD held);
-/* Waiting for a key to bind. */
+/* The game, every 16 ms or so while the menu is up: follows the wheel. Returns 1 to repaint. */
+int  am_menu_tick(void);
+/* Waiting for a key, or for the wheel's input, to bind. */
 int  am_menu_listening(void);
 
 #endif

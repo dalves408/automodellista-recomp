@@ -3,6 +3,7 @@
  * keyboard bindings, both kept in automodellista.ini next to the exe:
  *   [settings]   AM_RENDER_SCALE=3 ...  (read at start like any setting)
  *   [keyboard]   accelerator=W, Z ...   (one line per Xbox control)
+ * (and [wheel VID:PID], a racing wheel's assignments: am_wheel.c)
  * No toolkit code: Config.exe links this alone.
  */
 #ifndef AM_CONFIG_H
@@ -17,9 +18,9 @@ enum {
     OPT_LANGUAGE, OPT_UNLOCK, OPT_HANDLING,
     OPT_VIDEO_COUNT,
     OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
-    OPT_WHEEL,                        /* the WHEEL page, OPT_WHEEL .. OPT_COUNT-1 (am_wheel.c reads them) */
+    OPT_WHEEL,                        /* the WHEEL page, to OPT_COUNT-1 (am_wheel.c reads them) */
     OPT_WHEEL_LOCK, OPT_WHEEL_RANGE, OPT_WHEEL_FFB, OPT_WHEEL_GAME_DZ, OPT_WHEEL_DEADZONE, OPT_WHEEL_CURVE,
-    OPT_WHEEL_PULSE, OPT_WHEEL_CLUTCH, OPT_WHEEL_TYPE,
+    OPT_WHEEL_PULSE, OPT_WHEEL_PEDALS, OPT_WHEEL_FORCES, OPT_WHEEL_SHAKE, OPT_WHEEL_CLUTCH, OPT_WHEEL_TYPE,
     OPT_COUNT
 };
 

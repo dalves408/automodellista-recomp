@@ -55,7 +55,7 @@ void am_ui_legend(HDC dc, const AmFonts *f, int x_right, int y, const char *ok, 
  * "BACK", "START", "LS<", "LS>", "D^", "Dv", "D<", "D>") in a box of height h. */
 void am_ui_glyph(HDC dc, const AmFonts *f, int x, int cy, int h, const char *button);
 /* A key slot on the CONTROLS page. */
-void am_ui_keyslot(HDC dc, const AmFonts *f, const RECT *r, const char *name, int selected, int listening,
+void am_ui_keyslot(HDC dc, const AmFonts *f, const RECT *r, const char *name, int selected, const char *listening,
                    int hover);
 void am_ui_text(HDC dc, HFONT font, COLORREF c, const RECT *r, const char *s, UINT fmt);
 

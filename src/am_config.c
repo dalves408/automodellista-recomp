@@ -46,8 +46,14 @@ static const char *const GDZ_TXT[] = { "removed", "kept  original" };
 static const char *const WDZ_INI[] = { "0", "1", "2", "3", "4", "5", "6", "8", "10" };
 static const char *const WDZ_TXT[] = { "off", "1%", "2%", "3%", "4%", "5%", "6%", "8%", "10%" };
 static const char *const PULSE_TXT[] = { "off", "pulse" };
-static const char *const CURVE_INI[] = { "100", "150", "200" };
-static const char *const CURVE_TXT[] = { "linear", "gentle", "gentler" };
+static const char *const CURVE_INI[] = { "original", "100", "150", "200" };
+static const char *const CURVE_TXT[] = { "original", "linear", "gentle", "gentler" };
+static const char *const PEDAL_INI[] = { "original", "full" };
+static const char *const PEDAL_TXT[] = { "original", "full travel" };
+static const char *const FORCE_INI[] = { "original", "spring" };
+static const char *const FORCE_TXT[] = { "original", "simple spring" };
+static const char *const SHAKE_INI[] = { "0", "25", "50", "75", "100" };
+static const char *const SHAKE_TXT[] = { "off", "25%", "50%", "75%", "100%" };
 static const char *const TYPE_INI[] = { "a", "c" };
 static const char *const TYPE_TXT[] = { "type A", "type C" };
 static const char *const HANDLING_INI[] = { "jp", "us" };
@@ -94,10 +100,16 @@ const AmOption am_options[OPT_COUNT] = {
       "The game ignores the middle quarter of the stick. Removed, the car turns as soon as the wheel does." },
     { "AM_WHEEL_DEADZONE", "centre dead zone", 9, 0, WDZ_INI, WDZ_TXT, AM_LIVE,
       "A dead zone of your own at the centre, for a wheel that doesn't sit still there." },
-    { "AM_WHEEL_CURVE", "steering curve", 3, 0, CURVE_INI, CURVE_TXT, AM_LIVE,
-      "Gentle and gentler steer less for small turns of the wheel, for calmer straights; full lock stays the same." },
+    { "AM_WHEEL_CURVE", "steering curve", 4, 0, CURVE_INI, CURVE_TXT, AM_LIVE,
+      "Original: the PlayStation 2 game's own for wheels, quick off the centre (US handling: linear). Gentle and gentler are calmer on straights." },
     { "AM_WHEEL_PULSE", "part pedal", 2, 0, OFF0_INI, PULSE_TXT, AM_LIVE,
       "US handling only: it reads the pedals as on or off, and pulse lets a part-way pedal count for part." },
+    { "AM_WHEEL_PEDALS", "pedals", 2, 0, PEDAL_INI, PEDAL_TXT, AM_LIVE,
+      "Original: like the PlayStation 2 game, the accelerator does nothing for its first half. Full travel counts from the first touch." },
+    { "AM_WHEEL_FORCES", "force style", 2, 0, FORCE_INI, FORCE_TXT, AM_LIVE,
+      "Original: the PlayStation 2 game's own forces for wheels. Simple spring: centring that firms up with speed." },
+    { "AM_WHEEL_SHAKE", "wheel shake", 5, 4, SHAKE_INI, SHAKE_TXT, AM_LIVE,
+      "How much of the force feedback's strength goes to the shake over kerbs, on rough ground and on hits." },
     { "AM_WHEEL_CLUTCH", "shifter clutch", 2, 0, OFF0_INI, OFFON_TXT, AM_LIVE,
       "On: the H shifter changes gear only with the clutch pedal more than half down." },
     { "AM_WHEEL_TYPE", "game controls", 2, 0, TYPE_INI, TYPE_TXT, AM_LIVE,

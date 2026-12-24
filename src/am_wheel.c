@@ -19,6 +19,11 @@
  *   hat        d-pad
  *   buttons    A B Y black white start back, per AM_WHEEL_BUTTONS
  *
+ * What drives what is a list of bindings (Bind): the wheel's built-in layout,
+ * then AM_WHEEL_AXES / GEARS / BUTTONS, then what the F1 menu's WHEEL BUTTONS
+ * page assigned (automodellista.ini, a [wheel VID:PID] section a wheel). A
+ * binding can be on another USB device: pedals or a shifter of their own.
+ *
  * Force feedback (SDL haptic): a centring spring that stiffens with the
  * car's speed, a little damping, and the game's own rumble as a shake.
  *
@@ -41,6 +46,7 @@
 #include <string.h>
 #include "recomp/gen/recomp_types.h"
 #include "am_wheel.h"
+#include "am_config.h"
 
 /* ---- debug: memory dumps ------------------------------------------------- */
 
@@ -96,6 +102,10 @@ int  am_wheel_now(char *name, size_t n, double *steer) { (void)name; (void)n; (v
 int  am_wheel_drive(double *steer, double *gas, double *brake) { (void)steer; (void)gas; (void)brake; return 0; }
 void am_wheel_game_car(unsigned int car) { (void)car; }
 void am_wheel_force(float kmh, int shake) { (void)kmh; (void)shake; }
+int  am_wheel_ps2_curve(void) { return 1; }
+int  am_wheel_ps2_pedals(void) { return 1; }
+unsigned am_wheel_menu_bits(void) { return 0; }
+const AmWheelUi *am_wheel_ui(void) { return NULL; }
 
 #else
 
@@ -121,7 +131,7 @@ static const char *const k_map_names[] = {
     "none", "a", "b", "x", "y", "black", "white", "start", "back",
     "up", "down", "left", "right", "upshift", "downshift", "lt", "rt" };
 
-#define MAXBTN 64
+#define MAXBTN 128
 
 typedef struct {
     int steer, gas, brake, clutch;      /* axis numbers, -1 none */
@@ -138,6 +148,11 @@ static struct {
     double range;            /* AM_WHEEL_RANGE: degrees of rotation for the game's full lock */
     double deadzone;         /* AM_WHEEL_DEADZONE: centre dead zone, % */
     double curve;            /* AM_WHEEL_CURVE: steering ^ (curve / 100), 100 = linear */
+    int    ps2_curve;        /* AM_WHEEL_CURVE=original, or not set: the PS2 game's with the Japanese handling, else linear */
+    int    ps2_pedals;       /* AM_WHEEL_PEDALS: original (the PS2 game's dead first part) or full */
+    int    ps2_forces;       /* AM_WHEEL_FORCES: original (the PS2 game's) or spring */
+    double shake;            /* AM_WHEEL_SHAKE: %, of either */
+    unsigned dev_vid, dev_pid;   /* AM_WHEEL_DEVICE=VID:PID: the wheel to use; 0: found by itself */
     double game_dz;          /* the game's own stick dead zone, cancelled (AM_WHEEL_GAME_DEADZONE, %) */
     double pedal_dz;         /* AM_WHEEL_PEDAL_DEADZONE: %, at both ends */
     int    ffb;              /* AM_WHEEL_FFB: strength %, 0 off */
@@ -174,7 +189,17 @@ static void read_settings(void)
     s_cfg.lock = env_num("AM_WHEEL_LOCK", 900);
     s_cfg.range = env_num("AM_WHEEL_RANGE", 270);
     s_cfg.deadzone = env_num("AM_WHEEL_DEADZONE", 0);
-    s_cfg.curve = env_num("AM_WHEEL_CURVE", 100);
+    e = getenv("AM_WHEEL_CURVE");
+    s_cfg.ps2_curve = !e || !*e || !_stricmp(e, "original");
+    s_cfg.curve = s_cfg.ps2_curve ? 100 : atof(e);
+    e = getenv("AM_WHEEL_PEDALS");
+    s_cfg.ps2_pedals = !(e && !_stricmp(e, "full"));
+    e = getenv("AM_WHEEL_FORCES");
+    s_cfg.ps2_forces = !(e && !_stricmp(e, "spring"));
+    s_cfg.shake = env_num("AM_WHEEL_SHAKE", 100) / 100.0;
+    if (!(s_cfg.shake >= 0 && s_cfg.shake <= 2)) s_cfg.shake = 1;
+    e = getenv("AM_WHEEL_DEVICE");
+    if (!e || sscanf(e, "%x:%x", &s_cfg.dev_vid, &s_cfg.dev_pid) != 2) s_cfg.dev_vid = s_cfg.dev_pid = 0;
     if (!(s_cfg.curve >= 100 && s_cfg.curve <= 300)) s_cfg.curve = 100;
     s_cfg.game_dz = env_num("AM_WHEEL_GAME_DEADZONE", 24) / 100.0;
     if (s_cfg.game_dz < 0 || s_cfg.game_dz > 0.9) s_cfg.game_dz = 0;
@@ -304,6 +329,139 @@ static void layout_settings(Layout *L)
     }
 }
 
+/* ---- bindings -------------------------------------------------------- */
+
+enum { K_NONE = AM_WK_NONE, K_AXIS = AM_WK_AXIS, K_BUTTON = AM_WK_BUTTON, K_HAT = AM_WK_HAT };
+
+typedef struct {
+    unsigned char kind, hat;            /* K_*; hat: the direction (SDL_HAT_*) */
+    short n;                            /* axis, button or hat number, from 0 */
+    Uint16 vid, pid;                    /* another USB device; 0, 0: the wheel itself */
+    short rest, full;                   /* axis: % of its range at rest and pressed; equal: not measured */
+} Bind;
+
+#define SLOTS 3
+static Bind s_bind[AM_WB_COUNT][SLOTS];
+
+/* The [wheel VID:PID] names, and what each presses on the Xbox pad. */
+static const struct { const char *ini; int m; } k_wb[AM_WB_COUNT] = {
+    { "steering", M_NONE }, { "accelerator", M_NONE }, { "brake", M_NONE }, { "clutch", M_NONE },
+    { "up_shift", M_UPSHIFT }, { "down_shift", M_DOWNSHIFT }, { "emergency_brake", M_B },
+    { "gear_1", M_NONE }, { "gear_2", M_NONE }, { "gear_3", M_NONE }, { "gear_4", M_NONE }, { "gear_5", M_NONE },
+    { "gear_6", M_NONE }, { "reverse", M_NONE },
+    { "rear_view", M_BLACK }, { "change_view", M_WHITE }, { "hazard_lights", M_Y }, { "horn", M_BACK },
+    { "start", M_START }, { "ok", M_A }, { "menu_up", M_UP }, { "menu_down", M_DOWN }, { "menu_left", M_LEFT },
+    { "menu_right", M_RIGHT }, { "button_x", M_X }, { "left_trigger", M_LT }, { "right_trigger", M_RT } };
+
+static const char *hat_name(int h)
+{
+    return h == SDL_HAT_UP ? "up" : h == SDL_HAT_RIGHT ? "right" : h == SDL_HAT_DOWN ? "down" : "left";
+}
+
+static void bind_add(int w, Bind b)
+{
+    int i;
+    if (b.kind == K_NONE) return;
+    for (i = 0; i < SLOTS; i++)
+        if (s_bind[w][i].kind == K_NONE) { s_bind[w][i] = b; return; }
+}
+
+static Bind bind_make(int kind, int n)
+{
+    Bind b;
+    memset(&b, 0, sizeof b);
+    b.kind = (unsigned char)(n < 0 ? K_NONE : kind);
+    b.n = (short)n;
+    return b;
+}
+
+/* One binding as the ini has it: "axis 1 100>-98", "button 4", "hat 0 up", with " @VID:PID" for another device. */
+static void bind_str(const Bind *b, char *out, size_t n)
+{
+    char dev[16] = "";
+    if (b->vid || b->pid) snprintf(dev, sizeof dev, " @%04X:%04X", b->vid, b->pid);
+    if (b->kind == K_AXIS && b->rest != b->full) snprintf(out, n, "axis %d %d>%d%s", b->n, b->rest, b->full, dev);
+    else if (b->kind == K_AXIS) snprintf(out, n, "axis %d%s", b->n, dev);
+    else if (b->kind == K_BUTTON) snprintf(out, n, "button %d%s", b->n, dev);
+    else if (b->kind == K_HAT) snprintf(out, n, "hat %d %s%s", b->n, hat_name(b->hat), dev);
+    else snprintf(out, n, "none");
+}
+
+static Bind bind_parse(const char *t)
+{
+    Bind b;
+    char word[16] = "", dir[16] = "";
+    const char *at = strchr(t, '@');
+    int n = -1, rest = 0, full = 0;
+    unsigned v = 0, p = 0;
+    memset(&b, 0, sizeof b);
+    if (sscanf(t, " %15s %d", word, &n) != 2 || n < 0 || n > 255) return b;
+    if (!_stricmp(word, "button")) b.kind = K_BUTTON;
+    else if (!_stricmp(word, "axis")) {
+        b.kind = K_AXIS;
+        if (sscanf(t, " %*s %*d %d>%d", &rest, &full) == 2 && abs(rest) <= 100 && abs(full) <= 100) {
+            b.rest = (short)rest;
+            b.full = (short)full;
+        }
+    } else if (!_stricmp(word, "hat") && sscanf(t, " %*s %*d %15s", dir) == 1) {
+        b.kind = K_HAT;
+        b.hat = !_stricmp(dir, "up") ? SDL_HAT_UP : !_stricmp(dir, "right") ? SDL_HAT_RIGHT
+              : !_stricmp(dir, "down") ? SDL_HAT_DOWN : SDL_HAT_LEFT;
+    }
+    b.n = (short)n;
+    if (at && sscanf(at + 1, "%x:%x", &v, &p) == 2) { b.vid = (Uint16)v; b.pid = (Uint16)p; }
+    return b;
+}
+
+static Uint16 s_vid, s_pid;             /* the wheel in use */
+
+static void bind_section(char *out, size_t n) { snprintf(out, n, "wheel %04X:%04X", s_vid, s_pid); }
+
+/* The bindings of the wheel in use: its layout (which the AM_WHEEL_* settings changed already), then the ini. */
+static void binds_load(const Layout *L)
+{
+    static const unsigned char hats[4] = { SDL_HAT_UP, SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_RIGHT };
+    char sec[32], v[160], *tok, *p;
+    int i, w;
+    memset(s_bind, 0, sizeof s_bind);
+    bind_add(AM_WB_STEER, bind_make(K_AXIS, L->steer));
+    bind_add(AM_WB_GAS, bind_make(K_AXIS, L->gas));
+    bind_add(AM_WB_BRAKE, bind_make(K_AXIS, L->brake));
+    bind_add(AM_WB_CLUTCH, bind_make(K_AXIS, L->clutch));
+    for (i = 0; i < 7; i++) bind_add(AM_WB_GEAR1 + i, bind_make(K_BUTTON, L->gear_btn[i]));
+    for (i = 0; i < 4; i++) {
+        Bind b = bind_make(K_HAT, 0);
+        b.hat = hats[i];
+        bind_add(AM_WB_UP + i, b);
+    }
+    for (i = 0; i < MAXBTN; i++)
+        for (w = 0; L->btn[i] && w < AM_WB_COUNT; w++)
+            if (k_wb[w].m == L->btn[i]) bind_add(w, bind_make(K_BUTTON, i));
+    bind_section(sec, sizeof sec);
+    for (w = 0; w < AM_WB_COUNT; w++) {
+        GetPrivateProfileStringA(sec, k_wb[w].ini, "\x01", v, sizeof v, am_ini_path());
+        if (v[0] == 1) continue;                    /* no line: the default */
+        memset(s_bind[w], 0, sizeof s_bind[w]);
+        for (p = v; (tok = strtok(p, ",")) != NULL; p = NULL) bind_add(w, bind_parse(tok));
+    }
+}
+
+/* Write one action's line. */
+static void bind_save(int w)
+{
+    char sec[32], v[160] = "", one[48];
+    int i;
+    for (i = 0; i < SLOTS; i++)
+        if (s_bind[w][i].kind) {
+            bind_str(&s_bind[w][i], one, sizeof one);
+            if (v[0]) strcat(v, ", ");
+            strcat(v, one);
+        }
+    bind_section(sec, sizeof sec);
+    if (!WritePrivateProfileStringA(sec, k_wb[w].ini, v[0] ? v : "none", am_ini_path()))
+        fprintf(stderr, "  [WHEEL] could not save %s\n", k_wb[w].ini);
+}
+
 /* ---- the device ------------------------------------------------------ */
 
 static SRWLOCK       s_lock = SRWLOCK_INIT;
@@ -314,12 +472,28 @@ static Layout        s_L;
 static Sint16        s_rest[16];        /* each axis's first reading: the pedals' rest */
 static int           s_rest_known;
 static Uint64        s_last_update, s_last_scan;
+
+/* Every other joystick that isn't a pad: USB pedals, shifters, handbrakes. Read only where a binding names one. */
+#define MAXDEV 8
+typedef struct { SDL_Joystick *j; SDL_JoystickID id; Uint16 vid, pid; int known; } Extra;
+static Extra         s_ex[MAXDEV];
+
+/* Has it reported yet? Till then every axis reads exactly 0, which for a pedal is half way down. */
+static int reported(SDL_Joystick *j)
+{
+    int a, na = SDL_GetNumJoystickAxes(j);
+    for (a = 0; a < na; a++)
+        if (SDL_GetJoystickAxis(j, a) != 0) return 1;
+    return 0;
+}
 static DWORD         s_packet;
 
 /* The simulated wheel (AM_WHEEL_SIM): an SDL virtual joystick shaped like a
  * G27, its axes and buttons set from lines appended to a file. */
 static SDL_JoystickID s_sim_id;
 static SDL_Joystick  *s_sim;
+static SDL_JoystickID s_sim2_id;        /* AM_WHEEL_SIM_PEDALS=1: pedals of their own */
+static SDL_Joystick  *s_sim2;
 
 /* Force feedback */
 static SDL_Haptic   *s_hap;
@@ -361,20 +535,24 @@ static int name_has(const char *name, const char *part)
     return 0;
 }
 
+/* How sure we are that a joystick is the wheel: 0 not one, 1 by its name, 2 known, 3 the one picked. */
 static int is_wheel(SDL_JoystickID id)
 {
     const char *name = SDL_GetJoystickNameForID(id);
+    Uint16 vid = SDL_GetJoystickVendorForID(id), pid = SDL_GetJoystickProductForID(id);
     if (!s_cfg.enabled) return 0;
-    if (s_cfg.name[0]) return name_has(name, s_cfg.name);
-    if (SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL) return 1;
-    if (is_logitech_wheel(SDL_GetJoystickVendorForID(id), SDL_GetJoystickProductForID(id), NULL, NULL)) return 1;
+    if ((s_cfg.dev_vid || s_cfg.dev_pid) && vid == s_cfg.dev_vid && pid == s_cfg.dev_pid) return 3;
+    if (s_cfg.name[0]) return name_has(name, s_cfg.name) ? 2 : 0;
+    if (is_logitech_wheel(vid, pid, NULL, NULL)) return 2;
+    if (name_has(name, "pedal") || name_has(name, "shifter") || name_has(name, "handbrake")) return 0;
+    if (SDL_GetJoystickTypeForID(id) == SDL_JOYSTICK_TYPE_WHEEL) return 2;
     return name_has(name, "wheel") || name_has(name, "racing");
 }
 
 /* Called by the SDL3 pad layer for each joystick it sees. */
 static int skip_hook(unsigned int id)
 {
-    return is_wheel((SDL_JoystickID)id);
+    return is_wheel((SDL_JoystickID)id) != 0;
 }
 
 static void ffb_close_locked(void)
@@ -434,17 +612,22 @@ static void open_locked(SDL_JoystickID id)
     s_joy_id = id;
     name = SDL_GetJoystickName(s_joy);
     is_logitech_wheel(vid, pid, &fam, &model);
+    s_vid = vid;
+    s_pid = pid;
     layout_default(&s_L, fam);
     layout_settings(&s_L);
+    binds_load(&s_L);
     fprintf(stderr, "  [WHEEL] wheel: %s (%04X:%04X%s%s) axes %d buttons %d hats %d -> first controller\n",
             name ? name : "?", vid, pid, model ? ", " : "", model ? model : "",
             SDL_GetNumJoystickAxes(s_joy), SDL_GetNumJoystickButtons(s_joy), SDL_GetNumJoystickHats(s_joy));
-    fprintf(stderr, "  [WHEEL] axes steer %d gas %d brake %d clutch %d; wheel %.0f deg, full lock at %.0f deg; gears",
-            s_L.steer, s_L.gas, s_L.brake, s_L.clutch, s_cfg.lock, s_cfg.range);
-    for (i = 0; i < 7; i++) fprintf(stderr, " %d", s_L.gear_btn[i]);
-    fprintf(stderr, "; buttons");
-    for (i = 0; i < MAXBTN; i++)
-        if (s_L.btn[i]) fprintf(stderr, " %d:%s", i, k_map_names[s_L.btn[i]]);
+    fprintf(stderr, "  [WHEEL] wheel %.0f deg, full lock at %.0f deg;", s_cfg.lock, s_cfg.range);
+    for (i = 0; i < AM_WB_COUNT * SLOTS; i++) {
+        const Bind *b = &s_bind[i / SLOTS][i % SLOTS];
+        char t[48];
+        if (!b->kind) continue;
+        bind_str(b, t, sizeof t);
+        fprintf(stderr, " %s=%s;", k_wb[i / SLOTS].ini, t);
+    }
     fprintf(stderr, "\n");
     if (s_joy == s_sim)
         fprintf(stderr, "  [WHEEL] force feedback: simulated wheel, computed only (AM_WHEEL_LOG)\n");
@@ -461,13 +644,41 @@ static void scan_locked(void)
         fprintf(stderr, "  [WHEEL] wheel disconnected\n");
         close_locked();
     }
-    if (s_joy) return;
-    ids = SDL_GetJoysticks(&n);
-    for (i = 0; ids && i < n; i++)
-        if (is_wheel(ids[i])) {
-            open_locked(ids[i]);
-            break;
+    for (i = 0; i < MAXDEV; i++)
+        if (s_ex[i].j && !SDL_JoystickConnected(s_ex[i].j)) {
+            fprintf(stderr, "  [WHEEL] %04X:%04X disconnected\n", s_ex[i].vid, s_ex[i].pid);
+            SDL_CloseJoystick(s_ex[i].j);
+            memset(&s_ex[i], 0, sizeof s_ex[i]);
         }
+    ids = SDL_GetJoysticks(&n);
+    if (!s_joy) {
+        int best = -1, sure = 0;
+        for (i = 0; ids && i < n; i++) {
+            int w = is_wheel(ids[i]);
+            if (w > sure) { sure = w; best = i; }
+        }
+        if (best >= 0) open_locked(ids[best]);
+    }
+    for (i = 0; ids && i < n; i++) {
+        int k, slot = -1, have = s_joy && ids[i] == s_joy_id;
+        const char *nm;
+        for (k = 0; k < MAXDEV; k++) {
+            if (s_ex[k].j && s_ex[k].id == ids[i]) {
+                if (have) { SDL_CloseJoystick(s_ex[k].j); memset(&s_ex[k], 0, sizeof s_ex[k]); }   /* the wheel now */
+                have = 1;
+            }
+            if (!s_ex[k].j && slot < 0) slot = k;
+        }
+        if (have || slot < 0 || SDL_IsGamepad(ids[i])) continue;
+        if (!(s_ex[slot].j = SDL_OpenJoystick(ids[i]))) continue;
+        s_ex[slot].id = ids[i];
+        s_ex[slot].vid = SDL_GetJoystickVendorForID(ids[i]);
+        s_ex[slot].pid = SDL_GetJoystickProductForID(ids[i]);
+        nm = SDL_GetJoystickName(s_ex[slot].j);
+        fprintf(stderr, "  [WHEEL] also connected: %s (%04X:%04X) axes %d buttons %d hats %d\n", nm ? nm : "?",
+                s_ex[slot].vid, s_ex[slot].pid, SDL_GetNumJoystickAxes(s_ex[slot].j),
+                SDL_GetNumJoystickButtons(s_ex[slot].j), SDL_GetNumJoystickHats(s_ex[slot].j));
+    }
     SDL_free(ids);
 }
 
@@ -475,6 +686,7 @@ static void scan_locked(void)
 
 /* AM_WHEEL_SIM=<file>: lines appended to the file move a virtual G27:
  *   steer <-1..1>   gas|brake|clutch <0..1>   btn <n> <0|1>   hat <0..15>
+ *   axis <n> <-1..1>   paxis, pbtn: the same on AM_WHEEL_SIM_PEDALS' device
  *   gear <1-6|r|n>  (the H shifter: that gear's button down, the others up)
  * The pedals rest at +32767 and press towards -32768, as a G27's do. */
 static void sim_start_locked(void)
@@ -488,6 +700,16 @@ static void sim_start_locked(void)
     d.nbuttons = 24;
     d.nhats = 1;
     d.name = "Simulated G27 (AM_WHEEL_SIM)";
+    {   /* AM_WHEEL_SIM_ID=VID:PID: one with no built-in layout, that isn't even called a wheel */
+        const char *e = getenv("AM_WHEEL_SIM_ID");
+        unsigned v, p;
+        if (e && sscanf(e, "%x:%x", &v, &p) == 2) {
+            d.vendor_id = (Uint16)v;
+            d.product_id = (Uint16)p;
+            d.type = SDL_JOYSTICK_TYPE_UNKNOWN;
+            d.name = "Simulated base (AM_WHEEL_SIM)";
+        }
+    }
     s_sim_id = SDL_AttachVirtualJoystick(&d);
     if (!s_sim_id || !(s_sim = SDL_OpenJoystick(s_sim_id))) {
         fprintf(stderr, "  [WHEEL] simulated wheel failed: %s\n", SDL_GetError());
@@ -501,6 +723,19 @@ static void sim_start_locked(void)
         SDL_SetJoystickVirtualAxis(s_sim, 1, 32767);
         SDL_SetJoystickVirtualAxis(s_sim, 2, 32767);
         SDL_SetJoystickVirtualAxis(s_sim, 3, 32767);
+    }
+    if (env_num("AM_WHEEL_SIM_PEDALS", 0)) {
+        int a;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_UNKNOWN;
+        d.vendor_id = 0x1234;
+        d.product_id = 0x0001;
+        d.naxes = 3;
+        d.nbuttons = 8;
+        d.name = "Simulated USB pedals";
+        s_sim2_id = SDL_AttachVirtualJoystick(&d);
+        s_sim2 = s_sim2_id ? SDL_OpenJoystick(s_sim2_id) : NULL;
+        for (a = 0; s_sim2 && a < 3; a++) SDL_SetJoystickVirtualAxis(s_sim2, a, -32768);
     }
     fprintf(stderr, "  [WHEEL] simulated wheel from %s\n", s_cfg.sim);
 }
@@ -528,6 +763,12 @@ static void sim_line(const char *l)
         SDL_SetJoystickVirtualAxis(s_sim, 1, sim_pedal(v));
     } else if (!strcmp(w, "brake") && sscanf(l, "%*s %lf", &v) == 1) {
         SDL_SetJoystickVirtualAxis(s_sim, 2, sim_pedal(v));
+    } else if (!strcmp(w, "axis") && sscanf(l, "%*s %d %lf", &n, &v) == 2) {              /* raw, -1..1 */
+        SDL_SetJoystickVirtualAxis(s_sim, n, (Sint16)(v * 32767));
+    } else if (!strcmp(w, "paxis") && s_sim2 && sscanf(l, "%*s %d %lf", &n, &v) == 2) {   /* the USB pedals */
+        SDL_SetJoystickVirtualAxis(s_sim2, n, (Sint16)(v * 32767));
+    } else if (!strcmp(w, "pbtn") && s_sim2 && sscanf(l, "%*s %d %d", &n, &b) == 2) {
+        SDL_SetJoystickVirtualButton(s_sim2, n, b != 0);
     } else if (!strcmp(w, "btn") && sscanf(l, "%*s %d %d", &n, &b) == 2) {
         SDL_SetJoystickVirtualButton(s_sim, n, b != 0);
     } else if (!strcmp(w, "hat") && sscanf(l, "%*s %d", &n) == 1) {
@@ -582,26 +823,71 @@ static double game_speed_kmh(void)
     return isfinite(v) && v > -60.0f && v < 150.0f ? (double)fabsf(v) * 3.6 : -1.0;   /* negative in reverse */
 }
 
-static double axis_frac(int a)
+/* The device a binding is on; NULL when it isn't connected. */
+static SDL_Joystick *bind_dev(const Bind *b, int *known)
 {
-    return a >= 0 && a < SDL_GetNumJoystickAxes(s_joy) ? SDL_GetJoystickAxis(s_joy, a) / 32767.0 : 0.0;
+    int i;
+    if (!b->vid && !b->pid) { *known = s_rest_known; return s_joy; }
+    for (i = 0; i < MAXDEV; i++)
+        if (s_ex[i].j && s_ex[i].vid == b->vid && s_ex[i].pid == b->pid) {
+            if (!s_ex[i].known) s_ex[i].known = reported(s_ex[i].j);
+            *known = s_ex[i].known;
+            return s_ex[i].j;
+        }
+    return NULL;
 }
 
-/* A pedal, 0 up to 1 down, whichever way its axis runs: the first reading
- * after the wheel's first report is taken as the pedal at rest; up till then
- * the pedals read 0. */
-static double pedal(int a)
+/* A binding now, 0 up to 1 pressed. An axis assigned in the menu knows its
+ * rest and its full travel. One of the built-in layouts runs either way: the
+ * first reading after the wheel's first report is taken as the pedal at rest,
+ * and up till then it reads 0. */
+static double bind_value(const Bind *b)
 {
+    int known = 0;
+    SDL_Joystick *j = b->kind ? bind_dev(b, &known) : NULL;
     double v, p;
-    if (a < 0 || a >= SDL_GetNumJoystickAxes(s_joy) || a >= 16 || !s_rest_known) return 0.0;
-    v = SDL_GetJoystickAxis(s_joy, a);
-    if (s_rest[a] > 16000)       p = (s_rest[a] - v) / (s_rest[a] + 32768.0);
-    else if (s_rest[a] < -16000) p = (v - s_rest[a]) / (32767.0 - s_rest[a]);
-    else                         p = v / 32767.0;
-    {
-        double dz = s_cfg.pedal_dz / 100.0;
-        p = (p - dz) / (1.0 - 2.0 * dz);
+    if (!j) return 0;
+    if (b->kind == K_BUTTON) return b->n < SDL_GetNumJoystickButtons(j) && SDL_GetJoystickButton(j, b->n);
+    if (b->kind == K_HAT) return b->n < SDL_GetNumJoystickHats(j) && (SDL_GetJoystickHat(j, b->n) & b->hat);
+    if (!known || b->n >= SDL_GetNumJoystickAxes(j)) return 0;
+    v = SDL_GetJoystickAxis(j, b->n);
+    if (b->rest != b->full) p = (v / 327.67 - b->rest) / (b->full - b->rest);
+    else if (j != s_joy || b->n >= 16) p = (v + 32768.0) / 65535.0;
+    else if (s_rest[b->n] > 16000)  p = (s_rest[b->n] - v) / (s_rest[b->n] + 32768.0);
+    else if (s_rest[b->n] < -16000) p = (v - s_rest[b->n]) / (32767.0 - s_rest[b->n]);
+    else                            p = v / 32767.0;
+    return p < 0 ? 0 : p > 1 ? 1 : p;
+}
+
+/* The most pressed of an action's bindings. */
+static double act_value(int w)
+{
+    double m = 0;
+    int i;
+    for (i = 0; i < SLOTS; i++) {
+        double v = bind_value(&s_bind[w][i]);
+        if (v > m) m = v;
     }
+    return m;
+}
+
+static int act_down(int w) { return act_value(w) > 0.5; }
+
+static int steer_reversed(void) { return s_bind[AM_WB_STEER][0].rest > s_bind[AM_WB_STEER][0].full; }
+
+/* The steering axis, -1..1, right +. */
+static double steer_axis(void)
+{
+    const Bind *b = &s_bind[AM_WB_STEER][0];
+    int known = 0;
+    SDL_Joystick *j = b->kind == K_AXIS ? bind_dev(b, &known) : NULL;
+    double v = j && b->n < SDL_GetNumJoystickAxes(j) ? SDL_GetJoystickAxis(j, b->n) / 32767.0 : 0;
+    return steer_reversed() ? -v : v;
+}
+
+static double pedal(int w)
+{
+    double dz = s_cfg.pedal_dz / 100.0, p = (act_value(w) - dz) / (1.0 - 2.0 * dz);
     return p < 0 ? 0 : p > 1 ? 1 : p;
 }
 
@@ -611,16 +897,11 @@ static double pedal(int a)
 static double steer_now(void)
 {
     double half = s_cfg.range / s_cfg.lock, dz = s_cfg.deadzone / 100.0;
-    double steer = axis_frac(s_L.steer) / half, m = fabs(steer);
+    double steer = steer_axis() / half, m = fabs(steer);
     m = m <= dz ? 0 : (m - dz) / (1 - dz);
     if (m > 1) m = 1;
     if (s_cfg.curve > 100) m = pow(m, s_cfg.curve / 100.0);
     return steer < 0 ? -m : m;
-}
-
-static int button(int b)
-{
-    return b >= 0 && b < SDL_GetNumJoystickButtons(s_joy) && SDL_GetJoystickButton(s_joy, b);
 }
 
 /* The H shifter's gear, as the game counts: 0 R, 1 N, 2 first ... -1 none set up. */
@@ -628,9 +909,9 @@ static int shifter_gear(void)
 {
     int i, any = 0;
     for (i = 0; i < 7; i++) {
-        if (s_L.gear_btn[i] < 0) continue;
+        if (!s_bind[AM_WB_GEAR1 + i][0].kind) continue;
         any = 1;
-        if (button(s_L.gear_btn[i])) return i == 6 ? GEAR_R : i + 2;
+        if (act_down(AM_WB_GEAR1 + i)) return i == 6 ? GEAR_R : i + 2;
     }
     return any ? GEAR_N : -1;
 }
@@ -704,7 +985,7 @@ static void press(XBOX_INPUT_STATE *st, int m, BYTE amount)
 }
 
 static double s_last_steer, s_last_gas, s_last_brake, s_last_clutch;
-static Uint64 s_btn_seen;      /* AM_WHEEL_LOG: buttons down when last logged */
+static Uint8  s_btn_seen[MAXBTN];   /* AM_WHEEL_LOG: buttons down when last logged */
 static Uint8  s_hat_seen;
 
 /* The game reads its accelerator and brake as on or off: a third of the
@@ -733,6 +1014,36 @@ static BYTE pulse_amount(int i, double v, Uint64 now_ns)
     return on[i] ? 255 : 0;
 }
 
+/* Fresh readings, and wheels plugged in or out. The game's pad reads do this,
+ * and the F1 menu, under which the game stands still. */
+static void refresh_locked(void)
+{
+    Uint64 now = SDL_GetTicks();
+    if (s_started <= 0) return;
+    sim_poll_locked();
+    if (now != s_last_update) {
+        SDL_UpdateJoysticks();
+        s_last_update = now;
+    }
+    if (now - s_last_scan >= 500 || !s_last_scan) {
+        scan_locked();
+        s_last_scan = now;
+    }
+    /* Until the wheel's first report every axis reads exactly 0 (a G29
+     * takes a moment after opening): taking that as the pedals' rest
+     * turns them upside down, so wait for a reading that isn't all 0. */
+    if (s_joy && !s_rest_known && reported(s_joy)) {
+        int a, na = SDL_GetNumJoystickAxes(s_joy);
+        s_rest_known = 1;
+        fprintf(stderr, "  [WHEEL] pedals at rest:");
+        for (a = 0; a < na && a < 16; a++) {
+            s_rest[a] = SDL_GetJoystickAxis(s_joy, a);
+            fprintf(stderr, " %d:%+.2f", a, s_rest[a] / 32767.0);
+        }
+        fprintf(stderr, "\n");
+    }
+}
+
 static int input_hook(DWORD port, XBOX_INPUT_STATE *st)
 {
     Uint64 now;
@@ -740,35 +1051,11 @@ static int input_hook(DWORD port, XBOX_INPUT_STATE *st)
     if (port != 0) return 0;
     AcquireSRWLockExclusive(&s_lock);
     now = SDL_GetTicks();
-    if (s_started > 0) {
-        sim_poll_locked();
-        if (now != s_last_update) {
-            SDL_UpdateJoysticks();
-            s_last_update = now;
-        }
-        if (now - s_last_scan >= 500 || !s_last_scan) {
-            scan_locked();
-            s_last_scan = now;
-        }
-    }
+    refresh_locked();
     if (s_joy) {
         XBOX_GAMEPAD *g = &st->Gamepad;
         double steer, gas, brake, clutch;
         Uint8 hat;
-        int a, na = SDL_GetNumJoystickAxes(s_joy);
-        /* Until the wheel's first report every axis reads exactly 0 (a G29
-         * takes a moment after opening): taking that as the pedals' rest
-         * turns them upside down, so wait for a reading that isn't all 0. */
-        if (!s_rest_known) {
-            for (a = 0; a < na && a < 16; a++)
-                if (SDL_GetJoystickAxis(s_joy, a) != 0) s_rest_known = 1;
-            if (s_rest_known) {
-                for (a = 0; a < na && a < 16; a++) s_rest[a] = SDL_GetJoystickAxis(s_joy, a);
-                fprintf(stderr, "  [WHEEL] pedals at rest:");
-                for (a = 0; a < na && a < 16; a++) fprintf(stderr, " %d:%+.2f", a, s_rest[a] / 32767.0);
-                fprintf(stderr, "\n");
-            }
-        }
         steer = steer_now();
         s_last_steer = steer;                     /* what the game steers, for the log */
         {
@@ -781,35 +1068,34 @@ static int input_hook(DWORD port, XBOX_INPUT_STATE *st)
             if (m > 0 && s_cfg.game_dz > 0) m = s_cfg.game_dz + (1 - s_cfg.game_dz) * m;
             steer = steer < 0 ? -m : m;
         }
-        gas = pedal(s_L.gas);
-        brake = pedal(s_L.brake);
-        clutch = pedal(s_L.clutch);
+        gas = pedal(AM_WB_GAS);
+        brake = pedal(AM_WB_BRAKE);
+        clutch = pedal(AM_WB_CLUTCH);
         s_last_gas = gas; s_last_brake = brake; s_last_clutch = clutch;
         if (fabs(steer) * 32767 > abs(g->sThumbLX))
             g->sThumbLX = (SHORT)(steer * 32767);
         press(st, s_cfg.type_c ? M_RT : M_A, pulse_amount(0, gas, SDL_GetTicksNS()));
         press(st, s_cfg.type_c ? M_LT : M_X, pulse_amount(1, brake, SDL_GetTicksNS()));
         n = SDL_GetNumJoystickButtons(s_joy);
-        for (b = 0; b < n && b < MAXBTN; b++) {
-            int down = SDL_GetJoystickButton(s_joy, b);
-            if (s_cfg.log && down != (int)((s_btn_seen >> b) & 1)) {
-                /* For mapping a wheel: every button's number as it changes. */
-                fprintf(stderr, "  [WHEEL] button %d %s (%s)\n", b, down ? "down" : "up",
-                        k_map_names[s_L.btn[b]]);
-                s_btn_seen ^= 1ull << b;
+        for (b = 0; s_cfg.log && b < n && b < MAXBTN; b++) {
+            int i, down = SDL_GetJoystickButton(s_joy, b);
+            if (down == s_btn_seen[b]) continue;
+            /* For mapping a wheel: every button's number as it changes. */
+            fprintf(stderr, "  [WHEEL] button %d %s", b, down ? "down" : "up");
+            for (i = 0; i < AM_WB_COUNT * SLOTS; i++) {
+                const Bind *q = &s_bind[i / SLOTS][i % SLOTS];
+                if (q->kind == K_BUTTON && q->n == b && !q->vid && !q->pid) fprintf(stderr, " (%s)", k_wb[i / SLOTS].ini);
             }
-            if (s_L.btn[b] && down)
-                press(st, s_L.btn[b], 255);
+            fprintf(stderr, "\n");
+            s_btn_seen[b] = (Uint8)down;
         }
         hat = SDL_GetNumJoystickHats(s_joy) > 0 ? SDL_GetJoystickHat(s_joy, 0) : 0;
         if (s_cfg.log && hat != s_hat_seen) {
             fprintf(stderr, "  [WHEEL] hat %d\n", hat);
             s_hat_seen = hat;
         }
-        if (hat & SDL_HAT_UP)    g->wButtons |= XBOX_GAMEPAD_DPAD_UP;
-        if (hat & SDL_HAT_DOWN)  g->wButtons |= XBOX_GAMEPAD_DPAD_DOWN;
-        if (hat & SDL_HAT_LEFT)  g->wButtons |= XBOX_GAMEPAD_DPAD_LEFT;
-        if (hat & SDL_HAT_RIGHT) g->wButtons |= XBOX_GAMEPAD_DPAD_RIGHT;
+        for (b = 0; b < AM_WB_COUNT; b++)
+            if (k_wb[b].m && act_down(b)) press(st, k_wb[b].m, 255);
         shifter_locked(now, clutch);
         if (s_shift_dir) press(st, s_shift_dir > 0 ? M_UPSHIFT : M_DOWNSHIFT, 255);
         st->dwPacketNumber = ++s_packet;    /* the USB report is rebuilt each poll anyway */
@@ -893,7 +1179,7 @@ static void ps2_forces_locked(double pos, double centre, double push)
     if (s_hap_feat & SDL_HAPTIC_SPRING) {
         if (s_spring_k == -2 && fabs(centre - was_c) < 0.01 && fabs(push - was_p) < 0.01) return;
         condition(&e, SDL_HAPTIC_SPRING, 1.0);
-        e.condition.center[0] = (Sint16)(centre * half * 32767);
+        e.condition.center[0] = (Sint16)((steer_reversed() ? -centre : centre) * half * 32767);
         e.condition.deadband[0] = (Uint16)(5.0 / 255 * half * 65535);
         e.condition.right_sat[0] = e.condition.left_sat[0] = (Uint16)(push * 65535);
         if (s_fx_spring < 0) s_fx_spring = fx_new(&e);
@@ -903,7 +1189,7 @@ static void ps2_forces_locked(double pos, double centre, double push)
         was_p = push;
     } else if (s_hap_feat & SDL_HAPTIC_CONSTANT) {
         double x = pos - centre, f = fabs(x) <= 5.0 / 255 ? 0 : fabs(x) > push ? push : fabs(x);
-        if (x > 0) f = -f;
+        if ((x > 0) != steer_reversed()) f = -f;
         if (fabs(f - s_const) <= 0.02 && s_fx_const >= 0) return;
         memset(&e, 0, sizeof e);
         e.constant.type = SDL_HAPTIC_CONSTANT;
@@ -927,8 +1213,8 @@ static void ffb_frame_locked(void)
     /* Centring: gentle at a standstill or in menus, firmer with speed. */
     k = kmh < 0 ? 0.25 : 0.15 + (kmh > 120 ? 120 : kmh) / 120.0 * 0.45;
     shake = InterlockedCompareExchange(&s_rumble, 0, 0) / 65535.0 * 0.6;
-    steer_pos = s_joy ? axis_frac(s_L.steer) : 0;
-    ps2 = ps2_forces_on(now);
+    steer_pos = s_joy ? steer_axis() : 0;
+    ps2 = s_cfg.ps2_forces && ps2_forces_on(now);
     if (ps2) {
         LONG lv = InterlockedCompareExchange(&s_ps2_shake, 0, 0);
         turn = steer_pos * s_cfg.lock / s_cfg.range;
@@ -936,6 +1222,8 @@ static void ffb_frame_locked(void)
         ps2_spring(turn, InterlockedCompareExchange(&s_ps2_kmh, 0, 0) / 10.0, &centre, &push);
         shake = lv < 0 ? 0 : (lv * 16 + 15) / 255.0;
     }
+    shake *= s_cfg.shake;
+    if (shake > 1) shake = 1;
 
     if (s_cfg.log && now - last_log >= 500) {
         last_log = now;
@@ -970,6 +1258,7 @@ static void ffb_frame_locked(void)
         double f = -steer_pos * k * 2.0;
         if (f > 1) f = 1;
         if (f < -1) f = -1;
+        if (steer_reversed()) f = -f;
         if (fabs(f - s_const) > 0.02 || s_fx_const < 0) {
             memset(&e, 0, sizeof e);
             e.constant.type = SDL_HAPTIC_CONSTANT;
@@ -1048,8 +1337,10 @@ void am_wheel_settings_changed(void)
         }
     }
     fprintf(stderr, "  [WHEEL] settings: wheel %.0f deg, full lock at %.0f deg, force feedback %d%%, "
-            "game dead zone %s, dead zone %.0f%%, curve %.0f, type %s%s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb,
-            s_cfg.game_dz > 0 ? "removed" : "kept", s_cfg.deadzone, s_cfg.curve, s_cfg.type_c ? "C" : "A",
+            "game dead zone %s, dead zone %.0f%%, curve %.0f%s, pedals %s, forces %s, shake %.0f%%, type %s%s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb,
+            s_cfg.game_dz > 0 ? "removed" : "kept", s_cfg.deadzone, s_cfg.curve,
+            s_cfg.ps2_curve ? " (original)" : "", s_cfg.ps2_pedals ? "original" : "full",
+            s_cfg.ps2_forces ? "original" : "spring", s_cfg.shake * 100, s_cfg.type_c ? "C" : "A",
             s_cfg.pulse ? ", pedals pulse" : "", s_cfg.clutch_shift ? ", shifter needs the clutch" : "");
     ReleaseSRWLockExclusive(&s_lock);
 }
@@ -1061,8 +1352,8 @@ int am_wheel_now(char *name, size_t n, double *steer)
     AcquireSRWLockShared(&s_lock);
     if (s_joy && s_cfg.enabled) {
         const char *nm = SDL_GetJoystickName(s_joy);
-        snprintf(name, n, "%s", nm ? nm : "racing wheel");
-        *steer = steer_now();   /* live: the game is paused while the menu is open */
+        if (name) snprintf(name, n, "%s", nm ? nm : "racing wheel");
+        if (steer) *steer = steer_now();   /* live: the game is paused while the menu is open */
         r = 1;
     }
     ReleaseSRWLockShared(&s_lock);
@@ -1080,6 +1371,311 @@ int am_wheel_drive(double *steer, double *gas, double *brake)
         r = 1;
     }
     ReleaseSRWLockShared(&s_lock);
+    return r;
+}
+
+int am_wheel_ps2_curve(void) { return s_cfg.ps2_curve; }
+int am_wheel_ps2_pedals(void) { return s_cfg.ps2_pedals; }
+
+/* ---- the F1 menu's WHEEL BUTTONS page ------------------------------------ */
+
+/* Learning a binding: what every device read when it started, then whatever
+ * moves. An axis is followed to its furthest point and back, which measures
+ * the pedal's travel as well. */
+typedef struct { SDL_JoystickID id; int known; Sint16 ax[16]; Uint8 btn[MAXBTN]; Uint8 hat[4]; } Snap;
+static struct {
+    int what;                           /* AM_WB_*, -1 none */
+    int moving;                         /* an axis is being followed */
+    Bind b;
+    SDL_JoystickID id;
+    double rest, peak;                  /* -1..1 */
+    Uint64 since;
+    Snap snap[MAXDEV + 1];
+} s_learn = { -1 };
+
+static SDL_Joystick *dev_at(int i, Bind *b)
+{
+    memset(b, 0, sizeof *b);
+    if (i == 0) return s_joy;
+    if (!s_ex[i - 1].j) return NULL;
+    b->vid = s_ex[i - 1].vid;
+    b->pid = s_ex[i - 1].pid;
+    return s_ex[i - 1].j;
+}
+
+static void snap_take(Snap *s, SDL_Joystick *j)
+{
+    int i;
+    memset(s, 0, sizeof *s);
+    s->id = SDL_GetJoystickID(j);
+    s->known = reported(j);
+    for (i = 0; i < 16 && i < SDL_GetNumJoystickAxes(j); i++) s->ax[i] = SDL_GetJoystickAxis(j, i);
+    for (i = 0; i < MAXBTN && i < SDL_GetNumJoystickButtons(j); i++) s->btn[i] = SDL_GetJoystickButton(j, i);
+    for (i = 0; i < 4 && i < SDL_GetNumJoystickHats(j); i++) s->hat[i] = SDL_GetJoystickHat(j, i);
+}
+
+static int same_input(const Bind *a, const Bind *b)
+{
+    return a->kind == b->kind && a->n == b->n && a->vid == b->vid && a->pid == b->pid;
+}
+
+/* Does another action's binding use the same input? Two pedals can share an axis, one each way. */
+static int clash(const Bind *o, int ow, const Bind *b, int w)
+{
+    if (!same_input(o, b)) return 0;
+    if (b->kind == K_HAT) return o->hat == b->hat;
+    if (b->kind != K_AXIS || ow == AM_WB_STEER || w == AM_WB_STEER || o->rest == o->full) return 1;
+    return (o->full > o->rest) == (b->full > b->rest);
+}
+
+/* Put a binding in place of an action's; the input leaves any other action it had. Returns that one, or -1. */
+static int assign(int w, Bind b)
+{
+    int o, k, from = -1;
+    char t[48];
+    for (o = 0; o < AM_WB_COUNT; o++) {
+        int hit = 0, n = 0;
+        if (o == w) continue;
+        for (k = 0; k < SLOTS; k++)
+            if (s_bind[o][k].kind && clash(&s_bind[o][k], o, &b, w)) { s_bind[o][k].kind = K_NONE; hit = 1; }
+        if (!hit) continue;
+        for (k = 0; k < SLOTS; k++)                         /* close the gap */
+            if (s_bind[o][k].kind) s_bind[o][n++] = s_bind[o][k];
+        for (; n < SLOTS; n++) memset(&s_bind[o][n], 0, sizeof(Bind));
+        bind_save(o);
+        if (from < 0 && o < AM_WB_SHOWN) from = o;
+    }
+    memset(s_bind[w], 0, sizeof s_bind[w]);
+    s_bind[w][0] = b;
+    bind_save(w);
+    bind_str(&b, t, sizeof t);
+    fprintf(stderr, "  [WHEEL] assigned: %s=%s\n", k_wb[w].ini, t);
+    s_gear_want = -2;
+    s_learn.what = -1;
+    return from;
+}
+
+static short pct(double v) { return (short)(v * 100 + (v < 0 ? -0.5 : 0.5)); }
+
+static void ui_learn(int what)
+{
+    int i;
+    AcquireSRWLockExclusive(&s_lock);
+    memset(&s_learn, 0, sizeof s_learn);
+    s_learn.what = s_joy ? what : -1;
+    for (i = 0; s_learn.what >= 0 && i <= MAXDEV; i++) {
+        Bind b;
+        SDL_Joystick *j = dev_at(i, &b);
+        if (j) snap_take(&s_learn.snap[i], j);
+    }
+    ReleaseSRWLockExclusive(&s_lock);
+}
+
+static int learn_locked(int *from)
+{
+    int w = s_learn.what, pedal_like = w == AM_WB_GAS || w == AM_WB_BRAKE || w == AM_WB_CLUTCH, i, k;
+    double most = 0, need = w == AM_WB_STEER ? 0.12 : pedal_like ? 0.35 : 0.6;
+    if (w < 0 || !s_joy) return AM_WL_IDLE;
+    if (s_learn.moving) {
+        SDL_Joystick *j = SDL_GetJoystickFromID(s_learn.id);
+        double v = j ? SDL_GetJoystickAxis(j, s_learn.b.n) / 32767.0 : s_learn.rest;
+        double d = fabs(v - s_learn.rest), top = fabs(s_learn.peak - s_learn.rest);
+        if (!j) { s_learn.what = -1; return AM_WL_IDLE; }   /* unplugged */
+        if (d > top) { s_learn.peak = v; top = d; }
+        if (d > 0.4 * top && SDL_GetTicks() - s_learn.since < 4000) return AM_WL_LET_GO;
+        s_learn.b.rest = pct(s_learn.rest);
+        s_learn.b.full = pct(s_learn.peak);
+        *from = assign(w, s_learn.b);
+        return AM_WL_DONE;
+    }
+    for (i = 0; i <= MAXDEV; i++) {
+        Snap *sn = &s_learn.snap[i];
+        Bind b;
+        SDL_Joystick *j = dev_at(i, &b);
+        if (!j) continue;
+        if (sn->id != SDL_GetJoystickID(j) || (!sn->known && reported(j))) { snap_take(sn, j); continue; }   /* new, or its first report */
+        for (k = 0; k < 16 && k < SDL_GetNumJoystickAxes(j); k++) {
+            double r = sn->ax[k] / 32767.0, v = SDL_GetJoystickAxis(j, k) / 32767.0, d = fabs(v - r);
+            if (d < need || d <= most) continue;
+            b.kind = K_AXIS;
+            b.n = (short)k;
+            if (w != AM_WB_STEER && same_input(&s_bind[AM_WB_STEER][0], &b)) continue;
+            if (w != AM_WB_STEER && !pedal_like &&
+                (same_input(&s_bind[AM_WB_GAS][0], &b) || same_input(&s_bind[AM_WB_BRAKE][0], &b) ||
+                 same_input(&s_bind[AM_WB_CLUTCH][0], &b))) continue;
+            most = d;
+            s_learn.b = b;
+            s_learn.id = SDL_GetJoystickID(j);
+            s_learn.rest = r;
+            s_learn.peak = v;
+        }
+        if (w == AM_WB_STEER || pedal_like) continue;
+        for (k = 0; k < MAXBTN && k < SDL_GetNumJoystickButtons(j); k++) {
+            int down = SDL_GetJoystickButton(j, k);
+            if (!down) sn->btn[k] = 0;                      /* held when we started: it counts once let go */
+            else if (!sn->btn[k]) {
+                b.kind = K_BUTTON;
+                b.n = (short)k;
+                *from = assign(w, b);
+                return AM_WL_DONE;
+            }
+        }
+        for (k = 0; k < 4 && k < SDL_GetNumJoystickHats(j); k++) {
+            int h = SDL_GetJoystickHat(j, k), nu = h & ~sn->hat[k];
+            sn->hat[k] &= (Uint8)h;
+            if (nu != SDL_HAT_UP && nu != SDL_HAT_DOWN && nu != SDL_HAT_LEFT && nu != SDL_HAT_RIGHT) continue;
+            b.kind = K_HAT;
+            b.n = (short)k;
+            b.hat = (unsigned char)nu;
+            *from = assign(w, b);
+            return AM_WL_DONE;
+        }
+    }
+    if (most <= 0) return AM_WL_WAIT;
+    if (w == AM_WB_STEER) {                                 /* turned right: which way does the axis run? */
+        int right = s_learn.peak > s_learn.rest;
+        s_learn.b.rest = (short)(right ? -100 : 100);
+        s_learn.b.full = (short)-s_learn.b.rest;
+        *from = assign(w, s_learn.b);
+        return AM_WL_DONE;
+    }
+    s_learn.moving = 1;
+    s_learn.since = SDL_GetTicks();
+    return AM_WL_LET_GO;
+}
+
+static int ui_poll(int *from)
+{
+    int r;
+    *from = -1;
+    AcquireSRWLockExclusive(&s_lock);
+    refresh_locked();
+    r = learn_locked(from);
+    ReleaseSRWLockExclusive(&s_lock);
+    return r;
+}
+
+static int ui_get(int what, AmWheelBind *out)
+{
+    int n = 0, k, i;
+    memset(out, 0, sizeof *out);
+    AcquireSRWLockExclusive(&s_lock);
+    if (s_joy && what >= 0 && what < AM_WB_COUNT) {
+        for (k = 0; k < SLOTS; k++) {
+            const Bind *b = &s_bind[what][k];
+            if (!b->kind) continue;
+            if (n < 2) {
+                out->kind[n] = b->kind;
+                out->n[n] = b->n;
+                out->dir[n] = b->hat == SDL_HAT_UP ? 0 : b->hat == SDL_HAT_RIGHT ? 1 : b->hat == SDL_HAT_DOWN ? 2 : 3;
+                if (b->vid || b->pid) {
+                    out->other[n] = -1;                     /* not connected */
+                    for (i = 0; i < MAXDEV; i++)
+                        if (s_ex[i].j && s_ex[i].vid == b->vid && s_ex[i].pid == b->pid) out->other[n] = i + 2;
+                }
+            }
+            n++;
+        }
+        out->value = what == AM_WB_STEER ? steer_now() : act_value(what);
+    }
+    ReleaseSRWLockExclusive(&s_lock);
+    return n;
+}
+
+static void ui_clear(int what)
+{
+    AcquireSRWLockExclusive(&s_lock);
+    if (s_joy && what >= 0 && what < AM_WB_COUNT) {
+        memset(s_bind[what], 0, sizeof s_bind[what]);
+        bind_save(what);
+        s_gear_want = -2;
+    }
+    ReleaseSRWLockExclusive(&s_lock);
+}
+
+static void ui_defaults(void)
+{
+    char sec[32];
+    int w;
+    AcquireSRWLockExclusive(&s_lock);
+    if (s_joy) {
+        bind_section(sec, sizeof sec);
+        for (w = 0; w < AM_WB_COUNT; w++) WritePrivateProfileStringA(sec, k_wb[w].ini, NULL, am_ini_path());
+        binds_load(&s_L);
+        s_gear_want = -2;
+        fprintf(stderr, "  [WHEEL] assignments back to the defaults\n");
+    }
+    ReleaseSRWLockExclusive(&s_lock);
+}
+
+/* The wheel to use: found by itself, or one of the joysticks connected. dir steps through them; 0 only names it.
+ * Returns 1 when one is picked, 0 when it is found by itself. */
+static int ui_device(int dir, char *name, size_t n)
+{
+    struct { unsigned vid, pid; char name[96]; } d[MAXDEV + 2];
+    SDL_JoystickID *ids;
+    int cnt = 1, cur = 0, i, k, c = 0;
+    char v[16] = "";
+    memset(d, 0, sizeof d);
+    AcquireSRWLockExclusive(&s_lock);
+    ids = s_started > 0 ? SDL_GetJoysticks(&c) : NULL;
+    for (i = 0; ids && i < c && cnt < MAXDEV + 2; i++) {
+        const char *nm = SDL_GetJoystickNameForID(ids[i]);
+        if (SDL_IsGamepad(ids[i]) && !is_wheel(ids[i])) continue;
+        d[cnt].vid = SDL_GetJoystickVendorForID(ids[i]);
+        d[cnt].pid = SDL_GetJoystickProductForID(ids[i]);
+        for (k = 1; k < cnt && (d[k].vid != d[cnt].vid || d[k].pid != d[cnt].pid); k++) ;
+        if (k < cnt) continue;
+        snprintf(d[cnt].name, sizeof d[cnt].name, "%s", nm ? nm : "?");
+        cnt++;
+    }
+    SDL_free(ids);
+    if (s_cfg.dev_vid || s_cfg.dev_pid) {
+        for (cur = 1; cur < cnt && (d[cur].vid != s_cfg.dev_vid || d[cur].pid != s_cfg.dev_pid); cur++) ;
+        if (cur == cnt) {                                   /* picked before, not connected now */
+            if (!dir) {
+                snprintf(name, n, "%04X:%04X", s_cfg.dev_vid, s_cfg.dev_pid);
+                ReleaseSRWLockExclusive(&s_lock);
+                return 1;
+            }
+            cur = 0;
+        }
+    }
+    if (dir) {
+        cur = (cur + dir + cnt) % cnt;
+        s_cfg.dev_vid = d[cur].vid;
+        s_cfg.dev_pid = d[cur].pid;
+        if (cur) snprintf(v, sizeof v, "%04X:%04X", d[cur].vid, d[cur].pid);
+        _putenv_s("AM_WHEEL_DEVICE", v);
+        WritePrivateProfileStringA("settings", "AM_WHEEL_DEVICE", cur ? v : NULL, am_ini_path());
+        s_learn.what = -1;
+        close_locked();
+        if (s_started > 0) scan_locked();
+    }
+    snprintf(name, n, "%s", d[cur].name);
+    ReleaseSRWLockExclusive(&s_lock);
+    return cur != 0;
+}
+
+const AmWheelUi *am_wheel_ui(void)
+{
+    static const AmWheelUi ui = { am_wheel_now, ui_learn, ui_poll, ui_get, ui_clear, ui_defaults, ui_device };
+    return s_cfg.enabled ? &ui : NULL;
+}
+
+/* The wheel's buttons for the F1 menu, as XINPUT bits: the d-pad, ok (A), emergency brake (B), START and BACK. */
+unsigned am_wheel_menu_bits(void)
+{
+    static const struct { int w; unsigned bit; } k[] = {
+        { AM_WB_UP, 0x0001 }, { AM_WB_DOWN, 0x0002 }, { AM_WB_LEFT, 0x0004 }, { AM_WB_RIGHT, 0x0008 },
+        { AM_WB_START, 0x0010 }, { AM_WB_HORN, 0x0020 }, { AM_WB_OK, 0x1000 }, { AM_WB_EBRAKE, 0x2000 } };
+    unsigned r = 0;
+    size_t i;
+    if (!s_cfg.enabled) return 0;
+    AcquireSRWLockExclusive(&s_lock);
+    for (i = 0; s_joy && i < sizeof k / sizeof k[0]; i++)
+        if (act_down(k[i].w)) r |= k[i].bit;
+    ReleaseSRWLockExclusive(&s_lock);
     return r;
 }
 

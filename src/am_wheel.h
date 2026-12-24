@@ -5,13 +5,15 @@
  * AM_WHEEL_LOCK, AM_WHEEL_RANGE, AM_WHEEL_DEADZONE, AM_WHEEL_PEDAL_DEADZONE,
  * AM_WHEEL_FFB, AM_WHEEL_CLUTCH, AM_WHEEL_TYPE, AM_WHEEL_PULSE,
  * AM_WHEEL_PULSE_MS, AM_WHEEL_AXES, AM_WHEEL_GEARS, AM_WHEEL_BUTTONS,
- * AM_WHEEL_NAME, AM_WHEEL_LOG; AM_WHEEL_SIM for testing.
+ * AM_WHEEL_NAME, AM_WHEEL_DEVICE, AM_WHEEL_PEDALS, AM_WHEEL_FORCES,
+ * AM_WHEEL_SHAKE, AM_WHEEL_LOG; AM_WHEEL_SIM for testing.
  * See docs/wheels.md.
  */
 #ifndef AM_WHEEL_H
 #define AM_WHEEL_H
 
 #include <stddef.h>
+#include "am_wheelui.h"
 
 /* At start, after the settings are applied: hooks the wheel into the input. */
 void am_wheel_install(void);
@@ -37,5 +39,16 @@ void am_wheel_game_car(unsigned int car);
 /* The PS2 game's force feedback, each frame of a race with the Japanese
  * handling: the car's speed and its shake (0-7, -1 none). */
 void am_wheel_force(float kmh, int shake);
+
+/* With the Japanese handling: its own steering curve (AM_WHEEL_CURVE=original,
+ * the default), its own pedal travel (AM_WHEEL_PEDALS=original, the default). */
+int am_wheel_ps2_curve(void);
+int am_wheel_ps2_pedals(void);
+
+/* The wheel's d-pad, ok, emergency brake, start and horn as XINPUT button bits, for the F1 menu. */
+unsigned am_wheel_menu_bits(void);
+
+/* The wheel for the F1 menu's pages; NULL when racing wheels are off. */
+const AmWheelUi *am_wheel_ui(void);
 
 #endif

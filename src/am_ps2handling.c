@@ -213,8 +213,11 @@ int am_ps2h_steering(void)
         if (wheel && (fabs(ws) > 0.01 || m <= dz)) {
             /* The GT Force: a sine curve, then a small dead zone in the middle. Straight from the
              * wheel, whose position the game's stick only has in 127 steps. */
-            x = 127.0f * sinf(0.5f * 3.141593f * clampf((float)ws, 1));
-            x = -towards0(x, 6.0f) / 127.0f;
+            if (am_wheel_ps2_curve()) {
+                x = 127.0f * sinf(0.5f * 3.141593f * clampf((float)ws, 1));
+                x = -towards0(x, 6.0f) / 127.0f;
+            } else
+                x = -clampf((float)ws, 1);      /* the player's own curve, bent already */
             st = x * max;
             if (B(0x4B8)) seen = x * F(0x228);
         } else if (m > dz) {
@@ -320,12 +323,19 @@ static void with_pedal(uint32_t c, int brake, void (*gen)(void))
     if (!wheel_car(c) || !am_wheel_drive(&ws, &gas, &brk)) { gen(); return; }
     p = brake ? brk : gas;
     if (p <= 0 && (MEM32(pad + 8) & (brake ? 0x100 : 0x10))) { gen(); return; }   /* a button or the keyboard */
-    p = p * 255.0 / 240.0;
+    if (am_wheel_ps2_pedals()) p = p * 255.0 / 240.0;
+    else if (brake && p > 0) p = (30 + 97 * p) / 127;   /* from its first touch: under 30 is no brake */
     type = MEM16(kind);
     was = MEM8(at);
     MEM16(kind) = 4;
     MEM8(at) = (uint8_t)((p > 1 ? 1 : p) * 127 + 0.5);
-    gen();
+    if (!brake && !am_wheel_ps2_pedals() && p > 0 && p < 0.5) {
+        /* The game's code takes no accelerator below half; its engine does. */
+        MEM8(at) = 64;
+        gen();
+        if (B(0x12A) == 64) B(0x12A) = (uint8_t)(p * 127 + 0.5);
+    } else
+        gen();
     MEM16(kind) = type;
     MEM8(at) = was;
 }
