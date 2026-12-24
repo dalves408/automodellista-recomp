@@ -73,8 +73,10 @@ and fix any rejects before regenerating.
 
 ## Seeds (`config/seed_functions.json`)
 
-Seven indirect-call targets the analysis misses. Both projects found the
-first six; 0x000E50C0 (Akagi Hill crash) came later. All are marked `"observed": true` (Project A's form), which lets
+Indirect-call targets the analysis misses. Both projects found the first six;
+the rest came from crash reports and from comparing every code address the
+game stores (immediates and data tables) with the dispatch table: the car paint
+page (0x00085330) and the replay theater (0x000A2A90) among them. Most are marked `"observed": true` (Project A's form), which lets
 0x001F0E2D, a start that lies inside `sub_001F0E23`, past the
 disassembler's mid-instruction guard. Each entry's note says where it was
 seen failing.
