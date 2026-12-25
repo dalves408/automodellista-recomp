@@ -52,20 +52,35 @@ static void read_env_file(const char *root)
 }
 
 /* The game's threads share one core, as on the Xbox (RECOMP_GUEST_CPUS). On a PC any core will do; a phone's core 0 is
- * one of the slow ones, so: the last of the fastest. */
+ * one of the slow ones, so: the last of the fastest.
+ *
+ * Or, on a chip with three speeds whose middle cores reach MID_KHZ (Snapdragon 8 Gen 2: 2.8 GHz), the last of the
+ * middle ones, and the drawing stays off the fastest too (cores_init): a race holds its 60 fps there and the whole
+ * device takes about 5% less power. On a Snapdragon 865, middle cores 2.4 GHz, it made no difference. AM_TOP_CORE=1:
+ * the fastest all the same. */
+#define MID_KHZ 2600000
+static int s_no_top;                            /* the game runs on a middle core */
+
 static void pick_game_core(void)
 {
-    long best = -1;
-    int core = -1, i, n = (int)sysconf(_SC_NPROCESSORS_CONF);
+    long best = -1, mid = -1, lo = -1, all[32];
+    int core = -1, mid_core = -1, i, n = (int)sysconf(_SC_NPROCESSORS_CONF);
+    const char *top = getenv("AM_TOP_CORE");
     char p[96], v[16];
     for (i = 0; i < n; i++) {
         long khz = 0;
         FILE *f;
+        if (i < 32) all[i] = 0;
         snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
         if (!(f = fopen(p, "r"))) continue;
         if (fscanf(f, "%ld", &khz) == 1 && khz >= best) { best = khz; core = i; }
         fclose(f);
+        if (i < 32) all[i] = khz;
+        if (khz > 0 && (lo < 0 || khz < lo)) lo = khz;
     }
+    for (i = 0; i < n && i < 32; i++)
+        if (all[i] > lo && all[i] < best && all[i] >= mid) { mid = all[i]; mid_core = i; }
+    if (mid >= MID_KHZ && !(top && top[0] == '1')) { core = mid_core; best = mid; s_no_top = 1; }
     if (core < 0) core = n - 1;
     snprintf(v, sizeof v, "%d", core);
     setenv("RECOMP_GUEST_CPUS", v, 0);
@@ -81,7 +96,7 @@ static void pick_game_core(void)
  * A thread that needs speed asks for it (am_android_fast), the game's are pinned (pick_game_core), and every few
  * seconds the rest get the small cores. A thread's cores are remembered: Android forgets them when the app has been
  * in the background. AM_SMALL_CORES=0: off. */
-static unsigned s_all, s_small;                 /* masks; s_small 0: leave the threads alone */
+static unsigned s_all, s_small, s_fast;         /* masks; s_small 0: leave the threads alone */
 
 static void cores_init(void)
 {
@@ -102,7 +117,10 @@ static void cores_init(void)
     }
     for (i = 0; i < n; i++) mid += khz[i] > lo && khz[i] < hi;
     if (!mid || (e && e[0] == '0')) return;
-    for (i = 0; i < n; i++) if (khz[i] == lo) s_small |= 1u << i;
+    for (i = 0; i < n; i++) {
+        if (khz[i] == lo) s_small |= 1u << i;
+        else if (!s_no_top || khz[i] < hi) s_fast |= 1u << i;
+    }
     ALOG("helper threads on the small cores, mask %#x of %#x", s_small, s_all);
 }
 
@@ -125,9 +143,9 @@ static void cores_set(int tid, unsigned m)
     sched_setaffinity(tid, sizeof set, &set);
 }
 
-void am_android_fast(void)                      /* the calling thread: any core but the small ones */
+void am_android_fast(void)                      /* the calling thread: any core but the small ones (and the fastest, s_no_top) */
 {
-    if (s_small) cores_set(0, s_all & ~s_small);
+    if (s_small) cores_set(0, s_fast);
 }
 
 void am_android_threads(void)                   /* the drawing thread, once a frame */
@@ -242,6 +260,23 @@ int am_android_pad_style(unsigned id)
     return r;
 }
 
+/* The screen's refresh rate while the game runs: 60, or AM_SCREEN_HZ (0: the device's own choice). */
+static void screen_rate(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    const char *e = getenv("AM_SCREEN_HZ");
+    jclass cls;
+    jmethodID m;
+    if (!env || !act) return;
+    cls = (*env)->GetObjectClass(env, act);
+    m = (*env)->GetMethodID(env, cls, "setScreenRate", "(I)V");
+    if (m) (*env)->CallVoidMethod(env, act, m, (jint)(e && *e ? atoi(e) : 60));
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, act);
+}
+
 void am_android_link_play(int on) { activity_call("setLinkPlay", on != 0); }
 void am_android_restart(void) { activity_call("restartSoon", -1); }
 void am_android_quit(void) { activity_call("quitApp", -1); }
@@ -265,6 +300,7 @@ void am_android_boot(void)
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");   /* off the screen: the event thread and the sound stop, after am_overlay_background has paused the game */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    screen_rate();
     pick_game_core();
     cores_init();
     ALOG("folder %s", root);

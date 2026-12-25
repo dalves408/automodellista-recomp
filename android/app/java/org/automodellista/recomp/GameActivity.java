@@ -51,6 +51,24 @@ public class GameActivity extends SDLActivity {
         }
     }
 
+    /* The game makes 60 pictures a second. A 90 or 120 Hz screen set to 60 shows each for the same time and takes less
+     * power. 0: the device's own choice, which also stays when it has no such rate. */
+    public void setScreenRate(final int hz) {
+        runOnUiThread(new Runnable() { public void run() {
+            android.view.Display d = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode now = d.getMode();
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = 0;
+            if (hz > 0)
+                for (android.view.Display.Mode m : d.getSupportedModes())
+                    if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()
+                        && Math.abs(m.getRefreshRate() - hz) < 0.6f)
+                        lp.preferredDisplayModeId = m.getModeId();
+            getWindow().setAttributes(lp);
+            android.util.Log.i("automodellista", "screen was " + now.getRefreshRate() + " Hz, asked for mode " + lp.preferredDisplayModeId);
+        } });
+    }
+
     /* Quit from the menu: off the list of recent apps too; the process ends right after. */
     public void quitApp() {
         runOnUiThread(new Runnable() { public void run() { finishAndRemoveTask(); } });
