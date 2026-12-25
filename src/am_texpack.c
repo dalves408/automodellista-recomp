@@ -538,6 +538,9 @@ static DWORD WINAPI loader(LPVOID unused)
 #ifdef _WIN32
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
 #endif
+#ifdef __ANDROID__
+    { extern void am_android_fast(void); am_android_fast(); }   /* not on the small cores */
+#endif
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     for (;;) {
         Request *r = NULL;

@@ -4152,6 +4152,9 @@ static void be_flip(void)
 #ifndef _WIN32
     if (s_away) return;
 #endif
+#ifdef __ANDROID__
+    { extern void am_android_threads(void); am_android_threads(); }   /* which cores for the other threads */
+#endif
     resize_now();
     if (!s_back_rtv) return;
 

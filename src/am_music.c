@@ -794,6 +794,9 @@ static DWORD WINAPI music_worker(LPVOID unused)
 {
     LONG j;
     (void)unused;
+#ifdef __ANDROID__
+    { extern void am_android_fast(void); am_android_fast(); }   /* not on the small cores */
+#endif
     while ((j = InterlockedIncrement(s_next) - 1) < s_njobs)
         if (!track_for(&s_jobs[j])) s_jobs[j].out[0] = 0;
     return 0;

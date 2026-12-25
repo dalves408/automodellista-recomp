@@ -9,8 +9,9 @@
  * automodellista.ini's [touch], a line a control: its middle as a share of the screen (-1: where it was), its size in
  * percent, 1 shown or 0 removed. The black and white buttons (rear view, change view) start out removed.
  *
- * They hide when a real controller is used and come back with a touch. AM_TOUCH=0: never; a device without a
- * touchscreen has none.
+ * With a real controller there (a handheld's own, one paired) they start hidden; a touch brings them back, a press on
+ * the controller hides them again, and without a controller they show. AM_TOUCH=0: never; a device without a touchscreen
+ * has none.
  */
 #ifdef __ANDROID__
 #include "am_touch.h"
@@ -39,7 +40,8 @@ typedef struct { SDL_FingerID id; int used, stick; float x, y; } Finger;
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 static Finger s_f[10];
 static struct { float x, y, r; } s_c[P_N];      /* centres and half sizes */
-static int s_w, s_h, s_shown = -1;              /* -1: not decided yet */
+static int s_w, s_h, s_shown = -1;              /* -1: no frame yet */
+static int s_used;                              /* a touch or a press has decided; till then a controller being there does */
 static unsigned s_down;                         /* bit per piece */
 static float s_kx, s_ky;                        /* the stick, -1..1, y down */
 static Uint64 s_touch_ns;
@@ -203,7 +205,7 @@ int am_touch_event(const SDL_Event *ev, int w, int h)
     if (ev->type == SDL_EVENT_FINGER_DOWN) {
         int hidden = s_shown == 0;
         s_touch_ns = SDL_GetTicksNS();
-        s_shown = 1;
+        s_shown = s_used = 1;
         if (hidden) ;                           /* this one only brings them back */
         else if (under(x, y) == P_GEAR) r = 2;
         else {
@@ -262,10 +264,15 @@ int am_touch_pieces(AmTouchPiece *out, int max, int w, int h)
     if (!allowed()) return 0;
     g_sdl3pad_touch = merge;
     {
+        static Uint64 looked;
+        static int have;
         unsigned long long pad = sdl3pad_last_press_ns();
+        Uint64 now = SDL_GetTicksNS();
+        if (!looked || now - looked > SDL_NS_PER_SECOND / 2) { have = SDL_HasGamepad(); looked = now; }
         pthread_mutex_lock(&s_lock);
-        if (s_shown < 0) s_shown = 1;
-        if (pad > s_touch_ns && s_shown && !s_edit) { s_shown = 0; memset(s_f, 0, sizeof s_f); again(); }
+        if (!have && s_shown == 0) s_used = 0;
+        if (!s_used) s_shown = !have;
+        if (pad > s_touch_ns && s_shown && !s_edit) { s_shown = 0; s_used = 1; memset(s_f, 0, sizeof s_f); again(); }
     }
     place(w, h);
     if (s_shown > 0 || s_edit)

@@ -161,6 +161,9 @@ static DWORD WINAPI compile_thread(LPVOID unused)
     LARGE_INTEGER f, a, z;
     int i, ok = 1;
     (void)unused;
+#ifdef __ANDROID__
+    { extern void am_android_fast(void); am_android_fast(); }   /* not on the small cores */
+#endif
     QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
     if (!src) { InterlockedExchange(&s_state, 3); return 0; }
     memcpy(src, preset, lp); memcpy(src + lp, s_prefix, lx);

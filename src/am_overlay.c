@@ -986,6 +986,9 @@ static DWORD WINAPI overlay_thread(LPVOID unused)
     DWORD last_paint = 0;
     int shown = 0, lw = 0, lh = 0;
     (void)unused;
+#ifdef __ANDROID__
+    { extern void am_android_fast(void); am_android_fast(); }   /* a slow repaint misses short presses */
+#endif
     fprintf(stderr, "[MENU] ready: Esc quit, F1 (or BACK + START) settings\n");
     for (;;) {
         Sleep(16);

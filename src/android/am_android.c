@@ -8,7 +8,12 @@
  *   env.txt   there: NAME=value lines, the settings a PC would take from the environment (tests).
  */
 #ifdef __ANDROID__
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <SDL3/SDL.h>
+#include <dirent.h>
+#include <sched.h>
 #include <jni.h>
 #include <android/log.h>
 #include <stdio.h>
@@ -64,6 +69,98 @@ static void pick_game_core(void)
     snprintf(v, sizeof v, "%d", core);
     setenv("RECOMP_GUEST_CPUS", v, 0);
     ALOG("game core: cpu %d of %d (%ld MHz)", core, n, best / 1000);
+}
+
+/* Which cores for which threads. Only for chips with three speeds of core (Snapdragon 865: four small, three big, one
+ * bigger): the small, frequent jobs (sound, vblank, input, the log) else land on the biggest core and keep it awake.
+ * On the small cores the whole device took 2 to 5% less power, measured in a race that stood still; which of the
+ * others the game or the drawing had made no difference. With two speeds (the first tablet) the system's own choice
+ * stays.
+ *
+ * A thread that needs speed asks for it (am_android_fast), the game's are pinned (pick_game_core), and every few
+ * seconds the rest get the small cores. A thread's cores are remembered: Android forgets them when the app has been
+ * in the background. AM_SMALL_CORES=0: off. */
+static unsigned s_all, s_small;                 /* masks; s_small 0: leave the threads alone */
+
+static void cores_init(void)
+{
+    long khz[32], lo = 0, hi = 0;
+    int i, mid = 0, n = (int)sysconf(_SC_NPROCESSORS_CONF);
+    const char *e = getenv("AM_SMALL_CORES");
+    char p[96];
+    if (n > 32) return;
+    for (i = 0; i < n; i++) {
+        FILE *f;
+        khz[i] = 0;
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
+        if ((f = fopen(p, "r"))) { if (fscanf(f, "%ld", &khz[i]) != 1) khz[i] = 0; fclose(f); }
+        if (khz[i] <= 0) return;
+        if (!i || khz[i] < lo) lo = khz[i];
+        if (khz[i] > hi) hi = khz[i];
+        s_all |= 1u << i;
+    }
+    for (i = 0; i < n; i++) mid += khz[i] > lo && khz[i] < hi;
+    if (!mid || (e && e[0] == '0')) return;
+    for (i = 0; i < n; i++) if (khz[i] == lo) s_small |= 1u << i;
+    ALOG("helper threads on the small cores, mask %#x of %#x", s_small, s_all);
+}
+
+static unsigned cores_of(int tid)
+{
+    cpu_set_t set;
+    unsigned m = 0;
+    int i;
+    if (sched_getaffinity(tid, sizeof set, &set)) return 0;
+    for (i = 0; i < 32; i++) if (CPU_ISSET(i, &set)) m |= 1u << i;
+    return m;
+}
+
+static void cores_set(int tid, unsigned m)
+{
+    cpu_set_t set;
+    int i;
+    CPU_ZERO(&set);
+    for (i = 0; i < 32; i++) if (m >> i & 1) CPU_SET(i, &set);
+    sched_setaffinity(tid, sizeof set, &set);
+}
+
+void am_android_fast(void)                      /* the calling thread: any core but the small ones */
+{
+    if (s_small) cores_set(0, s_all & ~s_small);
+}
+
+void am_android_threads(void)                   /* the drawing thread, once a frame */
+{
+    static struct { int tid; unsigned want; int seen; } t[160];
+    static int n, pass;
+    static time_t next;
+    struct timespec now;
+    struct dirent *d;
+    DIR *dir;
+    int i, k;
+    if (!s_small) return;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec < next) return;
+    next = now.tv_sec + 3;
+    if (!pass++ || cores_of(0) == s_all) am_android_fast();
+    if (cores_of(0) & s_small) return;          /* on the way to the background: every thread has the few cores left */
+    if (!(dir = opendir("/proc/self/task"))) return;
+    while ((d = readdir(dir))) {
+        int tid = atoi(d->d_name);
+        unsigned m;
+        if (tid <= 0 || !(m = cores_of(tid))) continue;
+        for (i = 0; i < n && t[i].tid != tid; i++) ;
+        if (i == n) {
+            if (n == (int)(sizeof t / sizeof t[0])) continue;
+            t[n].tid = tid; t[n++].want = s_small;
+        }
+        t[i].seen = pass;
+        if (m == s_all) cores_set(tid, t[i].want);
+        else t[i].want = m;                     /* it chose its own */
+    }
+    closedir(dir);
+    for (i = k = 0; i < n; i++) if (t[i].seen == pass) t[k++] = t[i];
+    n = k;
 }
 
 /* The network address the game shows other players' games. Without a console's own (Setup Insignia) the toolkit makes
@@ -130,6 +227,7 @@ void am_android_boot(void)
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");   /* off the screen: the event thread and the sound stop, after am_overlay_background has paused the game */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     pick_game_core();
+    cores_init();
     ALOG("folder %s", root);
 }
 #endif
