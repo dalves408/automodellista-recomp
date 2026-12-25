@@ -1085,7 +1085,8 @@ static float s_hp_k = 1.0f;       /* 1: Hor+ off */
 /* ---- Picture options (automodellista.ini [settings], or the environment) --
  *   AM_RENDER_SCALE   match (the default): the multiple that matches the
  *                     display (match_scale), lowered while the GPU cannot
- *                     hold 60 fps (scale_watch). 1-4: every render target drawn
+ *                     hold 60 fps (scale_watch). 1, 2, 3, 4, 4.5 or 5
+ *                     (scale_step): every render target drawn
  *                     at that multiple of the guest's size (2 = 1280x960 for
  *                     a 640x480 frame). Sharper 3D and 2D; costs GPU only
  *                     (the vertices are the same).
@@ -1097,9 +1098,28 @@ static float s_hp_k = 1.0f;       /* 1: Hor+ off */
  *   AM_FULLSCREEN     1 (default): borderless fullscreen at start. Alt+Enter toggles.
  *   AM_VSYNC          1 (default): present on the monitor's refresh (no tearing);
  *                     0: present at once, tearing allowed where the display can. */
-static unsigned s_scale = 1, s_aniso = 0;
+static double s_scale = 1.0;    /* always one of SCALES */
+static unsigned s_aniso = 0;
 static int s_scale_match = 1;     /* AM_RENDER_SCALE=match: s_scale follows the display */
-static unsigned s_scale_limit = 4;  /* match display's ceiling on this GPU (scale_watch) */
+static const double SCALES[] = { 1.0, 2.0, 3.0, 4.0, 4.5, 5.0 };    /* 4.5: 2160 lines, exactly 4K's */
+#define SCALE_TOP 5.0
+static double s_scale_limit = SCALE_TOP;    /* match display's ceiling on this GPU (scale_watch) */
+
+/* The first of SCALES at or above v (5 when none is). */
+static double scale_step(double v)
+{
+    int i;
+    for (i = 0; i < (int)(sizeof SCALES / sizeof SCALES[0]) - 1 && SCALES[i] < v - 1e-6; i++) ;
+    return SCALES[i];
+}
+
+/* The step under v, 1 at the least. */
+static double scale_below(double v)
+{
+    int i;
+    for (i = (int)(sizeof SCALES / sizeof SCALES[0]) - 1; i > 0 && SCALES[i] >= v - 1e-6; i--) ;
+    return SCALES[i];
+}
 static char s_gpu_name[128];        /* the adapter, for the saved ceiling */
 static int s_mips = 1, s_present_filter = 1, s_fullscreen = 1;
 static volatile LONG s_vsync = 1;
@@ -1122,15 +1142,15 @@ void am_d3d11_set_vsync(int on)
  * game's. */
 static void hp_config(void);
 static float shape_k(const char *e);
-static volatile LONG s_want_scale, s_want_aniso = -1, s_want_shape;
+static volatile LONG s_want_scale /* tenths */, s_want_aniso = -1, s_want_shape;
 static float s_want_k = 1.0f;
 
 /* 0: match the display (worked out on the renderer's thread, where the
  * window is). */
-void am_d3d11_set_render_scale(unsigned scale)
+void am_d3d11_set_render_scale(double scale)
 {
     hp_config();
-    if (scale <= 4) InterlockedExchange(&s_want_scale, scale ? (LONG)scale : -1);
+    InterlockedExchange(&s_want_scale, scale >= 1.0 ? (LONG)(scale_step(scale) * 10.0 + 0.5) : -1);
 }
 
 void am_d3d11_set_aniso(unsigned aniso)
@@ -1194,12 +1214,12 @@ static float shape_k(const char *e)
 /* Match display: the smallest multiple whose 3D is at least as sharp as the
  * screen shows it. The picture (4:3, or as wide as Hor+ makes it) is fitted
  * to the display the window is on (the primary one before there is a
- * window); its height there, over the guest's 480 lines, rounded up: 1080p
- * 3x (1440 lines, scaled down), a Steam Deck's 800 2x, 1440p 3x, 4K 4x. */
+ * window); its height there, over the guest's 480 lines, rounded up to
+ * a step: 1080p 3x (1440 lines, scaled down), a Steam Deck's 800 2x, 1440p 3x, 4K 4.5x. */
 /* AM_SCALE_EXACT=1 (Android's default): where the match is not a whole number,
  * the targets are made at exactly the display's lines instead of the next
  * whole multiple -- 2.5x for 1200 lines, where 3x would draw 44% more pixels
- * and shrink them. s_scale is still the whole number above it, one step of
+ * and shrink them. s_scale is still the step above it, one of
  * scale_watch's ladder; s_scale_fit is what that top step really is. */
 static double s_scale_fit;
 static double scale_factor(void)
@@ -1213,15 +1233,15 @@ static double scale_factor(void)
         on = e && e[0] == '1';
 #endif
     }
-    if (on && s_scale_match && s_scale_fit >= 1.0 && s_scale_fit < (double)s_scale) return s_scale_fit;
-    return (double)s_scale;
+    if (on && s_scale_match && s_scale_fit >= 1.0 && s_scale_fit < s_scale) return s_scale_fit;
+    return s_scale;
 }
 
-static unsigned match_scale(void)
+static double match_scale(void)
 {
     long w = 0, h = 0;
     double shown, aspect = (4.0 / 3.0) / (double)s_hp_k;
-    unsigned n;
+    double n;
 #ifdef _WIN32
     MONITORINFOEXA mi;
     DEVMODEA dm;
@@ -1250,21 +1270,25 @@ static unsigned match_scale(void)
         w = (long)(dm->w * d + 0.5f); h = (long)(dm->h * d + 0.5f);
     }
 #endif
+    {   /* AM_DISPLAY_SIZE=3840x2160: match that instead (test setting) */
+        const char *e = getenv("AM_DISPLAY_SIZE");
+        long ew, eh;
+        if (e && sscanf(e, "%ldx%ld", &ew, &eh) == 2) { w = ew; h = eh; }
+    }
     if (w <= 0 || h <= 0) {
         fprintf(stderr, "[D3D11] render scale: match display, no display size; 2x\n");
-        return 2;
+        return 2.0;
     }
     shown = (double)w / aspect < (double)h ? (double)w / aspect : (double)h;
-    n = (unsigned)ceil(shown / 480.0 - 0.02);
+    n = scale_step(shown / 480.0 - 0.02);
     s_scale_fit = shown / 480.0;
-    n = n < 1 ? 1 : n > 4 ? 4 : n;
     if (n > s_scale_limit) {
-        fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %ux, this GPU's limit (%ux would match)\n",
+        fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %gx, this GPU's limit (%gx would match)\n",
                 w, h, s_scale_limit, n);
         return s_scale_limit;
     }
     {
-        unsigned was = s_scale;
+        double was = s_scale;
         s_scale = n;
         fprintf(stderr, "[D3D11] render scale: match display, %ldx%ld: %.4gx (%.0f lines for %.0f)\n",
                 w, h, scale_factor(), 480.0 * scale_factor(), shown);
@@ -1283,9 +1307,10 @@ static void scale_limit_load(const char *gpu)
     snprintf(s_gpu_name, sizeof s_gpu_name, "%s", gpu ? gpu : "");
     if ((cut = strstr(s_gpu_name, ", Vulkan")) != NULL) *cut = 0;   /* Linux: the GPU, not the path we draw with */
     if (!lim || !*lim || !on || strcmp(on, s_gpu_name)) return;
-    s_scale_limit = (unsigned)atoi(lim);
-    if (s_scale_limit < 1 || s_scale_limit > 4) { s_scale_limit = 4; return; }
-    fprintf(stderr, "[D3D11] render scale: match display stays at %ux or lower on this GPU (it could not hold "
+    s_scale_limit = atof(lim);
+    if (s_scale_limit < 1.0 || s_scale_limit >= SCALE_TOP) { s_scale_limit = SCALE_TOP; return; }
+    s_scale_limit = scale_step(s_scale_limit);
+    fprintf(stderr, "[D3D11] render scale: match display stays at %gx or lower on this GPU (it could not hold "
                     "60 fps above it; pick a scale in the menu to choose yourself)\n", s_scale_limit);
     if (s_scale_match && s_scale > s_scale_limit) InterlockedExchange(&s_want_scale, -1);
 }
@@ -1304,10 +1329,10 @@ static void scale_limit_load(const char *gpu)
  * of a run are watched (a step being judged then still finishes). The cost:
  * a timer read a frame, and a sort of about 60 numbers a second. AM_SCALE_WATCH_FPS (55) and
  * AM_SCALE_WATCH_MINUTES (30) move the line and the time, for tests. */
-static void scale_limit_save(unsigned limit)
+static void scale_limit_save(double limit)
 {
-    char v[8];
-    snprintf(v, sizeof v, "%u", limit);
+    char v[16];
+    snprintf(v, sizeof v, "%.10g", limit);
     if (!WritePrivateProfileStringA("settings", "AM_RENDER_SCALE_LIMIT", v, am_ini_path()) ||
         !WritePrivateProfileStringA("settings", "AM_RENDER_SCALE_GPU", s_gpu_name, am_ini_path()))
         fprintf(stderr, "[D3D11] render scale: could not save it in %s\n", am_ini_path());
@@ -1326,12 +1351,13 @@ static void scale_watch(void)
     static LARGE_INTEGER freq, last, start;
     static double frame_ms[MAX_FRAMES], line_fps, sec_ms, run_fps, before_fps, minutes;   /* before_fps: the rate
                                                                        that made the last step (0: none) */
-    static unsigned frames, before_scale;
+    static double before_scale;
+    static unsigned frames;
     static int slow, secs, off;
     LARGE_INTEGER now;
     double d, fps, kept_ms;
     unsigned i, trim;
-    if (off || !s_scale_match || (s_scale <= 1 && !before_fps) || am_overlay_open()) {
+    if (off || !s_scale_match || (s_scale <= 1.0 && !before_fps) || am_overlay_open()) {
         last.QuadPart = 0; sec_ms = run_fps = 0.0; frames = 0; slow = secs = 0;
         return;
     }
@@ -1347,7 +1373,7 @@ static void scale_watch(void)
     }
     QueryPerformanceCounter(&now);
     if (!before_fps && (double)(now.QuadPart - start.QuadPart) > (double)freq.QuadPart * minutes * 60.0) {
-        fprintf(stderr, "[D3D11] render scale: %g minutes in, match display stays at %ux this run\n",
+        fprintf(stderr, "[D3D11] render scale: %g minutes in, match display stays at %gx this run\n",
                 minutes, s_scale);
         off = 1;
         return;
@@ -1372,15 +1398,15 @@ static void scale_watch(void)
         fps = run_fps / SECONDS;
         run_fps = 0.0; secs = 0;
         if (fps >= line_fps || fps > before_fps * 1.15) {
-            fprintf(stderr, "[D3D11] render scale: match display at %ux runs at %.0f fps (%.0f at %ux); "
-                            "%ux from now on with this GPU\n",
+            fprintf(stderr, "[D3D11] render scale: match display at %gx runs at %.0f fps (%.0f at %gx); "
+                            "%gx from now on with this GPU\n",
                     s_scale, fps, before_fps, before_scale, s_scale_limit);
             scale_limit_save(s_scale_limit);
             before_fps = 0.0;
             return;
         }
-        fprintf(stderr, "[D3D11] render scale: %ux was no faster (%.0f fps, %.0f at %ux): not the GPU; "
-                        "back to %ux, nothing saved\n", s_scale, fps, before_fps, before_scale, before_scale);
+        fprintf(stderr, "[D3D11] render scale: %gx was no faster (%.0f fps, %.0f at %gx): not the GPU; "
+                        "back to %gx, nothing saved\n", s_scale, fps, before_fps, before_scale, before_scale);
         s_scale_limit = before_scale;
         before_fps = 0.0;
         off = 1;
@@ -1393,8 +1419,8 @@ static void scale_watch(void)
     before_fps = run_fps / SECONDS;     /* the slow seconds' rate */
     run_fps = 0.0; slow = 0;
     before_scale = s_scale;
-    s_scale_limit = s_scale - 1;
-    fprintf(stderr, "[D3D11] render scale: match display at %ux ran at %.0f fps for %d s (under %.0f); trying %ux\n",
+    s_scale_limit = scale_below(s_scale);
+    fprintf(stderr, "[D3D11] render scale: match display at %gx ran at %.0f fps for %d s (under %.0f); trying %gx\n",
             s_scale, before_fps, SECONDS, line_fps, s_scale_limit);
     InterlockedExchange(&s_want_scale, -1);   /* live_apply: the match again, under the new ceiling */
 }
@@ -1409,7 +1435,7 @@ static void hp_config(void)
     {
         const char *sc = getenv("AM_RENDER_SCALE");
         s_scale_match = !sc || !*sc || !_stricmp(sc, "match") || atoi(sc) < 1;
-        s_scale = opt_uint("AM_RENDER_SCALE", 1, 1, 4);
+        s_scale = scale_step(sc && *sc ? atof(sc) : 1.0);
     }
     s_aniso = opt_uint("AM_ANISO", 0, 0, 16);
     s_mips = (int)opt_uint("AM_MIPMAPS", 1, 0, 1);
@@ -1421,7 +1447,7 @@ static void hp_config(void)
     }
     s_hp_k = shape_k(e);
     if (s_scale_match) s_scale = match_scale();
-    fprintf(stderr, "[D3D11] picture: render scale %ux%s, mipmaps %s, anisotropic %ux, present %s%s%s\n",
+    fprintf(stderr, "[D3D11] picture: render scale %gx%s, mipmaps %s, anisotropic %ux, present %s%s%s\n",
             s_scale, s_scale_match ? " (match display)" : "", s_mips ? "on" : "off", s_aniso,
             s_present_filter == 0 ? "nearest" : "linear",
             s_fullscreen ? ", fullscreen" : "", s_vsync ? ", vsync" : "");
@@ -1742,7 +1768,7 @@ static unsigned s_st_regrow;
 static int target_alloc(Target *t, uint32_t w, uint32_t h)
 {
     D3D11_TEXTURE2D_DESC td;
-    uint32_t hw = (uint32_t)((hp_target(w, h) ? (uint32_t)((float)w / s_hp_k + 0.5f) : w) * scale_factor() + 0.5);
+    uint32_t hw = (uint32_t)((hp_target(w, h) ? (double)w / s_hp_k : (double)w) * scale_factor() + 0.5);   /* 853.33 at 16:9: 3840 at 4.5x */
     uint32_t hh = (uint32_t)(h * scale_factor() + 0.5);
     if (hw > 16384) hw = 16384;
     if (hh > 16384) hh = 16384;
@@ -4149,9 +4175,9 @@ static void live_apply(void)
         if (s_want_k == s_hp_k) shape = 0;
         else s_hp_k = s_want_k;
     }
-    if (s_scale_match && (want_scale || shape)) want_scale = (LONG)match_scale();   /* the shape changes the fit */
-    if ((!want_scale || (unsigned)want_scale == s_scale) && !shape) return;
-    if (want_scale) s_scale = (unsigned)want_scale;
+    if (s_scale_match && (want_scale || shape)) want_scale = (LONG)(match_scale() * 10.0 + 0.5);   /* the shape changes the fit */
+    if ((!want_scale || want_scale == (LONG)(s_scale * 10.0 + 0.5)) && !shape) return;
+    if (want_scale) s_scale = want_scale / 10.0;
     ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
     s_bound = NULL;
     for (i = 0; i < MAX_TARGETS; i++) {
@@ -4183,7 +4209,7 @@ static void live_apply(void)
         ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
         target_free(&old);
     }
-    fprintf(stderr, "[D3D11] render scale %ux, Hor+ %.3f: the render targets made again\n", s_scale, 1.0f / s_hp_k);
+    fprintf(stderr, "[D3D11] render scale %gx, Hor+ %.3f: the render targets made again\n", s_scale, 1.0f / s_hp_k);
 }
 
 static void show_frame(int again);

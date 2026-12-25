@@ -9,9 +9,9 @@
 
 /* ---- options ------------------------------------------------------------- */
 
-static const char *const SCALE_INI[] = { "match", "1", "2", "3", "4" };
+static const char *const SCALE_INI[] = { "match", "1", "2", "3", "4", "4.5", "5" };
 static const char *const SCALE_TXT[] = { "match display", "1x  640x480", "2x  1280x960", "3x  1920x1440",
-                                         "4x  2560x1920" };
+                                         "4x  2560x1920", "4.5x  2880x2160", "5x  3200x2400" };
 static const char *const ASPECT_INI[] = { "auto", "4:3", "16:10", "16:9", "21:9" };
 static const char *const ASPECT_TXT[] = { "auto  desktop", "4:3  original", "16:10", "16:9", "21:9" };
 static const char *const HUD_INI[] = { "1", "0" };
@@ -68,7 +68,7 @@ static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 
 const AmOption am_options[OPT_COUNT] = {
-    { "AM_RENDER_SCALE", "render scale", 5, 0, SCALE_INI, SCALE_TXT, AM_LIVE,
+    { "AM_RENDER_SCALE", "render scale", 7, 0, SCALE_INI, SCALE_TXT, AM_LIVE,
       "Match display picks the multiple of the Xbox's 640x480 that suits your screen. Higher is sharper; costs GPU only." },
     { "AM_ASPECT", "screen shape", 5, 0, ASPECT_INI, ASPECT_TXT, AM_LIVE,
       "Auto matches your desktop. Widescreen shows more track at the sides (Hor+); 4:3 is the original." },

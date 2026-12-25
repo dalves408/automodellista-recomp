@@ -250,7 +250,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 
 | Setting | Values | What it does |
 |---|---|---|
-| `AM_RENDER_SCALE` | match (default), 1 to 4 | Draws at that multiple of the Xbox's 640x480: 2 = 1280x960, 3 = 1920x1440 (wider at 16:9). Sharper 3D, HUD and menus; GPU cost only. `match` picks the smallest multiple at least as sharp as the screen it is on: 1080p and 1440p 3x, a Steam Deck 2x, 4K 4x (the log's `[D3D11] render scale: match display` line says which). If the GPU can't keep it at 60 fps (under 55 for three seconds) it steps down, and the step is saved for that GPU (`AM_RENDER_SCALE_LIMIT`); a scale you pick yourself is never changed. |
+| `AM_RENDER_SCALE` | match (default), 1, 2, 3, 4, 4.5, 5 | Draws at that multiple of the Xbox's 640x480: 2 = 1280x960, 3 = 1920x1440, 4.5 = 2880x2160, which is exactly 4K's height (all wider at 16:9). Sharper 3D, HUD and menus; GPU cost only. `match` picks the smallest of them at least as sharp as the screen it is on: 1080p and 1440p 3x, a Steam Deck 2x, 4K 4.5x (the log's `[D3D11] render scale: match display` line says which). If the GPU can't keep it at 60 fps (under 55 for three seconds) it steps down, and the step is saved for that GPU (`AM_RENDER_SCALE_LIMIT`); a scale you pick yourself is never changed. |
 | `AM_ANISO` | 0 (default), 2, 4, 8, 16 | Anisotropic filtering: sharper road and walls at a slant. |
 | `AM_MIPMAPS` | 1 (default), 0 | Full mip chains for the textures the game mip-mapped: less shimmer in the distance. |
 | `AM_PRESENT_FILTER` | linear (default), nearest | How the picture is scaled to the screen: smooth, or sharp square pixels. |
