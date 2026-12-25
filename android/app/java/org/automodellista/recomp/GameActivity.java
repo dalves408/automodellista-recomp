@@ -42,6 +42,15 @@ public class GameActivity extends SDLActivity {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    /* A Retroid handheld's "controller style": Xbox flips A with B and X with Y (1), Retro leaves them as marked (0). 1: Retro, 0: Xbox, -1: not known. */
+    public int retroStyle() {
+        try {
+            return android.provider.Settings.System.getInt(getContentResolver(), "flip_button_layout", 0) == 0 ? 1 : 0;
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
     /* Quit from the menu: off the list of recent apps too; the process ends right after. */
     public void quitApp() {
         runOnUiThread(new Runnable() { public void run() { finishAndRemoveTask(); } });

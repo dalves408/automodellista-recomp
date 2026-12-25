@@ -63,6 +63,7 @@ static void scale_limit_load(const char *gpu);
 #include "am_smaa.h"
 #include "am_texdump.h"
 #include "am_texpack.h"
+#include "am_prompts.h"
 #include "am_wheel.h"
 
 int am_music_named(void);                  /* am_music.c: the select BGM screen's names */
@@ -295,6 +296,7 @@ static const char s_hlsl[] =
 "  BO o; float2 t = float2((id << 1) & 2, id & 2);\n"
 "  o.pos = float4(t * float2(2, -2) + float2(-1, 1), 0, 1); o.uv = t;\n"
 "  o.pos.xy = BLIT_TURN(o.pos); return o; }\n"
+"float4 copy_ps(BO i) : SV_Target { return T.Sample(S, i.uv); }\n"
 "float4 blit_ps(BO i) : SV_Target { float4 c = T.Sample(S, i.uv); return float4(c.rgb, 1); }\n"
 "float4 ov_ps(BO i) : SV_Target { return T.Sample(S, i.uv); }\n";
 
@@ -1962,6 +1964,8 @@ static int text_sharp(void)
     return on;
 }
 
+static void prompt_unbind(void) { s_bound = NULL; }
+
 typedef struct {
     int      used;
     uint32_t offset, w, h, pitch, color, palette;
@@ -1978,6 +1982,9 @@ typedef struct {
     int      title_edge;              /* a title-screen backdrop tile (title_tile) */
     int      text_sheet;              /* a glyph sheet (glyph_sheet) */
     uint64_t exact_hash;              /* the pack's exact hash (0: not taken) */
+    int      prompts;                 /* a picture with button symbols (am_prompts_atlas) */
+    int      prompt_ver;              /* prompt_srv has these symbols (am_prompts_version) */
+    ID3D11ShaderResourceView *prompt_srv, *prompt_of;   /* a copy with the player's own; what it was made from */
 } TexEntry;
 
 #define MAX_TEX 512
@@ -2114,12 +2121,87 @@ static void tex_release(TexEntry *e)
     if (e->srv) { ID3D11ShaderResourceView_Release(e->srv); e->srv = NULL; }
     if (e->tex) { ID3D11Texture2D_Release(e->tex); e->tex = NULL; }
     if (e->pack_srv) { ID3D11ShaderResourceView_Release(e->pack_srv); e->pack_srv = NULL; }
+    if (e->prompt_srv) { ID3D11ShaderResourceView_Release(e->prompt_srv); e->prompt_srv = NULL; }
+    e->prompt_of = NULL; e->prompts = 0;
     e->pack = -1;
+}
+
+/* A picture with the button symbols of what the player holds (am_prompts.c) in place of the Xbox controller's: src,
+ * the game's or the hi-res pack's, copied at 4x on the GPU, then the symbols written over their places. Made in the
+ * middle of a draw's setup (tex_get), which binds everything again after. */
+static void prompt_put(void *ctx, int x, int y, int w, int h, const uint32_t *px)
+{
+    D3D11_BOX b;
+    b.left = (UINT)x; b.top = (UINT)y; b.front = 0;
+    b.right = (UINT)(x + w); b.bottom = (UINT)(y + h); b.back = 1;
+    ID3D11DeviceContext_UpdateSubresource(s_ctx, (ID3D11Resource *)ctx, 0, &b, px, (UINT)w * 4, 0);
+}
+
+static ID3D11ShaderResourceView *prompt_srv(TexEntry *e, ID3D11ShaderResourceView *src)
+{
+    static ID3D11PixelShader *copy;
+    static int failed;
+    D3D11_TEXTURE2D_DESC td;
+    D3D11_VIEWPORT vp;
+    ID3D11Texture2D *tex = NULL;
+    ID3D11ShaderResourceView *srv = NULL, *none = NULL;
+    ID3D11RenderTargetView *rtv = NULL;
+    int ver = am_prompts_version();
+    if (!ver || !src || failed) return src;
+    if (e->prompt_srv && e->prompt_ver == ver && e->prompt_of == src) return e->prompt_srv;
+    if (!copy) {
+        ID3DBlob *b = compile("copy_ps", "ps_5_0");
+        if (b) {
+            ID3D11Device_CreatePixelShader(s_dev, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &copy);
+            ID3D10Blob_Release(b);
+        }
+        if (!copy) { failed = 1; return src; }
+    }
+    memset(&td, 0, sizeof td);
+    td.Width = e->w * AM_PROMPT_SCALE; td.Height = e->h * AM_PROMPT_SCALE;
+    td.MipLevels = 0; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
+    if (FAILED(ID3D11Device_CreateTexture2D(s_dev, &td, NULL, &tex))) return src;
+    if (FAILED(ID3D11Device_CreateRenderTargetView(s_dev, (ID3D11Resource *)tex, NULL, &rtv)) ||
+        FAILED(ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)tex, NULL, &srv))) {
+        if (rtv) ID3D11RenderTargetView_Release(rtv);
+        ID3D11Texture2D_Release(tex);
+        return src;
+    }
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 1, &rtv, NULL);
+    prompt_unbind();
+    memset(&vp, 0, sizeof vp);
+    vp.Width = (float)td.Width; vp.Height = (float)td.Height; vp.MaxDepth = 1.0f;
+    ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+    ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
+    ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ID3D11DeviceContext_VSSetShader(s_ctx, s_blit_vs, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(s_ctx, copy, NULL, 0);
+    ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &src);
+    ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, &s_blit_sampler);
+    ID3D11DeviceContext_RSSetState(s_ctx, s_rs);
+    ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
+    ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
+    ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+    ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
+    ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
+    e->prompt_ver = am_prompts_each(e->prompts, prompt_put, tex);
+    ID3D11DeviceContext_GenerateMips(s_ctx, srv);
+    ID3D11RenderTargetView_Release(rtv);
+    ID3D11Texture2D_Release(tex);
+    if (e->prompt_srv) ID3D11ShaderResourceView_Release(e->prompt_srv);
+    e->prompt_srv = srv;
+    e->prompt_of = src;
+    return srv;
 }
 
 /* What a draw samples: the hi-res replacement once it has loaded (and the
  * pack is on), else the game's own texture. */
-static ID3D11ShaderResourceView *tex_srv(TexEntry *e)
+static ID3D11ShaderResourceView *tex_srv_plain(TexEntry *e)
 {
     if (e->pack == -2 && e->pack_srv) return e->pack_srv;   /* the player's song names (am_music_title.c) */
     if (e->pack >= 0 && am_texpack_active()) {
@@ -2127,6 +2209,12 @@ static ID3D11ShaderResourceView *tex_srv(TexEntry *e)
         if (e->pack_srv) return e->pack_srv;
     }
     return e->srv;
+}
+
+static ID3D11ShaderResourceView *tex_srv(TexEntry *e)
+{
+    ID3D11ShaderResourceView *srv = tex_srv_plain(e);
+    return e->prompts ? prompt_srv(e, srv) : srv;
 }
 
 /* The select BGM screen's name sheet with the player's song names drawn in (am_music.c): made here from the
@@ -2326,7 +2414,7 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
      * once (not one the game keeps rewriting: glyph sheets, CPU-fed frames);
      * a hi-res pack (am_texpack.c) starts loading its replacement. */
     if ((am_texdump_on() || am_texpack_installed() || s_hp_k < 0.999f || am_music_named() ||
-         (t->width == 256 && t->height == 256 && t->color == 0x0B))     /* the menus' atlases: the network labels */
+         (t->width == t->height && (t->width == 256 || t->width == 128) && t->color == 0x0B))   /* the menus' atlases: the network labels, the button symbols */
         && !s_tex_force_full) {
         uint32_t len = tex_bytes(t);
         int pal = t->color == 0x0B && t->palette && guest_readable(t->palette, 1024);
@@ -2340,6 +2428,7 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
                 e->pack = am_texpack_request(h, hi, t->width, t->height, pal ? mem + t->palette : NULL);
             e->title_edge = title_tile(h);
             e->exact_hash = h;
+            e->prompts = am_prompts_atlas(h);
             if (am_music_named() && t->color == 0x0B)
                 music_titles(e, h, hi, t->width, t->height);
         }

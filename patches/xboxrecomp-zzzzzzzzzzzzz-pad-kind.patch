@@ -1,0 +1,50 @@
+# sdl3pad_last_used: which kind of controller was pressed last, for the button symbols on screen.
+# Named to apply after the others.
+--- a/src/input/sdl3_pad.c
++++ b/src/input/sdl3_pad.c
+@@ -212,6 +212,45 @@
+     return press;
+ }
+ 
++static unsigned pad_id(SDL_Gamepad *g)
++{
++    return (unsigned)SDL_GetGamepadVendor(g) << 16 | SDL_GetGamepadProduct(g);
++}
++
++/* The kind (SDL_GamepadType) of the controller pressed last, a stick pushed
++ * half way counting, and when; before any press the first one plugged in,
++ * with *ns 0. -1: there is none. *id is its USB vendor << 16 | product. */
++int sdl3pad_last_used(unsigned long long *ns, unsigned *id)
++{
++    static Uint32 down[NPADS];
++    static Uint64 at;
++    static int type = -1;
++    static unsigned type_id;
++    unsigned first_id = 0;
++    int i, b, first = -1;
++    AcquireSRWLockExclusive(&s_lock);
++    if (ready_locked()) {
++        Uint64 now = SDL_GetTicksNS();
++        for (i = 0; i < NPADS; i++) {
++            Uint32 m = 0;
++            if (!s_pad[i]) { down[i] = 0; continue; }
++            if (first < 0) { first = (int)SDL_GetGamepadType(s_pad[i]); first_id = pad_id(s_pad[i]); }
++            for (b = 0; b < SDL_GAMEPAD_BUTTON_COUNT && b < 26; b++)
++                if (SDL_GetGamepadButton(s_pad[i], (SDL_GamepadButton)b)) m |= 1u << b;
++            for (b = 0; b < SDL_GAMEPAD_AXIS_COUNT && b < 6; b++) {
++                int v = SDL_GetGamepadAxis(s_pad[i], (SDL_GamepadAxis)b);
++                if (v > 16384 || v < -16384) m |= 1u << (26 + b);
++            }
++            if (m & ~down[i]) { at = now; type = (int)SDL_GetGamepadType(s_pad[i]); type_id = pad_id(s_pad[i]); }
++            down[i] = m;
++        }
++    }
++    ReleaseSRWLockExclusive(&s_lock);
++    *ns = at;
++    *id = at ? type_id : first_id;
++    return at ? type : first;
++}
++
+ DWORD sdl3pad_set_state(DWORD port, XINPUT_VIBRATION *vib)
+ {
+     DWORD rc = ERROR_DEVICE_NOT_CONNECTED;

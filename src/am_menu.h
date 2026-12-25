@@ -32,6 +32,7 @@ typedef struct {
     const char *(*music_now)(char *buf, size_t n); /* the song playing (game), NULL: none known */
     const AmWheelUi *(*wheel_ui)(void);           /* the racing wheel (game): the WHEEL BUTTONS page; gives NULL when it is off */
     void (*tex_info)(AmTexInfo *t);               /* the TEXTURES page (Config); NULL: no such page */
+    int (*prompts)(int pad);                      /* AM_P_* (am_ui.h): the button symbols in use, or with pad a controller's; NULL: the game's own */
     void (*touch_edit)(void);                     /* "edit touch controls" on the CONTROLS page (Android); NULL: no such button */
     void (*tex_go)(void);                         /* its button: download / update / stop */
 } AmMenuHost;

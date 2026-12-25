@@ -203,6 +203,27 @@ static void activity_call(const char *name, int arg)
     (*env)->DeleteLocalRef(env, act);
 }
 
+/* A Retroid handheld's "controller style": 1 Retro, 0 Xbox, -1 not known (GameActivity.retroStyle).
+ * AM_RETRO_STYLE=0|1 stands in for it, for testing. */
+int am_android_retro_style(void)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    jclass cls;
+    jmethodID m;
+    int r = -1;
+    const char *e = getenv("AM_RETRO_STYLE");
+    if (e && *e) return atoi(e) != 0;
+    if (!env || !act) return -1;
+    cls = (*env)->GetObjectClass(env, act);
+    m = (*env)->GetMethodID(env, cls, "retroStyle", "()I");
+    if (m) r = (*env)->CallIntMethod(env, act, m);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); r = -1; }
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, act);
+    return r;
+}
+
 void am_android_link_play(int on) { activity_call("setLinkPlay", on != 0); }
 void am_android_restart(void) { activity_call("restartSoon", -1); }
 void am_android_quit(void) { activity_call("quitApp", -1); }

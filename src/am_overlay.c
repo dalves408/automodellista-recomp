@@ -35,6 +35,7 @@
 #include "am_menu.h"
 #include "am_lang.h"
 #include "am_ui.h"
+#include "am_prompts.h"
 #include "am_ps2handling.h"
 #include "am_triggers.h"
 #include "am_smaa.h"
@@ -181,6 +182,7 @@ static void host_apply(int opt, int index)
     case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
     case OPT_HANDLING: am_ps2h_set(index == 0); break;
     case OPT_TRIGGERS: am_triggers_set(index != 0); break;
+    case OPT_PROMPTS: am_prompts_choice(index); break;
     default:
         if (opt > OPT_WHEEL && opt < OPT_COUNT) {   /* the wheel reads its settings from the environment */
             _putenv_s(am_options[opt].key, am_options[opt].ini[index]);
@@ -190,7 +192,8 @@ static void host_apply(int opt, int index)
     }
 }
 
-static void host_keys(const AmKeyMap *m) { s_keys = *m; }
+static void host_keys(const AmKeyMap *m) { s_keys = *m; am_prompts_keys(m); }
+static int host_prompts(int pad) { return pad ? am_prompts_pad() : am_prompts_now(); }
 
 static void open_mode(int mode);
 #ifdef __ANDROID__
@@ -558,6 +561,7 @@ static void quit_key(int vk)
 static int on_key(int vk, int down, int repeat, int alt_f4)
 {
     int mode = (int)s_mode, handled = 0;
+    if (down && !repeat && (s_kb_on || mode != MODE_NONE)) am_prompts_used_keys();
     if (down && !repeat) {
         if (mode == MODE_SET && am_menu_listening()) {
             am_menu_key(vk);
@@ -799,6 +803,7 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         am_d3d11_window_pixels(&w, &h);
         if (w <= 0 || h <= 0) return 0;
 #ifdef __ANDROID__
+        am_prompts_used_touch();
         switch (am_touch_event(ev, w, h)) {         /* the on-screen controls, the gear one of them */
         case 2:
             am_touch_release();
@@ -849,12 +854,57 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
 
 /* ---- the overlay's own thread ------------------------------------------------------ */
 
+/* Which device the player uses, for the button symbols (am_prompts.c): the one pressed last. */
+static void poll_device(void)
+{
+    static WORD wheel_was;
+    static int now = -1;
+    WORD w = (WORD)am_wheel_menu_bits();
+    double steer, gas, brake;
+#ifdef AM_INPUT_SDL3
+    extern int sdl3pad_last_used(unsigned long long *ns, unsigned *id);      /* the toolkit's pad reader */
+    static unsigned long long at;
+    static int first = 1;
+    static int style;
+    unsigned long long ns = 0;
+    unsigned id = 0;
+    int type = sdl3pad_last_used(&ns, &id), change = 0;
+#ifdef __ANDROID__
+    if (id == 0x20223002) {      /* a Retroid handheld's own: always "Xbox", its system setting says how it is laid out */
+        extern int am_android_retro_style(void);
+        static int retro = -2, pause;
+        if (pause-- <= 0) {
+            int was = retro;
+            retro = am_android_retro_style();
+            pause = 30;
+            if (retro != was) fprintf(stderr, "[PROMPTS] Retroid controller style: %s\n", retro < 0 ? "unknown" : retro ? "Retro" : "Xbox");
+        }
+        if (retro > 0) type = AM_PAD_RETRO;
+    }
+#endif
+    if (!first && type >= 0 && type != style && ns == at) change = 1;
+    style = type;
+    if (change) am_prompts_pad_style(type);
+    if (type >= 0 && (first || ns != at)) { am_prompts_used_pad(type); first = 0; }   /* plugged in counts, until something is pressed */
+    at = ns;
+#else
+    static DWORD packet;
+    XINPUT_STATE st;
+    if (PAD_GET(0, &st) == ERROR_SUCCESS && st.dwPacketNumber != packet) { packet = st.dwPacketNumber; am_prompts_used_pad(0); }
+#endif
+    if ((w & ~wheel_was) || (am_wheel_drive(&steer, &gas, &brake) && (gas > 0.5 || brake > 0.5))) am_prompts_used_keys();
+    wheel_was = w;
+    am_prompts_tick();
+    if (now != am_prompts_now()) { now = am_prompts_now(); InterlockedExchange(&s_dirty, 1); }
+}
+
 static void poll_pad(void)
 {
     static WORD prev;
     static int unblock = 1;
     XINPUT_STATE st;
     WORD b = 0, press;
+    poll_device();
     memset(&st, 0, sizeof st);
     if (PAD_GET(0, &st) == ERROR_SUCCESS) {
         b = st.Gamepad.wButtons;
@@ -1038,6 +1088,7 @@ void am_overlay_start(HWND game)
     host.keys_changed = host_keys;
     host.close = close_menu;
     host.quit = host_quit;
+    host.prompts = host_prompts;
     {
         extern const char *am_music_now(char *buf, size_t n);
         host.music_now = am_music_now;
@@ -1052,6 +1103,8 @@ void am_overlay_start(HWND game)
     s_unlock = am_opt_get(OPT_UNLOCK, 1) == 0;
     am_ps2h_set(am_opt_get(OPT_HANDLING, 1) == 0);
     am_triggers_set(am_opt_get(OPT_TRIGGERS, 1) != 0);
+    am_prompts_choice(am_opt_get(OPT_PROMPTS, 1));
+    am_prompts_keys(&s_keys);
     xbox_executor_idle_hook = idle_pump;
     s_inited = 1;
     CloseHandle(CreateThread(NULL, 0, overlay_thread, NULL, 0, NULL));

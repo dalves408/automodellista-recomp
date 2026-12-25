@@ -392,6 +392,155 @@ void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, in
     SelectObject(dc, o);
 }
 
+/* ---- button symbols ------------------------------------------------------- */
+
+static int s_prompts = AM_P_ORIGINAL;
+void am_ui_prompts(int set) { s_prompts = set; }
+
+/* A letter or word as large as fits in w x h, h its capitals' line; narrow lettering. */
+static void fit_text(HDC dc, const RECT *r, int w, int h, COLORREF c, const char *s)
+{
+    int px = h, tw;
+    HFONT f = mkfont(px, FW_BOLD, "Bahnschrift Condensed", 0);
+    tw = text_w(dc, f, s);
+    if (tw > w && tw > 0) {
+        DeleteObject(f);
+        px = px * w / tw;
+        f = mkfont(px < 4 ? 4 : px, FW_BOLD, "Bahnschrift Condensed", 0);
+    }
+    am_ui_text(dc, f, c, r, s, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+    DeleteObject(f);
+}
+
+static void stroke(HDC dc, int x0, int y0, int x1, int y1, int width, COLORREF c)
+{
+    HPEN pen = CreatePen(PS_SOLID, width, c);
+    HGDIOBJ o = SelectObject(dc, pen);
+    MoveToEx(dc, x0, y0, NULL);
+    LineTo(dc, x1, y1);
+    SelectObject(dc, o);
+    DeleteObject(pen);
+}
+
+/* A black or coloured slab with a word on it: the shoulder buttons, START and the like. */
+static void slab(HDC dc, const RECT *r, int rad, COLORREF c, COLORREF edge, int ew, COLORREF ink, const char *s)
+{
+    int w = r->right - r->left, h = r->bottom - r->top;
+    round_rect(dc, r, rad, c, edge, ew);
+    fit_text(dc, r, w - 2 * ew - w / 9, (h < w * 9 / 10 ? h : w * 9 / 10) * 9 / 10, ink, s);
+}
+
+/* The short name of a key, for a cap no larger than a button. */
+static const char *key_short(const char *k)
+{
+    static const char *const N[][2] = { { "Backspace", "Bksp" }, { "Left Shift", "LShift" }, { "Right Shift", "RShift" },
+        { "Left Ctrl", "LCtrl" }, { "Right Ctrl", "RCtrl" }, { "Left Alt", "LAlt" }, { "Right Alt", "RAlt" },
+        { "Caps Lock", "Caps" }, { "Page Up", "PgUp" }, { "Page Down", "PgDn" }, { "Insert", "Ins" } };
+    int i;
+    for (i = 0; i < (int)(sizeof N / sizeof N[0]); i++) if (!strcmp(k, N[i][0])) return N[i][1];
+    return k;
+}
+
+void am_ui_prompt(HDC dc, const RECT *r, int set, int b, const char *key)
+{
+    static const char *const SHOULDER[][4] = {     /* L, R, white (the right shoulder), black (the left one) */
+        { "L", "R", "", "" }, { "LT", "RT", "RB", "LB" }, { "L2", "R2", "R1", "L1" }, { "L2", "R2", "R1", "L1" },
+        { "L2", "R2", "R1", "L1" }, { "ZL", "ZR", "R", "L" }, { "L", "R", "Z", "ZL" }, { "ZL", "ZR", "R", "L" } };
+    static const char *const MIDDLE[][2] = { { "START", "BACK" }, { "START", "BACK" }, { "START", "SELECT" },
+        { "OPTIONS", "SHARE" }, { "OPTIONS", "CREATE" }, { "+", "-" }, { "START", "-" }, { "+", "-" } };
+    const COLORREF ink = RGB(255, 255, 255), dark = RGB(10, 10, 10);
+    int w = r->right - r->left, h = r->bottom - r->top, d = w < h ? w : h, cx = (r->left + r->right) / 2,
+        cy = (r->top + r->bottom) / 2, rad = d / 2 - 1, i;
+    RECT q = *r;
+    if (set == AM_P_KEYS) {                        /* a key cap: a dark side, a light top */
+        int e = d / 24 + 1;
+        key = key_short(key ? key : "-");
+        if (w > h * 2) {                           /* a wide place: no wider than the word needs */
+            HFONT f = mkfont(h * 7 / 10, FW_BOLD, "Bahnschrift Condensed", 0);
+            int kw = text_w(dc, f, key) + h * 7 / 10;
+            DeleteObject(f);
+            if (kw < h * 3 / 2) kw = h * 3 / 2;
+            if (kw < w) { q.left = cx - kw / 2; q.right = q.left + kw; }
+        }
+        round_rect(dc, &q, d / 3, RGB(150, 154, 168), dark, e);
+        InflateRect(&q, -d / 14, -d / 14);
+        q.bottom -= d / 16;
+        round_rect(dc, &q, d / 4, RGB(250, 250, 252), RGB(250, 250, 252), 1);
+        w = q.right - q.left; h = q.bottom - q.top; cx = (q.left + q.right) / 2; cy = (q.top + q.bottom) / 2;
+        i = !strcmp(key, "Up") ? 1 : !strcmp(key, "Down") ? 2 : !strcmp(key, "Left") ? 3 : !strcmp(key, "Right") ? 4 : 0;
+        if (i) {
+            int s = (w < h ? w : h) * 3 / 10, u = i == 1 ? -s : i == 2 ? s : 0, v = i == 3 ? -s : i == 4 ? s : 0;
+            stroke(dc, cx - v, cy - u, cx + v, cy + u, s / 3, dark);
+            stroke(dc, cx + v, cy + u, cx + (v ? 0 : -s), cy + (u ? 0 : -s), s / 3, dark);
+            stroke(dc, cx + v, cy + u, cx + (v ? 0 : s), cy + (u ? 0 : s), s / 3, dark);
+        } else
+            fit_text(dc, &q, w - w / 8, h * 8 / 10, dark, key);
+        return;
+    }
+    switch (b) {
+    case AM_PB_A: case AM_PB_B: case AM_PB_X: case AM_PB_Y:
+        i = b - AM_PB_A;
+        if (set >= AM_P_PS3 && set <= AM_P_PS5) {      /* the game's own colours for them (its PlayStation art) */
+            int s = rad * 52 / 100, t = rad / 6 + 1;
+            circle(dc, cx, cy, rad, dark, dark, 1);
+            if (b == AM_PB_A) {
+                stroke(dc, cx - s, cy - s, cx + s, cy + s, t, RGB(160, 150, 255));
+                stroke(dc, cx - s, cy + s, cx + s, cy - s, t, RGB(160, 150, 255));
+            } else if (b == AM_PB_B) {
+                circle(dc, cx, cy, rad * 60 / 100, dark, RGB(255, 92, 92), t);
+            } else if (b == AM_PB_X) {
+                stroke(dc, cx - s, cy - s, cx + s, cy - s, t, RGB(250, 150, 245));
+                stroke(dc, cx + s, cy - s, cx + s, cy + s, t, RGB(250, 150, 245));
+                stroke(dc, cx + s, cy + s, cx - s, cy + s, t, RGB(250, 150, 245));
+                stroke(dc, cx - s, cy + s, cx - s, cy - s, t, RGB(250, 150, 245));
+            } else {
+                int hw = rad * 62 / 100, up = rad * 66 / 100, dn = rad * 40 / 100;
+                stroke(dc, cx, cy - up, cx + hw, cy + dn, t, RGB(40, 250, 150));
+                stroke(dc, cx + hw, cy + dn, cx - hw, cy + dn, t, RGB(40, 250, 150));
+                stroke(dc, cx - hw, cy + dn, cx, cy - up, t, RGB(40, 250, 150));
+            }
+        } else {                                       /* a letter: by place, bottom, right, left, top */
+            static const char *const NIN[2][4] = { { "B", "A", "Y", "X" }, { "A", "X", "B", "Y" } };
+            static const COLORREF GC[4] = { RGB(0, 196, 126), RGB(206, 208, 214), RGB(236, 20, 70), RGB(206, 208, 214) };
+            static const COLORREF XB[4] = { RGB(10, 180, 11), RGB(216, 10, 10), RGB(10, 92, 226), RGB(244, 208, 20) };
+            static const char *const XL[4] = { "A", "B", "X", "Y" };
+            int gc = set == AM_P_GAMECUBE, xb = set < AM_P_PS3;
+            circle(dc, cx, cy, rad, dark, dark, 1);
+            circle(dc, cx, cy, rad - d / 14, xb ? XB[i] : gc ? GC[i] : RGB(62, 64, 70), xb ? XB[i] : gc ? GC[i] : ink, d / 24 + 1);
+            q.left = cx - rad; q.right = cx + rad; q.top = cy - rad; q.bottom = cy + rad;
+            fit_text(dc, &q, rad * 3 / 2, rad * 3 / 2, xb || (gc && (i & 1)) ? dark : ink, xb || set == AM_P_RETRO ? XL[i] : NIN[gc][i]);
+        }
+        break;
+    case AM_PB_L: case AM_PB_R: case AM_PB_WHITE: case AM_PB_BLACK:
+        if (w > h * 9 / 10) InflateRect(&q, 0, -h / 7);   /* as wide as the place, less tall */
+        slab(dc, &q, d / 4, dark, dark, 1, ink, SHOULDER[set][b - AM_PB_L]);
+        break;
+    default:
+        if (set == AM_P_SWITCH || set == AM_P_RETRO || (set == AM_P_GAMECUBE && b == AM_PB_BACK)) {     /* + and - */
+            int s = rad * 55 / 100, t = rad / 4 + 1;
+            circle(dc, cx, cy, rad, ink, ink, 1);
+            circle(dc, cx, cy, rad - d / 14, dark, dark, 1);
+            stroke(dc, cx - s, cy, cx + s, cy, t, ink);
+            if (b == AM_PB_START) stroke(dc, cx, cy - s, cx, cy + s, t, ink);
+        } else {
+            if (w < h * 3 / 2) InflateRect(&q, 0, -h / 8);
+            slab(dc, &q, q.bottom - q.top, dark, ink, d / 16 + 1, ink, MIDDLE[set][b == AM_PB_BACK]);
+        }
+    }
+}
+
+/* The symbol for button b at the left end x of a line; its width. dry: only the width. */
+static int prompt_at(HDC dc, int x, int cy, int h, int b, const char *key, int dry)
+{
+    RECT r;
+    int w = h;
+    if (s_prompts == AM_P_KEYS && key[1]) w = h * 2;
+    else if ((b == AM_PB_START || b == AM_PB_BACK) && s_prompts != AM_P_SWITCH && s_prompts != AM_P_RETRO) w = h * 2;
+    SetRect(&r, x, cy - h / 2, x + w, cy - h / 2 + h);
+    if (!dry) am_ui_prompt(dc, &r, s_prompts, b, key);
+    return w;
+}
+
 static void face_button(HDC dc, const AmFonts *f, int cx, int cy, int rad, COLORREF c, const char *letter,
                         COLORREF ink)
 {
@@ -403,34 +552,53 @@ static void face_button(HDC dc, const AmFonts *f, int cx, int cy, int rad, COLOR
     DeleteObject(font);
 }
 
-void am_ui_legend(HDC dc, const AmFonts *f, int x_right, int y, const char *ok, const char *back)
+/* One "word: (symbol)" of the legend, ending at x_right; returns its width. */
+static int legend_item(HDC dc, const AmFonts *f, HFONT font, int rad, int x_right, int y, const char *word, int a, int measure)
 {
-    int rad = am_px(f, 14), x = x_right;
+    int x = x_right, h = am_px(f, 28);
     RECT t;
-    char s[32];
-    if (back) {
+    char s[48];
+    if (s_prompts > AM_P_XBOX) {
+        const char *key = a ? "Enter" : "Esc";
+        x -= prompt_at(dc, x, y + h / 2, rad * 2, a ? AM_PB_A : AM_PB_B, key, 1);
+        if (!measure) prompt_at(dc, x, y + h / 2, rad * 2, a ? AM_PB_A : AM_PB_B, key, 0);
+    } else {
         x -= rad * 2;
-        face_button(dc, f, x + rad, y + rad, rad, AM_C_RED, "B", AM_C_WHITE);
-        snprintf(s, sizeof s, "%s:", back);
-        x -= text_w(dc, f->tag, s) + am_px(f, 6);
-        SetRect(&t, x, y, x + 400, y + rad * 2);
-        am_ui_text(dc, f->tag, RGB(0, 0, 0), &t, s, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        x -= am_px(f, 18);
+        if (!measure) face_button(dc, f, x + rad, y + h / 2, rad, a ? C_GREEN : AM_C_RED, a ? "A" : "B", AM_C_WHITE);
     }
-    if (ok) {
-        x -= rad * 2;
-        face_button(dc, f, x + rad, y + rad, rad, C_GREEN, "A", AM_C_WHITE);
-        snprintf(s, sizeof s, "%s:", ok);
-        x -= text_w(dc, f->tag, s) + am_px(f, 6);
-        SetRect(&t, x, y, x + 400, y + rad * 2);
-        am_ui_text(dc, f->tag, RGB(0, 0, 0), &t, s, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    snprintf(s, sizeof s, "%s:", word);
+    x -= text_w(dc, font, s) + am_px(f, 6);
+    if (!measure) {
+        SetRect(&t, x, y, x + 400, y + h);
+        am_ui_text(dc, font, RGB(0, 0, 0), &t, s, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
+    return x_right - x;
+}
+
+void am_ui_legend(HDC dc, const AmFonts *f, int x_left, int x_right, int y, const char *ok, const char *back)
+{
+    HFONT fonts[3];
+    int i, w = 0, rad = 0;
+    fonts[0] = f->tag; fonts[1] = f->key; fonts[2] = f->small;
+    for (i = 0; i < 3; i++) {                     /* key caps are wide: smaller until it clears the page tags */
+        rad = am_px(f, 14 - i * 2);
+        w = back ? legend_item(dc, f, fonts[i], rad, x_right, y, back, 0, 1) + am_px(f, 18 - i * 4) : 0;
+        if (i == 2 || !ok || x_right - w - legend_item(dc, f, fonts[i], rad, x_right, y, ok, 1, 1) >= x_left) break;
+    }
+    if (back) legend_item(dc, f, fonts[i], rad, x_right, y, back, 0, 0);
+    if (ok) legend_item(dc, f, fonts[i], rad, x_right - w, y, ok, 1, 0);
 }
 
 void am_ui_glyph(HDC dc, const AmFonts *f, int x, int cy, int h, const char *b)
 {
     int rad = h / 2, cx = x + rad;
     RECT r, t;
+    if (s_prompts != AM_P_ORIGINAL && s_prompts != AM_P_KEYS) {
+        static const char *const N[] = { "A", "B", "X", "Y", "L", "R", "WHT", "BLK", "START", "BACK" };
+        int i;
+        for (i = 0; i < 10; i++)
+            if (!strcmp(b, N[i])) { prompt_at(dc, x, cy, h, AM_PB_A + i, NULL, 0); return; }
+    }
     if (!strcmp(b, "A")) face_button(dc, f, cx, cy, rad, C_GREEN, "A", AM_C_WHITE);
     else if (!strcmp(b, "B")) face_button(dc, f, cx, cy, rad, AM_C_RED, "B", AM_C_WHITE);
     else if (!strcmp(b, "X")) face_button(dc, f, cx, cy, rad, RGB(30, 92, 220), "X", AM_C_WHITE);

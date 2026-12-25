@@ -13,13 +13,14 @@ enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_WBUTTONS, PAGE_TEXTURES, PAGE
 static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "wheel buttons", "textures" };
 
 /* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, what
- * a controller's triggers do, the actions, "restore defaults". */
+ * a controller's triggers do, the button symbols, the actions, "restore defaults". */
 #define V_BTN1     OPT_VIDEO_COUNT
 #define V_BTN2     (OPT_VIDEO_COUNT + 1)
 #define V_COUNT    (OPT_VIDEO_COUNT + 2)
 #define C_KEYBOARD 0
 #define C_TRIGGERS 1
-#define C_ACTION0  2
+#define C_PROMPTS  2
+#define C_ACTION0  3
 #define C_DEFAULTS (C_ACTION0 + am_action_count)
 #define C_TOUCH    (C_DEFAULTS + 1)             /* only where there are on-screen controls */
 #define C_COUNT    (C_DEFAULTS + 1 + (s_host.touch_edit != NULL))
@@ -70,7 +71,7 @@ static int wheel_opt(int row)
 }
 
 /* The CONTROLS page's settings; -1 another row. */
-static int controls_opt(int row) { return row == C_KEYBOARD ? OPT_KEYBOARD : row == C_TRIGGERS ? OPT_TRIGGERS : -1; }
+static int controls_opt(int row) { return row == C_KEYBOARD ? OPT_KEYBOARD : row == C_TRIGGERS ? OPT_TRIGGERS : row == C_PROMPTS ? OPT_PROMPTS : -1; }
 
 static int item_count(void)
 {
@@ -867,8 +868,10 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
     int i;
     y[0] = y[1] = top;
 
-    /* the two settings head the left column */
-    for (i = C_KEYBOARD; i <= C_TRIGGERS; i++) {
+    am_ui_prompts(s_host.prompts ? s_host.prompts(1) : AM_P_ORIGINAL);   /* a controller's, beside the keys */
+
+    /* the three settings head the left column */
+    for (i = C_KEYBOARD; i <= C_PROMPTS; i++) {
         const AmOption *o = &am_options[controls_opt(i)];
         RECT row;
         char v[64];
@@ -963,7 +966,8 @@ void am_menu_draw(HDC dc, int w, int h)
         int y = s.top - am_px(&f, big ? 30 : 12);
         x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[s_tab[i]]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
     }
-    am_ui_legend(dc, &f, s.right - am_px(&f, 60), s.top + am_px(&f, 12), T("ok"), s_host.in_game ? T("back") : NULL);
+    am_ui_prompts(s_host.prompts ? s_host.prompts(0) : AM_P_ORIGINAL);
+    am_ui_legend(dc, &f, x + am_px(&f, 4), s.right - am_px(&f, 60), s.top + am_px(&f, 12), T("ok"), s_host.in_game ? T("back") : NULL);
     if (s_host.music_now) {                       /* the song playing, above the panel's right end */
         char now[64], line[96];
         const char *m = s_host.music_now(now, sizeof now);

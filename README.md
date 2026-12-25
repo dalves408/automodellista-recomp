@@ -545,6 +545,13 @@ and the left one the brake, both analog, and A and X shift up and down. It works
 car handlings, changes at once and leaves the menus, the keyboard and a racing wheel as they are. The default, *shift
 gears* (`shift`), is the game's own.
 
+**Button symbols.** The buttons the game's screens show (and the F1 menu) follow the device used last: Xbox, PlayStation
+(✕ ○ △ □, with the PS3, PS4 or PS5 names for the rest) and Nintendo controllers get their own, the keyboard and racing
+wheels get your keys, and Android's on-screen controls the game's originals. **button symbols** (F1 menu or Config,
+*controls* page; `AM_PROMPTS=auto|xbox|playstation|nintendo|keyboard|original`) fixes one set. A button keeps its
+place, so the game's A is Nintendo's B, the bottom one. On a Retroid handheld they follow its **controller style**: Xbox
+shows the Xbox symbols, Retro the Nintendo ones, with A where the handheld has it, on the right. Help text that names a button in words is not changed.
+
 A racing wheel drives the first controller, alongside any pad or the keyboard: [docs/wheels.md](docs/wheels.md)
 has the supported wheels, the `AM_WHEEL_*` settings and how to log what a wheel sends.
 
