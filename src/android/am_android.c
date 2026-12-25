@@ -11,6 +11,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
+#include <sys/system_properties.h>
 #include <SDL3/SDL.h>
 #include <dirent.h>
 #include <sched.h>
@@ -203,9 +204,23 @@ static void activity_call(const char *name, int arg)
     (*env)->DeleteLocalRef(env, act);
 }
 
-/* A Retroid handheld's "controller style": 1 Retro, 0 Xbox, -1 not known (GameActivity.retroStyle).
- * AM_RETRO_STYLE=0|1 stands in for it, for testing. */
-int am_android_retro_style(void)
+/* A Mangmi handheld's "button layout": 1 Switch, 0 Xbox, -1 another make's device. The property says true for Xbox,
+ * and the other way round on the MQ87, whose own marking is Xbox. */
+static int mangmi_style(void)
+{
+    char v[PROP_VALUE_MAX] = "", code[PROP_VALUE_MAX] = "";
+    int xbox;
+    if (__system_property_get("ro.mangmi.dev.code", code) <= 0) return -1;
+    if (__system_property_get("persist.vendor.mangmi.isxbox", v) <= 0) return -1;
+    xbox = !strcmp(v, "true") || !strcmp(v, "1");
+    if (!strcmp(code, "MQ87")) xbox = !xbox;
+    return !xbox;
+}
+
+/* How the pad with this id (vendor << 16 | product) is laid out if it is a handheld's own, which always says "Xbox":
+ * 1 as a Nintendo one, 0 as an Xbox one, -1 not known or not such a pad. Retroid: the "controller style"
+ * (GameActivity.retroStyle). AM_RETRO_STYLE=0|1 stands in for it, for testing. */
+int am_android_pad_style(unsigned id)
 {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject act = (jobject)SDL_GetAndroidActivity();
@@ -213,7 +228,10 @@ int am_android_retro_style(void)
     jmethodID m;
     int r = -1;
     const char *e = getenv("AM_RETRO_STYLE");
+    if (id != 0x20223002 && id != 0x045E028E) return -1;
+    if (id == 0x045E028E && (r = mangmi_style()) < 0) return -1;      /* a real Xbox 360 one elsewhere */
     if (e && *e) return atoi(e) != 0;
+    if (id == 0x045E028E) return r;
     if (!env || !act) return -1;
     cls = (*env)->GetObjectClass(env, act);
     m = (*env)->GetMethodID(env, cls, "retroStyle", "()I");

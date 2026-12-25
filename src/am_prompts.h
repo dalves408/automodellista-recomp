@@ -6,8 +6,9 @@
 /* The setting (AM_PROMPTS), as its index; the keys now bound. */
 void am_prompts_choice(int index);
 void am_prompts_keys(const AmKeyMap *m);
+void am_prompts_swap(int swap);       /* AM_SWAP_BUTTONS: bit 0 A with B, bit 1 X with Y, on controllers */
 
-/* A Retroid handheld's own controller in its "Retro" style, told apart from the SDL_GamepadTypes: laid out as a
+/* A handheld's own controller in its Nintendo layout (Retroid "Retro", Mangmi "Switch"), told apart from the SDL_GamepadTypes: laid out as a
  * Nintendo one, and the game's A is the button marked A, on the right. */
 #define AM_PAD_RETRO 100
 
@@ -19,6 +20,8 @@ void am_prompts_used_touch(void);
 
 int  am_prompts_now(void);            /* the symbols to show: AM_P_* (am_ui.h) */
 int  am_prompts_pad(void);            /* the same for a controller, whatever is in use */
+
+int  am_prompts_swapped(void);        /* the swap, as far as it holds for the symbols shown */
 
 /* Draws the symbols for the game's pictures when they are due (the menu overlay's thread). */
 void am_prompts_tick(void);

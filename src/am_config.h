@@ -19,6 +19,7 @@ enum {
     OPT_VIDEO_COUNT,
     OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
     OPT_TRIGGERS,
+    OPT_SWAP,
     OPT_PROMPTS,
     OPT_WHEEL,                        /* the WHEEL page, to OPT_COUNT-1 (am_wheel.c reads them) */
     OPT_WHEEL_LOCK, OPT_WHEEL_RANGE, OPT_WHEEL_FFB, OPT_WHEEL_GAME_DZ, OPT_WHEEL_DEADZONE, OPT_WHEEL_CURVE,

@@ -2,7 +2,28 @@
 # Named to apply after the others.
 --- a/src/input/sdl3_pad.c
 +++ b/src/input/sdl3_pad.c
-@@ -212,6 +212,45 @@
+@@ -36,6 +36,9 @@
+  * controller, plugged in or not. 0: they are not in use. */
+ int (*g_sdl3pad_touch)(XINPUT_GAMEPAD *pad);
+ 
++/* Buttons that trade places on every controller: 1 A with B, 2 X with Y. */
++int g_sdl3pad_swap;
++
+ static void start_locked(void)
+ {
+     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+@@ -167,6 +170,10 @@
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_EAST))           b |= XINPUT_GAMEPAD_B;
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_WEST))           b |= XINPUT_GAMEPAD_X;
+         if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_NORTH))          b |= XINPUT_GAMEPAD_Y;
++        if (g_sdl3pad_swap & 1)
++            b = (WORD)((b & ~(XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B)) | (b & XINPUT_GAMEPAD_A ? XINPUT_GAMEPAD_B : 0) | (b & XINPUT_GAMEPAD_B ? XINPUT_GAMEPAD_A : 0));
++        if (g_sdl3pad_swap & 2)
++            b = (WORD)((b & ~(XINPUT_GAMEPAD_X | XINPUT_GAMEPAD_Y)) | (b & XINPUT_GAMEPAD_X ? XINPUT_GAMEPAD_Y : 0) | (b & XINPUT_GAMEPAD_Y ? XINPUT_GAMEPAD_X : 0));
+         /* Guide, touchpad, misc and paddles are left out on purpose. */
+         x.wButtons |= b;
+         x.bLeftTrigger  = trigger(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
+@@ -212,6 +219,45 @@
      return press;
  }
  

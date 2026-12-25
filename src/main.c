@@ -770,7 +770,7 @@ static void log_settings_line(void)
 {
     static const char *const keys[] = { "AM_RENDER_SCALE", "AM_RENDER_SCALE_LIMIT", "AM_ASPECT", "AM_HUD", "AM_AA", "AM_ANISO",
         "AM_TEX_PACK", "AM_PRESENT_FILTER", "AM_FULLSCREEN", "AM_VSYNC", "RECOMP_KEYBOARD", "RECOMP_NET",
-        "AM_UNCAPPED", "AM_UNLOCK_ALL", "AM_HANDLING", "AM_TRIGGERS",
+        "AM_UNCAPPED", "AM_UNLOCK_ALL", "AM_HANDLING", "AM_TRIGGERS", "AM_SWAP_BUTTONS", "AM_PROMPTS",
         "AM_WHEEL_CURVE", "AM_WHEEL_PEDALS", "AM_WHEEL_FORCES", "AM_WHEEL_DEVICE" };
     char line[1024];
     int n = snprintf(line, sizeof line, "[SETTINGS]"), i;

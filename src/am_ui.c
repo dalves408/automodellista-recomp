@@ -395,7 +395,14 @@ void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, in
 /* ---- button symbols ------------------------------------------------------- */
 
 static int s_prompts = AM_P_ORIGINAL;
-void am_ui_prompts(int set) { s_prompts = set; }
+static int s_swap;
+void am_ui_prompts(int set, int swap) { s_prompts = set; s_swap = swap; }
+int am_ui_swapped(int b, int swap)
+{
+    if ((swap & 1) && (b == AM_PB_A || b == AM_PB_B)) return AM_PB_A + AM_PB_B - b;
+    if ((swap & 2) && (b == AM_PB_X || b == AM_PB_Y)) return AM_PB_X + AM_PB_Y - b;
+    return b;
+}
 
 /* A letter or word as large as fits in w x h, h its capitals' line; narrow lettering. */
 static void fit_text(HDC dc, const RECT *r, int w, int h, COLORREF c, const char *s)
@@ -555,16 +562,16 @@ static void face_button(HDC dc, const AmFonts *f, int cx, int cy, int rad, COLOR
 /* One "word: (symbol)" of the legend, ending at x_right; returns its width. */
 static int legend_item(HDC dc, const AmFonts *f, HFONT font, int rad, int x_right, int y, const char *word, int a, int measure)
 {
-    int x = x_right, h = am_px(f, 28);
+    int x = x_right, h = am_px(f, 28), b = am_ui_swapped(a ? AM_PB_A : AM_PB_B, s_swap);
     RECT t;
     char s[48];
     if (s_prompts > AM_P_XBOX) {
         const char *key = a ? "Enter" : "Esc";
-        x -= prompt_at(dc, x, y + h / 2, rad * 2, a ? AM_PB_A : AM_PB_B, key, 1);
-        if (!measure) prompt_at(dc, x, y + h / 2, rad * 2, a ? AM_PB_A : AM_PB_B, key, 0);
+        x -= prompt_at(dc, x, y + h / 2, rad * 2, b, key, 1);
+        if (!measure) prompt_at(dc, x, y + h / 2, rad * 2, b, key, 0);
     } else {
         x -= rad * 2;
-        if (!measure) face_button(dc, f, x + rad, y + h / 2, rad, a ? C_GREEN : AM_C_RED, a ? "A" : "B", AM_C_WHITE);
+        if (!measure) face_button(dc, f, x + rad, y + h / 2, rad, b == AM_PB_A ? C_GREEN : AM_C_RED, b == AM_PB_A ? "A" : "B", AM_C_WHITE);
     }
     snprintf(s, sizeof s, "%s:", word);
     x -= text_w(dc, font, s) + am_px(f, 6);
@@ -593,6 +600,11 @@ void am_ui_glyph(HDC dc, const AmFonts *f, int x, int cy, int h, const char *b)
 {
     int rad = h / 2, cx = x + rad;
     RECT r, t;
+    if (b[0] && !b[1] && strchr("ABXY", b[0])) {
+        static const char *const FACE[] = { "A", "B", "X", "Y" };
+        int i = b[0] == 'A' ? 0 : b[0] == 'B' ? 1 : b[0] == 'X' ? 2 : 3;
+        b = FACE[am_ui_swapped(AM_PB_A + i, s_swap) - AM_PB_A];
+    }
     if (s_prompts != AM_P_ORIGINAL && s_prompts != AM_P_KEYS) {
         static const char *const N[] = { "A", "B", "X", "Y", "L", "R", "WHT", "BLK", "START", "BACK" };
         int i;

@@ -134,6 +134,18 @@ int am_prompts_now(void)
     return s_pick == PICK_AUTO ? (int)s_used : s_pick == PICK_KEYS ? AM_P_KEYS : am_prompts_pad();
 }
 
+static volatile LONG s_swap;
+void am_prompts_swap(int swap) { InterlockedExchange(&s_swap, swap); }
+
+/* Not the keys', nor the on-screen controls', which are as marked. The game's own symbols picked for a controller: theirs. */
+int am_prompts_swapped(void)
+{
+    int used = s_used;
+    if (used == AM_P_ORIGINAL || am_prompts_now() == AM_P_KEYS) return 0;
+    if (am_prompts_now() == AM_P_ORIGINAL && used == AM_P_KEYS) return 0;
+    return (int)s_swap;
+}
+
 /* ---- the symbols, drawn ------------------------------------------------------- */
 
 typedef struct { uint8_t b, w, h; uint32_t *px; } Icon;
@@ -155,8 +167,9 @@ void am_prompts_keys(const AmKeyMap *m)
 }
 
 /* The Xbox controller's own art serves where the symbol is the same. */
-static int same(int set, int b)
+static int same(int set, int b, int swap)
 {
+    if (am_ui_swapped(b, swap) != b) return 0;
     return set == AM_P_ORIGINAL || (set == AM_P_XBOX && b != AM_PB_L && b != AM_PB_R && b != AM_PB_WHITE && b != AM_PB_BLACK);
 }
 
@@ -221,12 +234,12 @@ static uint32_t *draw_icon(int set, int b, int w, int h, const char *key)
 
 void am_prompts_tick(void)
 {
-    static int shown = AM_P_ORIGINAL, count;
-    int set = am_prompts_now(), map_new, i, n = 0;
+    static int shown = AM_P_ORIGINAL, shown_swap, count;
+    int set = am_prompts_now(), swap = am_prompts_swapped(), map_new, i, n = 0;
     Icon made[ICONS];
     AmKeyMap m;
     map_new = InterlockedExchange(&s_map_new, 0) != 0;
-    if (set == shown && !(map_new && set == AM_P_KEYS)) return;
+    if (set == shown && swap == shown_swap && !(map_new && set == AM_P_KEYS)) return;
     AcquireSRWLockShared(&s_lock);
     m = s_map;
     ReleaseSRWLockShared(&s_lock);
@@ -234,11 +247,11 @@ void am_prompts_tick(void)
         const Cell *c;
         for (c = ATLAS[i].c; c->b; c++) {
             int k;
-            if (same(set, c->b)) continue;
+            if (same(set, c->b, swap)) continue;
             for (k = 0; k < n && !(made[k].b == c->b && made[k].w == c->w && made[k].h == c->h); k++) ;
             if (k < n || n == ICONS) continue;
             made[n].b = c->b; made[n].w = c->w; made[n].h = c->h;
-            made[n].px = draw_icon(set, c->b, c->w, c->h, set == AM_P_KEYS ? key_of(&m, c->b) : NULL);
+            made[n].px = draw_icon(set, am_ui_swapped(c->b, swap), c->w, c->h, set == AM_P_KEYS ? key_of(&m, c->b) : NULL);
             if (made[n].px) n++;
         }
     }
@@ -246,13 +259,14 @@ void am_prompts_tick(void)
     for (i = 0; i < s_icons; i++) free(s_icon[i].px);
     memcpy(s_icon, made, sizeof made[0] * n);
     s_icons = n;
-    s_version = set == AM_P_ORIGINAL ? 0 : ++count;
+    s_version = set == AM_P_ORIGINAL && !swap ? 0 : ++count;
     ReleaseSRWLockExclusive(&s_lock);
     shown = set;
+    shown_swap = swap;
     {
         static const char *const NAME[] = { "the game's own", "Xbox", "PlayStation 3", "PlayStation 4", "PlayStation 5",
-                                            "Nintendo", "GameCube", "Retroid, retro style", "keyboard" };
-        fprintf(stderr, "[PROMPTS] button symbols: %s\n", NAME[set]);
+                                            "Nintendo", "GameCube", "handheld, Nintendo layout", "keyboard" };
+        fprintf(stderr, "[PROMPTS] button symbols: %s%s%s\n", NAME[set], swap & 1 ? ", A-B swapped" : "", swap & 2 ? ", X-Y swapped" : "");
     }
 }
 

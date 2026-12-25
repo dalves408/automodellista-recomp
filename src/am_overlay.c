@@ -162,6 +162,20 @@ static void pause_set(int on)
     fprintf(stderr, "[MENU] game %s\n", on ? "paused" : "resumed");
 }
 
+/* A controller's A with B (bit 0), X with Y (bit 1). A held button has just become another: none counts until let go. */
+static volatile LONG s_pad_let_go;
+static void swap_buttons(int swap)
+{
+#ifdef AM_INPUT_SDL3
+    extern int g_sdl3pad_swap;            /* the toolkit's pad reader */
+    g_sdl3pad_swap = swap;
+    am_prompts_swap(swap);
+    InterlockedExchange(&s_pad_let_go, 1);
+#else
+    (void)swap;
+#endif
+}
+
 static void host_apply(int opt, int index)
 {
     switch (opt) {
@@ -182,6 +196,7 @@ static void host_apply(int opt, int index)
     case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
     case OPT_HANDLING: am_ps2h_set(index == 0); break;
     case OPT_TRIGGERS: am_triggers_set(index != 0); break;
+    case OPT_SWAP: swap_buttons(index); break;
     case OPT_PROMPTS: am_prompts_choice(index); break;
     default:
         if (opt > OPT_WHEEL && opt < OPT_COUNT) {   /* the wheel reads its settings from the environment */
@@ -193,6 +208,7 @@ static void host_apply(int opt, int index)
 }
 
 static void host_keys(const AmKeyMap *m) { s_keys = *m; am_prompts_keys(m); }
+static int host_swapped(void) { return am_prompts_swapped(); }
 static int host_prompts(int pad) { return pad ? am_prompts_pad() : am_prompts_now(); }
 
 static void open_mode(int mode);
@@ -870,14 +886,16 @@ static void poll_device(void)
     unsigned id = 0;
     int type = sdl3pad_last_used(&ns, &id), change = 0;
 #ifdef __ANDROID__
-    if (id == 0x20223002) {      /* a Retroid handheld's own: always "Xbox", its system setting says how it is laid out */
-        extern int am_android_retro_style(void);
-        static int retro = -2, pause;
-        if (pause-- <= 0) {
-            int was = retro;
-            retro = am_android_retro_style();
+    if (id) {                    /* a handheld's own is always "Xbox": the system's setting says how it is laid out */
+        extern int am_android_pad_style(unsigned id);
+        static int retro = -1, pause;
+        static unsigned of;
+        if (id != of || pause-- <= 0) {
+            int was = id == of ? retro : -1;
+            retro = am_android_pad_style(id);
+            of = id;
             pause = 30;
-            if (retro != was) fprintf(stderr, "[PROMPTS] Retroid controller style: %s\n", retro < 0 ? "unknown" : retro ? "Retro" : "Xbox");
+            if (retro != was) fprintf(stderr, "[PROMPTS] handheld's button layout: %s\n", retro < 0 ? "unknown" : retro ? "Nintendo" : "Xbox");
         }
         if (retro > 0) type = AM_PAD_RETRO;
     }
@@ -904,6 +922,7 @@ static void poll_pad(void)
     static int unblock = 1;
     XINPUT_STATE st;
     WORD b = 0, press;
+    if (InterlockedExchange(&s_pad_let_go, 0)) unblock = 1;
     poll_device();
     memset(&st, 0, sizeof st);
     if (PAD_GET(0, &st) == ERROR_SUCCESS) {
@@ -1089,6 +1108,7 @@ void am_overlay_start(HWND game)
     host.close = close_menu;
     host.quit = host_quit;
     host.prompts = host_prompts;
+    host.swapped = host_swapped;
     {
         extern const char *am_music_now(char *buf, size_t n);
         host.music_now = am_music_now;
@@ -1103,6 +1123,7 @@ void am_overlay_start(HWND game)
     s_unlock = am_opt_get(OPT_UNLOCK, 1) == 0;
     am_ps2h_set(am_opt_get(OPT_HANDLING, 1) == 0);
     am_triggers_set(am_opt_get(OPT_TRIGGERS, 1) != 0);
+    swap_buttons(am_opt_get(OPT_SWAP, 1));
     am_prompts_choice(am_opt_get(OPT_PROMPTS, 1));
     am_prompts_keys(&s_keys);
     xbox_executor_idle_hook = idle_pump;

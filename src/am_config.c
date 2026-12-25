@@ -54,6 +54,8 @@ static const char *const FORCE_INI[] = { "original", "spring" };
 static const char *const FORCE_TXT[] = { "original", "simple spring" };
 static const char *const SHAKE_INI[] = { "0", "25", "50", "75", "100" };
 static const char *const SHAKE_TXT[] = { "off", "25%", "50%", "75%", "100%" };
+static const char *const SWAP_INI[] = { "off", "ab", "xy", "both" };      /* the index: bit 0 A with B, bit 1 X with Y */
+static const char *const SWAP_TXT[] = { "off", "A-B", "X-Y", "A-B, X-Y" };
 static const char *const TRIG_INI[] = { "shift", "drive" };
 static const char *const TRIG_TXT[] = { "shift gears", "gas and brake" };
 static const char *const PROMPT_INI[] = { "auto", "xbox", "playstation", "nintendo", "keyboard", "original" };
@@ -94,6 +96,8 @@ const AmOption am_options[OPT_COUNT] = {
       "Drive with the keys below. A controller works alongside it either way." },
     { "AM_TRIGGERS", "triggers", 2, 0, TRIG_INI, TRIG_TXT, AM_LIVE,
       "Gas and brake: a controller's right trigger is the accelerator and the left one the brake, both analog. A and X shift gears." },
+    { "AM_SWAP_BUTTONS", "swap buttons", 4, 0, SWAP_INI, SWAP_TXT, AM_LIVE,
+      "Trades a controller's A with B, X with Y, or both, in the game and in this menu. The button symbols follow." },
     { "AM_PROMPTS", "button symbols", 6, 0, PROMPT_INI, PROMPT_TXT, AM_LIVE,
       "The buttons the game's screens show. Auto follows what you last used: a controller's own, or your keys for the keyboard and wheels." },
     { "AM_WHEEL", "racing wheel", 2, 0, ON1_INI, ONOFF_TXT, AM_NEXT_START,

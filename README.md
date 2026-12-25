@@ -550,7 +550,12 @@ gears* (`shift`), is the game's own.
 wheels get your keys, and Android's on-screen controls the game's originals. **button symbols** (F1 menu or Config,
 *controls* page; `AM_PROMPTS=auto|xbox|playstation|nintendo|keyboard|original`) fixes one set. A button keeps its
 place, so the game's A is Nintendo's B, the bottom one. On a Retroid handheld they follow its **controller style**: Xbox
-shows the Xbox symbols, Retro the Nintendo ones, with A where the handheld has it, on the right. Help text that names a button in words is not changed.
+shows the Xbox symbols, Retro the Nintendo ones, with A where the handheld has it, on the right. A Mangmi
+handheld's **button layout** (Xbox or Switch) does the same. Help text that names a button in words is not changed.
+
+**Swapped buttons.** **swap buttons** on the same page (`AM_SWAP_BUTTONS=off|ab|xy|both`) trades a controller's A with
+B, X with Y, or both, in the game and the F1 menu, and the symbols follow. The keyboard, a racing wheel and Android's
+on-screen controls are not changed.
 
 A racing wheel drives the first controller, alongside any pad or the keyboard: [docs/wheels.md](docs/wheels.md)
 has the supported wheels, the `AM_WHEEL_*` settings and how to log what a wheel sends.

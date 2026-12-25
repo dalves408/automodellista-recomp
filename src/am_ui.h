@@ -55,7 +55,9 @@ enum { AM_P_ORIGINAL, AM_P_XBOX, AM_P_PS3, AM_P_PS4, AM_P_PS5, AM_P_SWITCH, AM_P
 enum { AM_PB_NONE, AM_PB_A, AM_PB_B, AM_PB_X, AM_PB_Y, AM_PB_L, AM_PB_R, AM_PB_WHITE, AM_PB_BLACK, AM_PB_START, AM_PB_BACK };
 void am_ui_prompt(HDC dc, const RECT *r, int set, int button, const char *key);
 /* Whose symbols am_ui_legend and am_ui_glyph draw from here on (AM_P_ORIGINAL at first). */
-void am_ui_prompts(int set);
+/* swap: bit 0 A shows as B and B as A, bit 1 X and Y. */
+void am_ui_prompts(int set, int swap);
+int  am_ui_swapped(int button, int swap);      /* the AM_PB_* to press for this one */
 void am_ui_legend(HDC dc, const AmFonts *f, int x_left, int x_right, int y, const char *ok, const char *back);
 /* An Xbox control's glyph ("A", "B", "X", "Y", "BLK", "WHT", "L", "R",
  * "BACK", "START", "LS<", "LS>", "D^", "Dv", "D<", "D>") in a box of height h. */
