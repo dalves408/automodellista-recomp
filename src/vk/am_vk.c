@@ -344,19 +344,27 @@ static void destroy_swapchain_views(void)
     am_vk.sc_count = 0;
 }
 
+/* The game steps once a frame shown, 60 a second: on a screen that refreshes less often (an ECOPAD A30 Pro: 55 Hz,
+ * its only mode) vsync would run the whole game slow. 0: the rate is not known. */
+static int slow_screen(void)
+{
+    const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(am_vk.window));
+    return m && m->refresh_rate > 1.0f && m->refresh_rate < 59.0f;
+}
+
 static VkPresentModeKHR pick_present_mode(void)
 {
     VkPresentModeKHR m[16], best = VK_PRESENT_MODE_FIFO_KHR;
     uint32_t n = 16, i;
     int has_mailbox = 0, has_immediate = 0;
-    if (am_vk.vsync) return VK_PRESENT_MODE_FIFO_KHR;
+    if (am_vk.vsync && !slow_screen()) return VK_PRESENT_MODE_FIFO_KHR;
     vkGetPhysicalDeviceSurfacePresentModesKHR(am_vk.phys, am_vk.surface, &n, m);
     for (i = 0; i < n; i++) {
         if (m[i] == VK_PRESENT_MODE_MAILBOX_KHR) has_mailbox = 1;
         if (m[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) has_immediate = 1;
     }
     if (has_mailbox) best = VK_PRESENT_MODE_MAILBOX_KHR;
-    else if (has_immediate) best = VK_PRESENT_MODE_IMMEDIATE_KHR;
+    else if (has_immediate && !am_vk.vsync) best = VK_PRESENT_MODE_IMMEDIATE_KHR;
     return best;
 }
 
