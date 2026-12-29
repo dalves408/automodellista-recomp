@@ -71,7 +71,8 @@ typedef struct {
 } Request;
 
 static ID3D11Device *s_dev;
-static int s_installed;
+static volatile LONG s_installed;
+static volatile LONG s_version;           /* counts up when a pack is taken in while the game runs */
 static volatile LONG s_active = 1;
 static char s_dir[MAX_PATH];
 
@@ -554,10 +555,25 @@ static DWORD WINAPI loader(LPVOID unused)
 
 /* ---- the back end's side ---------------------------------------------------------- */
 
+/* List the folder's files and start loading from it. s_installed last: the renderer looks at nothing before that. */
+static void take_in(void)
+{
+    int i;
+    scan(s_dir, 0);
+    if (!s_nfiles) return;
+    InitializeCriticalSection(&s_lock);
+    s_qcap = 1 << 14;
+    s_queue = (int *)malloc(sizeof(int) * (size_t)s_qcap);
+    s_qsem = CreateSemaphoreA(NULL, 0, 1 << 30, NULL);
+    InterlockedExchange(&s_installed, 1);
+    for (i = 0; i < 2; i++) CloseHandle(CreateThread(NULL, 0, loader, NULL, 0, NULL));
+    fprintf(stderr, "[TEXPACK] %d hi-res textures in %s (%s)\n", s_nfiles, s_dir,
+            s_active ? "on" : "off: AM_TEX_PACK=0");
+}
+
 void am_texpack_init(ID3D11Device *dev)
 {
     const char *e = getenv("AM_TEX_PACK"), *d = getenv("AM_TEX_PACK_DIR");
-    int i;
     if (s_dev) return;
     s_dev = dev;
     if (d && *d) snprintf(s_dir, sizeof s_dir, "%s", d);
@@ -570,20 +586,23 @@ void am_texpack_init(ID3D11Device *dev)
         { char *c; for (c = s_dir; *c; c++) if (*c == '\\') *c = '/'; }   /* stb opens it as given */
 #endif
     }
-    scan(s_dir, 0);
-    s_installed = s_nfiles > 0;
     s_active = !(e && e[0] == '0');
-    if (!s_installed) return;
-    InitializeCriticalSection(&s_lock);
-    s_qcap = 1 << 14;
-    s_queue = (int *)malloc(sizeof(int) * (size_t)s_qcap);
-    s_qsem = CreateSemaphoreA(NULL, 0, 1 << 30, NULL);
-    for (i = 0; i < 2; i++) CloseHandle(CreateThread(NULL, 0, loader, NULL, 0, NULL));
-    fprintf(stderr, "[TEXPACK] %d hi-res textures in %s (%s)\n", s_nfiles, s_dir,
-            s_active ? "on" : "off: AM_TEX_PACK=0");
+    take_in();
 }
 
-int  am_texpack_installed(void) { return s_installed; }
+/* The settings menu has just installed a pack: used at once when the game had none. 0: it had one, whose files are
+ * listed already (and partly loaded); the new one is for the next start. */
+int am_texpack_reload(void)
+{
+    if (!s_dev || s_installed) return 0;
+    take_in();
+    if (s_installed) InterlockedIncrement(&s_version);
+    return s_installed != 0;
+}
+
+int am_texpack_version(void) { return (int)s_version; }
+
+int  am_texpack_installed(void) { return s_installed != 0; }
 int  am_texpack_active(void) { return s_installed && s_active; }
 void am_texpack_set_active(int on) { InterlockedExchange(&s_active, on ? 1 : 0); }
 

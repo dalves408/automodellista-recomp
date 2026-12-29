@@ -167,6 +167,7 @@ if(AM_VULKAN)
         src/vk/am_d3d11vk.c
         src/am_overlay.c        # Esc and F1 menus, keyboard play (drawn over the frame here)
         src/am_menu.c
+        src/am_texjob.c         # the TEXTURES page's download
         src/am_ui.c
         src/linux/am_gdi.c      # the GDI the menus draw with
         src/am_texpack.c        # hi-res texture packs (PNG through stb_image)

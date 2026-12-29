@@ -639,7 +639,72 @@ WHEEL += [
 ]
 for _n in range(1, 7):
     WHEEL.append((f"gear {_n}", (f"marcha {_n}", f"rapport {_n}", f"Gang {_n}", f"marcia {_n}", f"{_n}速", f"marcha {_n}")))
-for _en, _tr in WHEEL:
+# The TEXTURES page: Spanish, French, German, Italian, Japanese, Portuguese.
+TEXTURES = [
+    ("textures", ("texturas", "textures", "Texturen", "texture", "テクスチャ", "texturas")),
+    ("HI-RES TEXTURE PACK", ("PAQUETE DE TEXTURAS HD", "PACK DE TEXTURES HD", "HD-TEXTURPAKET", "PACCHETTO TEXTURE HD", "高解像度テクスチャパック", "PACOTE DE TEXTURAS HD")),
+    ("The game's textures redrawn at up to four times their size. About 2.1 GB once unpacked, in the "
+     "textures folder beside the game. Optional: the game looks as it always did without them.",
+     ("Las texturas del juego redibujadas hasta cuatro veces más grandes. Unos 2,1 GB descomprimidas, en la carpeta textures junto al juego. Opcional: sin ellas el juego se ve como siempre.",
+      "Les textures du jeu redessinées jusqu'à quatre fois leur taille. Environ 2,1 Go décompressées, dans le dossier textures à côté du jeu. Facultatif : sans elles, le jeu garde son aspect d'origine.",
+      "Die Texturen des Spiels neu gezeichnet, bis zu viermal so groß. Entpackt etwa 2,1 GB, im Ordner textures neben dem Spiel. Optional: Ohne sie sieht das Spiel aus wie immer.",
+      "Le texture del gioco ridisegnate fino a quattro volte più grandi. Circa 2,1 GB una volta estratte, nella cartella textures accanto al gioco. Facoltativo: senza, il gioco resta com'è sempre stato.",
+      "ゲームのテクスチャを最大4倍の大きさで描き直したものです。展開後は約2.1 GBで、ゲームの横のtexturesフォルダに入ります。任意です。なくても元の見た目で遊べます。",
+      "As texturas do jogo redesenhadas em até quatro vezes o tamanho. Cerca de 2,1 GB descompactadas, na pasta textures ao lado do jogo. Opcional: sem elas o jogo fica como sempre foi.")),
+    ("The game's textures redrawn at up to four times their size. About 1 GB once unpacked. "
+     "Optional: the game looks as it always did without them.",
+     ("Las texturas del juego redibujadas hasta cuatro veces más grandes. Alrededor de 1 GB descomprimidas. Opcional: sin ellas el juego se ve como siempre.",
+      "Les textures du jeu redessinées jusqu'à quatre fois leur taille. Environ 1 Go décompressées. Facultatif : sans elles, le jeu garde son aspect d'origine.",
+      "Die Texturen des Spiels neu gezeichnet, bis zu viermal so groß. Entpackt etwa 1 GB. Optional: Ohne sie sieht das Spiel aus wie immer.",
+      "Le texture del gioco ridisegnate fino a quattro volte più grandi. Circa 1 GB una volta estratte. Facoltativo: senza, il gioco resta com'è sempre stato.",
+      "ゲームのテクスチャを最大4倍の大きさで描き直したものです。展開後は約1 GBです。任意です。なくても元の見た目で遊べます。",
+      "As texturas do jogo redesenhadas em até quatro vezes o tamanho. Cerca de 1 GB descompactadas. Opcional: sem elas o jogo fica como sempre foi.")),
+    ("Looking at the textures folder...", ("Mirando la carpeta de texturas...", "Lecture du dossier de textures...", "Der Texturordner wird geprüft...", "Controllo della cartella delle texture...", "テクスチャフォルダを確認中...", "Verificando a pasta de texturas...")),
+    ("Not installed.", ("No instalado.", "Non installé.", "Nicht installiert.", "Non installato.", "インストールされていません。", "Não instalado.")),
+    ("Stopped. What was downloaded is kept: download goes on from there.",
+     ("Detenido. Lo descargado se conserva: la descarga sigue desde ahí.", "Arrêté. Ce qui est téléchargé est conservé : le téléchargement reprendra de là.",
+      "Angehalten. Das Geladene bleibt: Der Download geht dort weiter.", "Interrotto. Quanto scaricato resta: il download riprende da lì.",
+      "停止しました。ダウンロード済みの分は残り、続きから再開します。", "Parado. O que foi baixado fica guardado: o download continua dali.")),
+    ("An older revision is installed. An update brings it up to date.",
+     ("Hay una revisión anterior instalada. Una actualización la pone al día.", "Une révision plus ancienne est installée. Une mise à jour la remplace.",
+      "Eine ältere Fassung ist installiert. Ein Update bringt sie auf den neuesten Stand.", "È installata una revisione precedente. Un aggiornamento la porta a quella attuale.",
+      "古い版が入っています。更新すると最新になります。", "Há uma revisão antiga instalada. Uma atualização a deixa em dia.")),
+    ("Installed (revision %s).", ("Instalado (revisión %s).", "Installé (révision %s).", "Installiert (Fassung %s).", "Installato (revisione %s).", "インストール済み（リビジョン%s）。", "Instalado (revisão %s).")),
+    ("Starting...", ("Empezando...", "Démarrage...", "Start...", "Avvio...", "開始中...", "Iniciando...")),
+    ("The texture pack could not be installed.", ("No se pudo instalar el paquete de texturas.", "Le pack de textures n'a pas pu être installé.", "Das Texturpaket konnte nicht installiert werden.", "Impossibile installare il pacchetto texture.", "テクスチャパックをインストールできませんでした。", "Não foi possível instalar o pacote de texturas.")),
+    ("This copy of the game cannot install the texture pack by itself. Use the texture pack Setup.",
+     ("Esta copia del juego no puede instalar el paquete de texturas por sí misma. Usa el Setup del paquete de texturas.", "Cette copie du jeu ne peut pas installer elle-même le pack de textures. Utilisez son programme d'installation.",
+      "Diese Kopie des Spiels kann das Texturpaket nicht selbst installieren. Bitte dessen Setup verwenden.", "Questa copia del gioco non può installare da sola il pacchetto texture. Usa il Setup del pacchetto.",
+      "このゲームからはテクスチャパックをインストールできません。テクスチャパックのSetupを使ってください。", "Esta cópia do jogo não consegue instalar o pacote de texturas sozinha. Use o Setup do pacote.")),
+    ("stop", ("parar", "arrêter", "anhalten", "ferma", "停止", "parar")),
+    ("installed", ("instalado", "installé", "installiert", "installato", "インストール済み", "instalado")),
+    ("update", ("actualizar", "mettre à jour", "aktualisieren", "aggiorna", "更新", "atualizar")),
+    ("try again", ("reintentar", "réessayer", "nochmal versuchen", "riprova", "もう一度", "tentar de novo")),
+    ("download", ("descargar", "télécharger", "herunterladen", "scarica", "ダウンロード", "baixar")),
+    ("The hi-res textures are installed.", ("Las texturas HD están instaladas.", "Les textures HD sont installées.", "Die HD-Texturen sind installiert.", "Le texture HD sono installate.", "高解像度テクスチャはインストール済みです。", "As texturas HD estão instaladas.")),
+    ("Closing this window or pressing stop keeps what is downloaded. It goes on from there next time.",
+     ("Al cerrar esta ventana o parar, lo descargado se conserva. La próxima vez sigue desde ahí.", "Fermer cette fenêtre ou arrêter conserve ce qui est téléchargé. La suite reprendra de là.",
+      "Beim Schließen oder Anhalten bleibt das Geladene. Nächstes Mal geht es dort weiter.", "Chiudendo la finestra o fermando, quanto scaricato resta. La prossima volta riprende da lì.",
+      "ウィンドウを閉じても停止しても、ダウンロード済みの分は残り、次は続きから始まります。", "Fechar a janela ou parar mantém o que foi baixado. Da próxima vez continua dali.")),
+    ("You can play on while it downloads. Stop, or quitting the game, keeps what is downloaded.",
+     ("Puedes seguir jugando mientras se descarga. Al parar o salir del juego, lo descargado se conserva.", "Vous pouvez jouer pendant le téléchargement. Arrêter ou quitter le jeu conserve ce qui est téléchargé.",
+      "Du kannst beim Download weiterspielen. Beim Anhalten oder Beenden bleibt das Geladene.", "Puoi continuare a giocare durante il download. Fermando o uscendo dal gioco, quanto scaricato resta.",
+      "ダウンロード中も遊べます。停止やゲーム終了をしても、ダウンロード済みの分は残ります。", "Você pode continuar jogando durante o download. Ao parar ou sair do jogo, o que foi baixado fica guardado.")),
+    ("The game uses the new textures from its next start.", ("El juego usará las texturas nuevas la próxima vez que lo inicies.", "Le jeu utilisera les nouvelles textures à son prochain lancement.", "Das Spiel nutzt die neuen Texturen ab dem nächsten Start.", "Il gioco userà le nuove texture dal prossimo avvio.", "新しいテクスチャは次回の起動から使われます。", "O jogo usará as novas texturas na próxima vez que iniciar.")),
+    ("The game uses them by itself. \"hi-res textures\" on the video page turns them off and on.",
+     ("El juego las usa por sí solo. \"texturas HD\" en la página de vídeo las quita y las pone.", "Le jeu les utilise tout seul. « textures HD » sur la page vidéo les coupe ou les remet.",
+      "Das Spiel nutzt sie von selbst. \"HD-Texturen\" auf der Video-Seite schaltet sie aus und ein.", "Il gioco le usa da solo. \"texture HD\" nella pagina video le disattiva e le riattiva.",
+      "ゲームが自動で使います。映像ページの高解像度テクスチャの項目でオンとオフを切り替えられます。", "O jogo as usa sozinho. \"texturas HD\" na página de vídeo desliga e liga.")),
+    ("Downloads the pack from the project's GitHub page, checks it and unpacks it into the textures folder.",
+     ("Descarga el paquete de la página de GitHub del proyecto, lo comprueba y lo descomprime en la carpeta textures.", "Télécharge le pack depuis la page GitHub du projet, le vérifie et le décompresse dans le dossier textures.",
+      "Lädt das Paket von der GitHub-Seite des Projekts, prüft es und entpackt es in den Ordner textures.", "Scarica il pacchetto dalla pagina GitHub del progetto, lo controlla e lo estrae nella cartella textures.",
+      "プロジェクトのGitHubページからダウンロードして確認し、texturesフォルダに展開します。", "Baixa o pacote da página do projeto no GitHub, verifica e descompacta na pasta textures.")),
+    ("Downloads the pack from the project's GitHub page and checks it. Better on Wi-Fi: mobile data is used up by it.",
+     ("Descarga el paquete de la página de GitHub del proyecto y lo comprueba. Mejor con Wi-Fi: gasta datos móviles.", "Télécharge le pack depuis la page GitHub du projet et le vérifie. De préférence en Wi-Fi : il consomme vos données mobiles.",
+      "Lädt das Paket von der GitHub-Seite des Projekts und prüft es. Am besten im WLAN: Es verbraucht mobile Daten.", "Scarica il pacchetto dalla pagina GitHub del progetto e lo controlla. Meglio in Wi-Fi: consuma i dati mobili.",
+      "プロジェクトのGitHubページからダウンロードして確認します。通信量が多いのでWi-Fiをおすすめします。", "Baixa o pacote da página do projeto no GitHub e verifica. Melhor no Wi-Fi: gasta os dados móveis.")),
+]
+for _en, _tr in WHEEL + TEXTURES:
     ROWS.append((_en, _tr[:5]))
     PT[_en] = _tr[5]
 

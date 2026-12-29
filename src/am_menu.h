@@ -1,6 +1,6 @@
 /*
  * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS, WHEEL, in the game
- * WHEEL BUTTONS, in Config TEXTURES): what they show,
+ * WHEEL BUTTONS, and TEXTURES): what they show,
  * and keys, mouse and pad on them. The same pages are the game's F1 menu
  * (am_overlay.c) and Config.exe's window (config_main.c); the host says
  * which and supplies the actions that differ.
@@ -12,7 +12,7 @@
 #include "am_config.h"
 #include "am_wheelui.h"
 
-/* The hi-res texture pack, for Config's TEXTURES page (am_texjob.c). */
+/* The hi-res texture pack, for the TEXTURES page (am_texjob.c). */
 enum { AM_TEX_CHECKING, AM_TEX_NONE, AM_TEX_OLDER, AM_TEX_CURRENT, AM_TEX_BUSY, AM_TEX_FAILED, AM_TEX_UNAVAILABLE };
 typedef struct {
     int state;                                    /* AM_TEX_* */
@@ -20,6 +20,7 @@ typedef struct {
     char text[200];                               /* AM_TEX_BUSY: the step; AM_TEX_FAILED: why */
     char download[32];                            /* AM_TEX_NONE / OLDER: what pressing the button downloads */
     char revision[16];
+    int next_start;                               /* AM_TEX_CURRENT: installed over another one while the game runs */
 } AmTexInfo;
 
 typedef struct {
@@ -31,7 +32,7 @@ typedef struct {
     void (*play)(void);                           /* "play" (Config.exe) */
     const char *(*music_now)(char *buf, size_t n); /* the song playing (game), NULL: none known */
     const AmWheelUi *(*wheel_ui)(void);           /* the racing wheel (game): the WHEEL BUTTONS page; gives NULL when it is off */
-    void (*tex_info)(AmTexInfo *t);               /* the TEXTURES page (Config); NULL: no such page */
+    void (*tex_info)(AmTexInfo *t);               /* the TEXTURES page; NULL: no such page */
     int (*prompts)(int pad);                      /* AM_P_* (am_ui.h): the button symbols in use, or with pad a controller's; NULL: the game's own */
     int (*swapped)(void);                         /* bit 0: A and B trade places on what is in use, bit 1: X and Y */
     void (*touch_edit)(void);                     /* "edit touch controls" on the CONTROLS page (Android); NULL: no such button */

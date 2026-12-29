@@ -19,11 +19,14 @@ static wchar_t s_stop_file[MAX_PATH];
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 static pthread_mutex_t s_lock_m = PTHREAD_MUTEX_INITIALIZER;
+#ifndef __ANDROID__
 static pid_t s_pid;
+#endif
 #define LOCK() pthread_mutex_lock(&s_lock_m)
 #define UNLOCK() pthread_mutex_unlock(&s_lock_m)
 #endif
@@ -34,6 +37,8 @@ static int s_installing;          /* ... and it is the install */
 static int s_got_error;
 static int s_stopped;             /* the install was stopped (what came is kept) */
 static int s_after;               /* the check after an install that did not finish: 1 stopped, 2 failed */
+
+void (*am_texjob_installed)(void);
 
 static int start(int install);
 
@@ -86,6 +91,7 @@ static void on_line(char *line)
 static void on_end(int ok)
 {
     int recheck;
+    if (ok && s_installing && am_texjob_installed) am_texjob_installed();   /* before the page says it is there */
     LOCK();
     recheck = s_installing && !ok;
     if (recheck) s_after = s_stopped ? 1 : 2;
@@ -209,6 +215,38 @@ void am_texjob_shutdown(void)
     if (s_thread) WaitForSingleObject(s_thread, 8000);   /* it cleans up its staging folder */
 }
 
+#elif defined(__ANDROID__)
+/* ---- Android: TextureJob.java, a thread of the app ------------------------------------------------------------- */
+
+int am_android_textures(int what);         /* am_android.c: 0 look, 1 install, -1 stop */
+
+void am_texjob_line(char *line) { on_line(line); }
+void am_texjob_end(int ok) { on_end(ok); }
+
+static int start(int install)
+{
+    LOCK();
+    s_running = 1;
+    s_installing = install;
+    s_got_error = 0;
+    UNLOCK();
+    if (am_android_textures(install)) return 1;
+    LOCK();
+    s_running = s_installing = 0;
+    UNLOCK();
+    return 0;
+}
+
+static void stop(void) { am_android_textures(-1); }
+
+void am_texjob_init(void)
+{
+    s_info.state = AM_TEX_CHECKING;
+    if (!start(0)) s_info.state = AM_TEX_UNAVAILABLE;
+}
+
+void am_texjob_shutdown(void) { if (am_texjob_busy()) stop(); }
+
 #else
 /* ---- Linux: the AppImage's Setup (AM_APPRUN --get-textures) ----------------------------------------------------- */
 
@@ -255,6 +293,8 @@ static int start(int install)
         close(fds[0]);
         close(fds[1]);
         setpgid(0, 0);
+        if (install) prctl(PR_SET_PDEATHSIG, SIGTERM);     /* the game quits, or crashes: this stops too */
+        { int f; for (f = 3; f < 1024; f++) close(f); }    /* the game's sockets and devices are not the installer's */
         if (install) execl(run, run, "--get-textures", s_dir, (char *)NULL);
         else execl(run, run, "--get-textures", s_dir, "--check", (char *)NULL);
         _exit(127);

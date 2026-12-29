@@ -9,6 +9,10 @@ void am_texpack_init(ID3D11Device *dev);
 int  am_texpack_active(void);
 void am_texpack_set_active(int on);
 int  am_texpack_installed(void);
+/* A pack was installed while the game runs (the settings menu): 1 when it is used from now on, 0 from the next start. */
+int  am_texpack_reload(void);
+/* Changes when am_texpack_reload took a pack in: textures made before are to be looked up again. */
+int  am_texpack_version(void);
 
 /* A texture the game uploaded: its exact hash (texels + palette), its
  * image-only hash (texels alone), size, and for a palettised one its 256

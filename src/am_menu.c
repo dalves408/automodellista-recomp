@@ -85,7 +85,7 @@ void am_menu_init(const AmMenuHost *host)
     int i;
     s_host = *host;
     for (i = s_pages = 0; i < PAGE_COUNT; i++)
-        if ((i != PAGE_WBUTTONS || s_host.wheel_ui) && (i != PAGE_TEXTURES || (s_host.tex_info && !s_host.in_game)))
+        if ((i != PAGE_WBUTTONS || s_host.wheel_ui) && (i != PAGE_TEXTURES || s_host.tex_info))
             s_tab[s_pages++] = i;
     for (i = 0; i < OPT_COUNT; i++)
         s_start_val[i] = am_opt_get(i, s_host.in_game);
@@ -693,11 +693,18 @@ static void help_for(char *out, size_t n)
         memset(&t, 0, sizeof t);
         s_host.tex_info(&t);
         if (t.state == AM_TEX_BUSY)
-            snprintf(out, n, "%s", T("Closing this window or pressing stop keeps what is downloaded. It goes on from there next time."));
+            snprintf(out, n, "%s", s_host.in_game ? T("You can play on while it downloads. Stop, or quitting the game, keeps what is downloaded.")
+                                                  : T("Closing this window or pressing stop keeps what is downloaded. It goes on from there next time."));
+        else if (t.next_start)
+            snprintf(out, n, "%s", T("The game uses the new textures from its next start."));
         else if (t.state == AM_TEX_CURRENT)
             snprintf(out, n, "%s", T("The game uses them by itself. \"hi-res textures\" on the video page turns them off and on."));
         else
+#ifdef __ANDROID__
+            snprintf(out, n, "%s", T("Downloads the pack from the project's GitHub page and checks it. Better on Wi-Fi: mobile data is used up by it."));
+#else
             snprintf(out, n, "%s", T("Downloads the pack from the project's GitHub page, checks it and unpacks it into the textures folder."));
+#endif
         return;
     }
     if (controls_opt(s_sel) >= 0) snprintf(out, n, "%s", T(am_options[controls_opt(s_sel)].help));
@@ -785,7 +792,7 @@ static void draw_wheel(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int 
     }
 }
 
-/* TEXTURES (Config): what the hi-res pack is, where it stands, a progress bar while it comes, one button. */
+/* TEXTURES: what the hi-res pack is, where it stands, a progress bar while it comes, one button. */
 static void draw_textures(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
 {
     int x0 = s->left + am_px(f, 74), x1 = s->right - am_px(f, 74), y = s->top + am_px(f, 50);
@@ -801,8 +808,13 @@ static void draw_textures(HDC dc, const AmFonts *f, const RECT *s, int rail_l, i
     y += am_px(f, 36);
     SetRect(&r, x0, y, x1, y + am_px(f, 66));
     am_ui_text(dc, f->small, AM_C_NAVY, &r,
+#ifdef __ANDROID__
+               T("The game's textures redrawn at up to four times their size. About 1 GB once unpacked. "
+                 "Optional: the game looks as it always did without them."),
+#else
                T("The game's textures redrawn at up to four times their size. About 2.1 GB once unpacked, in the "
                  "textures folder beside the game. Optional: the game looks as it always did without them."),
+#endif
                DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
     y += am_px(f, 74);
     switch (t.state) {
@@ -816,7 +828,7 @@ static void draw_textures(HDC dc, const AmFonts *f, const RECT *s, int rail_l, i
         break;
     case AM_TEX_BUSY: snprintf(line, sizeof line, "%s", t.text[0] ? t.text : T("Starting...")); break;
     case AM_TEX_FAILED: snprintf(line, sizeof line, "%s", t.text[0] ? t.text : T("The texture pack could not be installed.")); break;
-    default: snprintf(line, sizeof line, "%s", T("This copy of Config cannot install the texture pack. Use the texture pack Setup.")); break;
+    default: snprintf(line, sizeof line, "%s", T("This copy of the game cannot install the texture pack by itself. Use the texture pack Setup.")); break;
     }
     SetRect(&r, x0, y, xs, y + am_px(f, 44));
     am_ui_text(dc, f->small, t.state == AM_TEX_FAILED ? AM_C_RED : AM_C_NAVY, &r, line, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
@@ -963,12 +975,22 @@ void am_menu_draw(HDC dc, int w, int h)
 
     /* the page tags across the top edge of the screen, the game's way */
     x = s.left + am_px(&f, 30);
+    am_ui_tags_tight(&f, 0);
+    am_ui_prompts(s_host.prompts ? s_host.prompts(0) : AM_P_ORIGINAL, s_host.swapped ? s_host.swapped() : 0);
+    {                                             /* they leave room for "ok" and "back" at the end */
+        int w = 0, room = s.right - am_px(&f, 64) - am_ui_legend_width(dc, &f, T("ok"), s_host.in_game ? T("back") : NULL) - x;
+        for (i = 0; i < s_pages; i++) w += am_ui_tag_width(dc, &f, T(TAB_NAME[s_tab[i]]), s_tab[i] == s_page) + am_px(&f, 6);
+        if (w > room) {
+            x -= am_px(&f, 14);
+            am_ui_tags_tight(&f, (w - room - am_px(&f, 14)) / s_pages + 1);
+        }
+    }
     for (i = 0; i < s_pages; i++) {
         int big = s_tab[i] == s_page;
         int y = s.top - am_px(&f, big ? 30 : 12);
         x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[s_tab[i]]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
     }
-    am_ui_prompts(s_host.prompts ? s_host.prompts(0) : AM_P_ORIGINAL, s_host.swapped ? s_host.swapped() : 0);
+    am_ui_tags_tight(&f, 0);
     am_ui_legend(dc, &f, x + am_px(&f, 4), s.right - am_px(&f, 60), s.top + am_px(&f, 12), T("ok"), s_host.in_game ? T("back") : NULL);
     if (s_host.music_now) {                       /* the song playing, above the panel's right end */
         char now[64], line[96];

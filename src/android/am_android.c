@@ -20,6 +20,7 @@
 #include <sys/auxv.h>
 #include <sched.h>
 #include <jni.h>
+#include "../am_texjob.h"
 #include <android/log.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -337,6 +338,45 @@ static void screen_rate(void)
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, cls);
     (*env)->DeleteLocalRef(env, act);
+}
+
+/* TextureJob.java (am_texjob.c): 0 looks at the textures folder, 1 downloads and installs the pack, -1 stops that. */
+int am_android_textures(int what)
+{
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    const char *root = getenv("AM_ROOT");
+    jclass cls;
+    jmethodID m;
+    jstring dir;
+    int ok = 0;
+    if (!env || !act || !root) return 0;
+    cls = (*env)->GetObjectClass(env, act);
+    dir = (*env)->NewStringUTF(env, root);
+    m = (*env)->GetMethodID(env, cls, "textures", "(Ljava/lang/String;I)Z");
+    if (m && dir) ok = (*env)->CallBooleanMethod(env, act, m, dir, (jint)what);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = 0; }
+    if (dir) (*env)->DeleteLocalRef(env, dir);
+    (*env)->DeleteLocalRef(env, cls);
+    (*env)->DeleteLocalRef(env, act);
+    return ok;
+}
+
+JNIEXPORT void JNICALL Java_org_automodellista_recomp_TextureJob_nativeLine(JNIEnv *env, jclass c, jstring line)
+{
+    char buf[512];
+    const char *s = (*env)->GetStringUTFChars(env, line, NULL);
+    (void)c;
+    if (!s) return;
+    snprintf(buf, sizeof buf, "%s", s);
+    (*env)->ReleaseStringUTFChars(env, line, s);
+    am_texjob_line(buf);
+}
+
+JNIEXPORT void JNICALL Java_org_automodellista_recomp_TextureJob_nativeEnd(JNIEnv *env, jclass c, jboolean ok)
+{
+    (void)env; (void)c;
+    am_texjob_end(ok);
 }
 
 void am_android_link_play(int on) { activity_call("setLinkPlay", on != 0); }

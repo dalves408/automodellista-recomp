@@ -4,6 +4,8 @@
 #   BUILD     the CMake build folder                       OUT       where the APK goes
 #   KEYSTORE / KEYSTORE_PASS / KEY_ALIAS   the signing key (else a debug key made in OUT)
 #   DEBUGGABLE=1   adb run-as works (test builds)
+#   TEXTURES_URL   a test build gets the texture pack from here (plain http allowed) instead of the release; what it
+#                  downloads is checked against the same SHA-256
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); APP=$HERE/app; SRC=$(cd "$HERE/.." && pwd)
 SDK=${ANDROID_SDK:-/opt/android-sdk}; NDK=${ANDROID_NDK:-/opt/android-ndk-r27c}
@@ -13,7 +15,13 @@ VER=$(sed -n 's/.*AM_VERSION_STR *"\([0-9.]*\)".*/\1/p' "$SRC/src/am_version.h" 
 IFS=. read -r a b c <<< "$VER"; CODE=$((a * 10000 + b * 100 + c))
 rm -rf "$OUT/stage" "$OUT/classes" "$OUT/gen"; mkdir -p "$OUT/stage/lib/arm64-v8a" "$OUT/classes" "$OUT/gen"
 $BT/aapt2 compile --dir "$APP/res" -o "$OUT/res.zip"
-$BT/aapt2 link -I "$JAR" --manifest "$APP/AndroidManifest.xml" --version-code $CODE --version-name "$VER" \
+rm -rf "$OUT/assets"; cp -r "$APP/assets" "$OUT/assets"; cp "$APP/AndroidManifest.xml" "$OUT/AndroidManifest.xml"
+if [ -n "$TEXTURES_URL" ]; then
+    [ -n "$DEBUGGABLE" ] || { echo "TEXTURES_URL is for DEBUGGABLE=1 builds only"; exit 1; }
+    sed -i "s|^url=.*|url=$TEXTURES_URL|" "$OUT/assets/texture_pack.txt"
+    sed -i 's|<application |<application android:usesCleartextTraffic="true" |' "$OUT/AndroidManifest.xml"
+fi
+$BT/aapt2 link -I "$JAR" -A "$OUT/assets" --manifest "$OUT/AndroidManifest.xml" --version-code $CODE --version-name "$VER" \
     ${DEBUGGABLE:+--debug-mode} -o "$OUT/unsigned.apk" --java "$OUT/gen" "$OUT/res.zip" --auto-add-overlay
 javac -nowarn --release 11 -cp "$JAR" -d "$OUT/classes" $(find "$SDL_SRC/android-project/app/src/main/java" "$APP/java" "$OUT/gen" -name '*.java') \
     2> "$OUT/javac.log" || { cat "$OUT/javac.log"; exit 1; }

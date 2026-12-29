@@ -121,7 +121,7 @@ The audio decoders behind custom music (`src/am_music.c`): `external/dr_libs/dr_
 
 ## LZMA SDK
 
-The 7z decoder `am_texture_download.exe` unpacks the hi-res texture pack with (Config's textures page;
+The 7z decoder `am_texture_download.exe` unpacks the hi-res texture pack with (the settings' textures page;
 `tools/installer/texture_unpack.c`): `external/lzma`, from the LZMA SDK 25.01 by Igor Pavlov (https://www.7-zip.org/sdk.html).
 It is in the public domain: "LZMA SDK is written and placed in the public domain by Igor Pavlov." (`external/lzma/lzma-sdk.txt`)
 

@@ -78,7 +78,7 @@ if [ "$RECOMPLAUNCHER" = 1 ]; then
     esac
 fi
 [ "$MODE" = install ] && exec "$PY" "$SHARE/setup.py" "$@"
-# Config's TEXTURES page: the hi-res texture pack's state or its install, as lines Config reads (src/am_texjob.c)
+# The TEXTURES page (Config's and the game's): the hi-res texture pack's state or its install, as lines Config reads (src/am_texjob.c)
 [ "$1" = --get-textures ] && exec "$PY" "$SHARE/setup.py" "$@"
 
 if [ "$MODE" = config ] || [ "$MODE" = insignia ]; then
@@ -92,6 +92,7 @@ fi
 # ---- play ----
 if [ "$MODE" != setup ] && [ -f "$DIR/game/default.xbe" ]; then
     export AM_ROOT="$DIR"
+    export AM_APPRUN="$HERE/AppRun"     # the settings menu's TEXTURES page runs AppRun --get-textures
     # Setup's menu entries follow the AppImage when the one they named is gone (moved or renamed)
     if [ -n "$APPIMAGE" ]; then
         for E in "${XDG_DATA_HOME:-$HOME/.local/share}"/applications/automodellista-recomp*.desktop; do

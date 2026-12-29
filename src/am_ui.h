@@ -32,6 +32,9 @@ void am_ui_backdrop(HDC dc, const AmFonts *f, const RECT *r, RECT *screen);
 void am_ui_backdrop_ex(HDC dc, const AmFonts *f, const RECT *r, RECT *screen, int emblem);
 
 /* A navy title tag with a gold rim; big = the page title. Returns its width. */
+/* How wide that is; and for a row of many, how much to take off each one's sides from here on (0: nothing). */
+int  am_ui_tag_width(HDC dc, const AmFonts *f, const char *text, int big);
+void am_ui_tags_tight(const AmFonts *f, int px);
 int  am_ui_tag(HDC dc, const AmFonts *f, int x, int y, const char *text, int big, int active, int hover, RECT *out);
 
 /* A setting: label, then the value in an inset with arrows. Selected rows
@@ -58,6 +61,8 @@ void am_ui_prompt(HDC dc, const RECT *r, int set, int button, const char *key);
 /* swap: bit 0 A shows as B and B as A, bit 1 X and Y. */
 void am_ui_prompts(int set, int swap);
 int  am_ui_swapped(int button, int swap);      /* the AM_PB_* to press for this one */
+/* The least room am_ui_legend takes. */
+int  am_ui_legend_width(HDC dc, const AmFonts *f, const char *ok, const char *back);
 void am_ui_legend(HDC dc, const AmFonts *f, int x_left, int x_right, int y, const char *ok, const char *back);
 /* An Xbox control's glyph ("A", "B", "X", "Y", "BLK", "WHT", "L", "R",
  * "BACK", "START", "LS<", "LS>", "D^", "Dv", "D<", "D>") in a box of height h. */

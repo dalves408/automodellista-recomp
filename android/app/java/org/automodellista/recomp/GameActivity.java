@@ -36,6 +36,9 @@ public class GameActivity extends SDLActivity {
         }
     }
 
+    /* The settings menu's TEXTURES page: 0 look at the folder, 1 download and install the pack, -1 stop. */
+    public boolean textures(String root, int what) { return TextureJob.go(getApplicationContext(), root, what); }
+
     /* The game started again after a setting that needs it (the language). */
     public void restartSoon() {
         startActivity(new Intent(this, RestartActivity.class).putExtra("pid", android.os.Process.myPid())

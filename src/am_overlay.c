@@ -39,6 +39,7 @@
 #include "am_ps2handling.h"
 #include "am_triggers.h"
 #include "am_smaa.h"
+#include "am_texjob.h"
 #include "am_texpack.h"
 #include "am_wheel.h"
 
@@ -342,6 +343,29 @@ static void open_mode(int mode)
 }
 
 static void host_quit(void) { open_mode(MODE_QUIT); }
+
+/* The TEXTURES page: the download goes on while the game is played. Nothing is looked at before the page is first
+ * opened (looking reads the pack's file list and every file's size). */
+static volatile LONG s_tex_next_start;
+static void tex_installed(void)
+{
+    int now = am_texpack_reload();
+    InterlockedExchange(&s_tex_next_start, !now);
+    InterlockedExchange(&s_dirty, 1);
+    fprintf(stderr, "[MENU] hi-res textures installed: used %s\n", now ? "from now on" : "from the next start");
+}
+
+static void host_tex_info(AmTexInfo *t)
+{
+    static int looked;
+    if (!looked) {
+        looked = 1;
+        am_texjob_installed = tex_installed;
+        am_texjob_init();
+    }
+    am_texjob_info(t);
+    t->next_start = t->state == AM_TEX_CURRENT && s_tex_next_start;
+}
 #ifdef __ANDROID__
 static void host_touch(void) { open_mode(MODE_TOUCH); }
 #endif
@@ -1107,6 +1131,8 @@ void am_overlay_start(HWND game)
     host.keys_changed = host_keys;
     host.close = close_menu;
     host.quit = host_quit;
+    host.tex_info = host_tex_info;
+    host.tex_go = am_texjob_go;
     host.prompts = host_prompts;
     host.swapped = host_swapped;
     {

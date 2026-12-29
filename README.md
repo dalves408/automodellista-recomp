@@ -42,13 +42,13 @@ title update, is refused (Setup shows its size and SHA-1); dump the disc again.
    from it and checks every one against the retail disc. Tick the hi-res texture pack if you want it (a 700 MB
    download).
 2. Start **Auto Modellista Recomp** from the Start menu. F1 in the game, or the **Settings** shortcut, has the video,
-   language and control settings. The Settings window's **textures** page downloads and installs the hi-res texture
-   pack too, if you skipped it in Setup.
+   language and control settings. Its **textures** page downloads and installs the hi-res texture pack too, if you
+   skipped it in Setup; you can play on meanwhile.
 3. For Xbox Live through [Insignia](https://insignia.live), run **Auto Modellista Recomp Insignia Setup** first.
 
 **Linux and Steam Deck:** download `AutoModellista-Recomp-<version>-x86_64.AppImage`, make it executable and open
 it. Its Setup window asks for a folder (the default is `~/Games/Auto Modellista Recomp`) and your disc image or folder,
-copies the game files, and can add the hi-res texture pack (or add it later from Config's textures page), menu
+copies the game files, and can add the hi-res texture pack (or add it later from the settings' textures page), menu
 entries and a Steam shortcut; the AppImage in that
 folder then starts the game. It needs a 64-bit Linux from 2022 or newer with Vulkan, nothing else installed. More in
 [docs/linux-player.md](docs/linux-player.md).
@@ -57,8 +57,8 @@ Or install it from [RecompLauncher](https://recomplauncher.com/game/automodellis
 [Decomp Buddy](https://decompbuddy.com/games/auto-modellista-xbox), or by unpacking the portable
 `AutoModellista-Recomp-v<version>-Windows-x64.zip` yourself: the program is `automodellista_recomp.exe`, and the first
 time it starts it asks for your disc image or folder and copies the game files into a `game` folder beside it, each
-checked against the retail disc. However it was installed, `Config.exe` (Settings) has a **textures** page that
-downloads, checks and installs the hi-res texture pack (it can be stopped and goes on where it stopped); the pack
+checked against the retail disc. However it was installed, the settings (F1 in the game, or `Config.exe`) have a
+**textures** page that downloads, checks and installs the hi-res texture pack (it can be stopped and goes on where it stopped); the pack
 also comes as its own installer (`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
 
 Problems: the game writes a log of every run to `SaveData\logs` in its folder (the newest five are kept); attach the
@@ -454,6 +454,9 @@ texture its name names, as the extractor and the dump name them:
   (`AM_TEX_PACK_LOG=1` names every file as it loads).
 - **Switch:** "hi-res textures" in F1 or Config.exe (`AM_TEX_PACK=0`),
   live: the originals come back at once.
+- **Installing it from the game:** the settings' **textures** page (F1 or Config.exe; `src/am_texjob.c`). The download
+  runs beside the game, goes on where it stopped, and a first install is used at once; an update over an older pack
+  counts from the next start.
 - **Edges:** for cut-out textures (fences, trees, HUD) keep the alpha
   channel's edges hard when upscaling, or they gain a halo; the mip chain
   made for a PNG weights colour by alpha so they do not darken far away.
@@ -601,7 +604,9 @@ for RecompLauncher.
 
 The texture pack's download parts come from `py -3 tools\installer\build_texture_pack.py --revision <n>` (7z parts
 under 2 GB, in `out\texture-release`); they go on the `textures-<n>` release, and both installers also use parts
-placed beside them. `tools\media\make_icon.py` draws the icon (`assets\icon.ico`) and
+placed beside them. Android has a pack of its own (ASTC, about 510 MB): `tools/textures/make_android_pack.py` converts
+the PC pack and `py -3 tools\installer\build_android_pack.py <folder> --revision <n>` makes `texture-android-01.bin` for
+the same release and `android/app/assets/texture_pack.txt`, the pins the app checks it with. `tools\media\make_icon.py` draws the icon (`assets\icon.ico`) and
 `tools\media\make_store_assets.py` the release's image pack (logo, covers, backdrop, screenshots). The version is in
 `src\am_version.h`. The game never updates itself; RecompLauncher or the next Setup does.
 
@@ -638,6 +643,7 @@ src/d3d11_backend.c      GPU renderer (toolkit back-end slot)
 src/am_profiler.c        sampling profiler (and AM_HITCH_PROFILE)
 src/am_smaa.c            AM_AA=smaa: SMAA on the presented frame
 src/am_texpack.c         hi-res texture packs (textures\ next to the exe)
+src/am_texjob.c          the settings' TEXTURES page: downloads and installs the pack
 src/am_texdump.c         AM_TEX_DUMP: every texture the game shows, as PNGs
 src/am_music.c           custom music: the music folder's songs in the game's music archive
 src/am_music_title.c     custom music: the player's song names on the select BGM screen

@@ -95,6 +95,7 @@ set(GAME_SOURCES
     src/am_music_title.c    # the player's song names on the select BGM screen
     src/am_overlay.c        # Esc and F1 menus over the game, keyboard play
     src/am_menu.c           # the settings pages (shared with Config.exe)
+    src/am_texjob.c         # the TEXTURES page's download (am_texture_download.exe)
     src/am_ui.c             # drawing in the game's menu style (shared with Config.exe)
     src/am_config.c         # settings and key bindings in automodellista.ini (shared)
     src/am_lang.c           # the menus' text in the picked language (shared)

@@ -222,10 +222,20 @@ void am_ui_backdrop(HDC dc, const AmFonts *f, const RECT *r, RECT *screen)
 
 /* ---- tags, rows, buttons ------------------------------------------------ */
 
+static int s_tag_tight;                         /* taken off a tag's sides */
+int am_ui_tag_width(HDC dc, const AmFonts *f, const char *text, int big)
+{
+    return text_w(dc, big ? f->title : f->tag, text) + am_px(f, big ? 64 : 44) - s_tag_tight;
+}
+void am_ui_tags_tight(const AmFonts *f, int px)
+{
+    s_tag_tight = px < 0 ? 0 : px > am_px(f, 22) ? am_px(f, 22) : px;
+}
+
 int am_ui_tag(HDC dc, const AmFonts *f, int x, int y, const char *text, int big, int active, int hover, RECT *out)
 {
     HFONT font = big ? f->title : f->tag;
-    int h = am_px(f, big ? 58 : 38), w = text_w(dc, font, text) + am_px(f, big ? 64 : 44);
+    int h = am_px(f, big ? 58 : 38), w = am_ui_tag_width(dc, f, text, big);
     RECT r, in, t;
     COLORREF body = active ? C_TAG : (hover ? C_PILL_HOV : C_PILL);
     SetRect(&r, x, y, x + w, y + h);
@@ -580,6 +590,14 @@ static int legend_item(HDC dc, const AmFonts *f, HFONT font, int rad, int x_righ
         am_ui_text(dc, font, RGB(0, 0, 0), &t, s, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
     }
     return x_right - x;
+}
+
+int am_ui_legend_width(HDC dc, const AmFonts *f, const char *ok, const char *back)
+{
+    int rad = am_px(f, 10), w = 0;
+    if (back) w += legend_item(dc, f, f->small, rad, 0, 0, back, 0, 1) + am_px(f, 10);
+    if (ok) w += legend_item(dc, f, f->small, rad, 0, 0, ok, 1, 1);
+    return w;
 }
 
 void am_ui_legend(HDC dc, const AmFonts *f, int x_left, int x_right, int y, const char *ok, const char *back)

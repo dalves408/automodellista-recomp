@@ -2050,6 +2050,7 @@ typedef struct {
     uint8_t  part_valid;
     ID3D11Texture2D *tex;
     ID3D11ShaderResourceView *srv;    /* NULL if the format could not be decoded */
+    int      pack_ver;                /* am_texpack_version when it was looked up */
     int      pack;                    /* am_texpack request, -1: no replacement, -2: pack_srv made here */
     ID3D11ShaderResourceView *pack_srv;   /* the replacement, once loaded */
     int      title_edge;              /* a title-screen backdrop tile (title_tile) */
@@ -2459,6 +2460,7 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
     size_t need = (size_t)t->width * t->height;
 
     tex_release(e);
+    e->pack_ver = am_texpack_version();
     if (need > s_decode_cap) {
         free(s_decode_buf);
         s_decode_buf = (uint32_t *)malloc(need * 4);
@@ -2595,6 +2597,7 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
          * (s_tex_force_full) are checked whole on every draw. */
         int big = tex_bytes(t) > TEX_FULL_HASH_MAX;
         int recheck = s_tex_force_full || (e->dynamic && !big) || e->checked_frame != s_frame;
+        if (e->pack_ver != am_texpack_version()) tex_upload(e, t);   /* a hi-res pack has just been installed */
         if (recheck) {
             int full = s_tex_force_full || e->dynamic || ((s_frame + (uint32_t)slot) & 31u) == 0;
             uint32_t h;

@@ -1,0 +1,10 @@
+# The Android hi-res texture pack the app downloads (TextureJob.java). Written by
+# tools/installer/build_android_pack.py; do not edit by hand.
+revision=3
+url=https://github.com/dalves408/automodellista-recomp/releases/download/textures-3/texture-android-01.bin
+bytes=511731658
+sha256=8f86d71b748c3236c7a3d5974b32b7a93da615dc6a21b747007bedcb71f7dcff
+manifest_sha256=ca6174da226e31c1815743c1bd980faf52a7240f29f3c27aacc20b9143f94fec
+files=4054
+extracted_bytes=1026132733
+older=
