@@ -1173,7 +1173,7 @@ void am_menu_draw(HDC dc, int w, int h)
     AmFonts f;
     RECT all, s, info;
     float sc = (float)w / 960.0f;
-    int below;
+    int below, legend_y;
     int i, x;
     char help[260];
 
@@ -1203,14 +1203,17 @@ void am_menu_draw(HDC dc, int w, int h)
         x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[s_tab[i]]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
     }
     am_ui_tags_tight(&f, 0);
-    am_ui_legend(dc, &f, below ? s.right : x + am_px(&f, 4), s.right - am_px(&f, 60), s.top + am_px(&f, below ? 32 : 12), T("ok"), s_host.in_game ? T("back") : NULL);
+    legend_y = !below ? s.top + am_px(&f, 12) : s_page != PAGE_WBUTTONS ? s.top + am_px(&f, 32)
+             : s.bottom - am_px(&f, 114);     /* the third column starts there: above the help box */
+    am_ui_legend(dc, &f, below ? s.right : x + am_px(&f, 4), s.right - am_px(&f, 60), legend_y, T("ok"), s_host.in_game ? T("back") : NULL);
     if (s_host.music_now) {                       /* the song playing, above the panel's right end */
         char now[64], line[96];
         const char *m = s_host.music_now(now, sizeof now);
         RECT mr;
         if (m) {
             snprintf(line, sizeof line, "%s %s", T("Music:"), m);
-            SetRect(&mr, x, s.top - am_px(&f, 30), s.right - am_px(&f, 30), s.top - am_px(&f, 4));
+            if (below) SetRect(&mr, s.left, h - am_px(&f, 22), s.right - am_px(&f, 4), h - am_px(&f, 2));   /* no room beside the tags */
+            else SetRect(&mr, x, s.top - am_px(&f, 30), s.right - am_px(&f, 30), s.top - am_px(&f, 4));
             am_ui_text(dc, f.small, AM_C_WHITE, &mr, line, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         }
     }
