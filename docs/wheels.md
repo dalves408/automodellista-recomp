@@ -55,7 +55,8 @@ menu_up=hat 0 up
 horn=none
 ```
 
-An axis has its number, then its position at rest and fully pressed, in %. `@VID:PID` is another USB device. A line
+An axis has its number, then its position at rest and fully pressed, in %. `@VID:PID` is another USB device
+(`@VID:PID/2`: the second of several that share the id). A line
 can have up to three, separated by commas. Lines that aren't there use the built-in layout (and `AM_WHEEL_AXES`,
 `AM_WHEEL_GEARS`, `AM_WHEEL_BUTTONS`).
 
@@ -216,7 +217,8 @@ paxis 0 1         an axis of the USB pedals (AM_WHEEL_SIM_PEDALS=1)
 pbtn 3 1          a button of the USB pedals
 ```
 
-`AM_WHEEL_SIM_PEDALS=1` adds a second device, pedals of their own (1234:0001). `AM_WHEEL_SIM_ID=1234:0002` makes the
+`AM_WHEEL_SIM_TWIN=1` puts a second device with the wheel's id before it, one without force feedback, as a Fanatec
+CSL DD shows up; `taxis` and `tbtn` move that one. `AM_WHEEL_SIM_PEDALS=1` adds a second device, pedals of their own (1234:0001). `AM_WHEEL_SIM_ID=1234:0002` makes the
 wheel one with no built-in layout.
 
 With `AM_WHEEL_SIM_SILENT=1` every axis reads 0 until the file moves it, as a real G29 does until its first

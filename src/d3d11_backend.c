@@ -477,6 +477,7 @@ static ID3D11PixelShader *rc_ps_for(const uint32_t st[8][4], const uint32_t fin[
  * change, so switching and alt-tabbing are instant. */
 static int s_is_full;
 #ifdef _WIN32
+static volatile LONG s_hz_stale = 1;    /* the monitor's refresh rate may have changed */
 static WINDOWPLACEMENT s_win_place = { sizeof(WINDOWPLACEMENT) };
 
 static void toggle_fullscreen(HWND h)
@@ -529,7 +530,12 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     case WM_SIZE:
         s_resize_pending = 1;
+        s_hz_stale = 1;
         return 0;
+    case WM_MOVE:                              /* perhaps to another monitor */
+    case WM_DISPLAYCHANGE:
+        s_hz_stale = 1;
+        break;
     }
     return DefWindowProcA(h, m, w, l);
 }
@@ -4355,9 +4361,46 @@ static ID3D11VertexShader *window_vs(void)
 static void fps_count(void);
 static void overlay_draw(int w, int h);
 
+#ifdef _WIN32
+/* The game steps once a frame shown, 60 a second: on a monitor that refreshes
+ * less often (a 4K TV at 30 Hz) vsync would run the whole game slow, at half
+ * speed there. Interval 0 alone does not help, nor does a third buffer: the
+ * compositor still holds Present to the refresh. So there a frame the screen
+ * has no room for is dropped (DO_NOT_WAIT), and the game goes on; no tearing.
+ * AM_DISPLAY_HZ=<n> stands in for the monitor's rate (testing). */
+static int s_slow_screen;
+
+static void slow_screen_check(void)
+{
+    static UINT was;
+    const char *e = getenv("AM_DISPLAY_HZ");
+    MONITORINFOEXA mi;
+    DEVMODEA dm;
+    UINT hz = 0;
+    if (!InterlockedExchange(&s_hz_stale, 0)) return;
+    memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (e && *e) hz = (UINT)atoi(e);
+    else if (GetMonitorInfoA(MonitorFromWindow(s_hwnd, MONITOR_DEFAULTTOPRIMARY), (MONITORINFO *)&mi) &&
+             EnumDisplaySettingsA(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm))
+        hz = dm.dmDisplayFrequency;                      /* 0 or 1: "the default", not known; 59 is 59.94 */
+    if (hz == was) return;
+    was = hz;
+    s_slow_screen = hz > 1 && hz < 59;
+    fprintf(stderr, "[D3D11] monitor: %u Hz%s\n", hz,
+            s_slow_screen ? ", slower than the game's 60: frames it has no room for are dropped" : "");
+}
+#else
+#define s_slow_screen 0
+#define slow_screen_check() ((void)0)
+#endif
+
 /* The resize the window asked for, before drawing into it. */
 static void resize_now(void)
 {
+    slow_screen_check();
     if (!s_resize_pending) return;
     s_resize_pending = 0;
     ID3D11DeviceContext_OMSetRenderTargets(s_ctx, 0, NULL, NULL);
@@ -4582,7 +4625,9 @@ static void show_frame(int again)
             shot_maybe(s_present);
     }
     overlay_draw(cr.right, cr.bottom);
-    if (s_vsync)                              /* AM_VSYNC: on the monitor's refresh */
+    if (s_slow_screen)                        /* slower than the game: don't wait for it */
+        IDXGISwapChain_Present(s_swap, 0, 8u /* DXGI_PRESENT_DO_NOT_WAIT */);
+    else if (s_vsync)                         /* AM_VSYNC: on the monitor's refresh */
         IDXGISwapChain_Present(s_swap, 1, 0);
     else
         IDXGISwapChain_Present(s_swap, 0, s_tearing ? 0x200u /* DXGI_PRESENT_ALLOW_TEARING */ : 0u);

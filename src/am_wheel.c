@@ -24,6 +24,10 @@
  * page assigned (automodellista.ini, a [wheel VID:PID] section a wheel). A
  * binding can be on another USB device: pedals or a shifter of their own.
  *
+ * Some wheels (a Fanatec CSL DD) are two devices with one name and VID:PID,
+ * and only one of them takes force feedback: that one is the wheel. Devices
+ * that share an id are told apart by their place in SDL's list ("twin").
+ *
  * Force feedback (SDL haptic): a centring spring that stiffens with the
  * car's speed, a little damping, and the game's own rumble as a shake.
  *
@@ -338,6 +342,7 @@ typedef struct {
     short n;                            /* axis, button or hat number, from 0 */
     Uint16 vid, pid;                    /* another USB device; 0, 0: the wheel itself */
     short rest, full;                   /* axis: % of its range at rest and pressed; equal: not measured */
+    unsigned char twin;                 /* which of several with that VID:PID, from 1; 0: not said */
 } Bind;
 
 #define SLOTS 3
@@ -375,11 +380,13 @@ static Bind bind_make(int kind, int n)
     return b;
 }
 
-/* One binding as the ini has it: "axis 1 100>-98", "button 4", "hat 0 up", with " @VID:PID" for another device. */
+/* One binding as the ini has it: "axis 1 100>-98", "button 4", "hat 0 up", with " @VID:PID" for another device
+ * (" @VID:PID/2": the second of those that share the id). */
 static void bind_str(const Bind *b, char *out, size_t n)
 {
-    char dev[16] = "";
-    if (b->vid || b->pid) snprintf(dev, sizeof dev, " @%04X:%04X", b->vid, b->pid);
+    char dev[24] = "";
+    if ((b->vid || b->pid) && b->twin) snprintf(dev, sizeof dev, " @%04X:%04X/%d", b->vid, b->pid, b->twin);
+    else if (b->vid || b->pid) snprintf(dev, sizeof dev, " @%04X:%04X", b->vid, b->pid);
     if (b->kind == K_AXIS && b->rest != b->full) snprintf(out, n, "axis %d %d>%d%s", b->n, b->rest, b->full, dev);
     else if (b->kind == K_AXIS) snprintf(out, n, "axis %d%s", b->n, dev);
     else if (b->kind == K_BUTTON) snprintf(out, n, "button %d%s", b->n, dev);
@@ -393,7 +400,7 @@ static Bind bind_parse(const char *t)
     char word[16] = "", dir[16] = "";
     const char *at = strchr(t, '@');
     int n = -1, rest = 0, full = 0;
-    unsigned v = 0, p = 0;
+    unsigned v = 0, p = 0, tw = 0;
     memset(&b, 0, sizeof b);
     if (sscanf(t, " %15s %d", word, &n) != 2 || n < 0 || n > 255) return b;
     if (!_stricmp(word, "button")) b.kind = K_BUTTON;
@@ -409,7 +416,11 @@ static Bind bind_parse(const char *t)
               : !_stricmp(dir, "down") ? SDL_HAT_DOWN : SDL_HAT_LEFT;
     }
     b.n = (short)n;
-    if (at && sscanf(at + 1, "%x:%x", &v, &p) == 2) { b.vid = (Uint16)v; b.pid = (Uint16)p; }
+    if (at && sscanf(at + 1, "%x:%x/%u", &v, &p, &tw) >= 2) {
+        b.vid = (Uint16)v;
+        b.pid = (Uint16)p;
+        b.twin = (unsigned char)(tw <= 255 ? tw : 0);
+    }
     return b;
 }
 
@@ -468,6 +479,8 @@ static SRWLOCK       s_lock = SRWLOCK_INIT;
 static int           s_started;
 static SDL_Joystick *s_joy;
 static SDL_JoystickID s_joy_id;
+static int           s_joy_ffb;         /* it takes force feedback */
+static int           s_twin;            /* its place among the devices with its VID:PID, from 1 */
 static Layout        s_L;
 static Sint16        s_rest[16];        /* each axis's first reading: the pedals' rest */
 static int           s_rest_known;
@@ -475,7 +488,7 @@ static Uint64        s_last_update, s_last_scan;
 
 /* Every other joystick that isn't a pad: USB pedals, shifters, handbrakes. Read only where a binding names one. */
 #define MAXDEV 8
-typedef struct { SDL_Joystick *j; SDL_JoystickID id; Uint16 vid, pid; int known; } Extra;
+typedef struct { SDL_Joystick *j; SDL_JoystickID id; Uint16 vid, pid; int known, ffb, twin, twins; } Extra;
 static Extra         s_ex[MAXDEV];
 
 /* Has it reported yet? Till then every axis reads exactly 0, which for a pedal is half way down. */
@@ -494,6 +507,7 @@ static SDL_JoystickID s_sim_id;
 static SDL_Joystick  *s_sim;
 static SDL_JoystickID s_sim2_id;        /* AM_WHEEL_SIM_PEDALS=1: pedals of their own */
 static SDL_Joystick  *s_sim2;
+static SDL_Joystick  *s_sim0;           /* AM_WHEEL_SIM_TWIN=1: another with the wheel's id, listed first */
 
 /* Force feedback */
 static SDL_Haptic   *s_hap;
@@ -555,6 +569,12 @@ static int skip_hook(unsigned int id)
     return is_wheel((SDL_JoystickID)id) != 0;
 }
 
+/* Does it take force feedback? The simulated wheel stands for one that does. */
+static int has_ffb(SDL_Joystick *j)
+{
+    return j && (j == s_sim || SDL_IsJoystickHaptic(j));
+}
+
 static void ffb_close_locked(void)
 {
     if (s_hap) SDL_CloseHaptic(s_hap);
@@ -610,6 +630,8 @@ static void open_locked(SDL_JoystickID id)
     s_joy = id == s_sim_id && s_sim ? s_sim : SDL_OpenJoystick(id);
     if (!s_joy) return;
     s_joy_id = id;
+    s_joy_ffb = has_ffb(s_joy);
+    s_twin = 1;                                             /* scan_locked numbers them */
     name = SDL_GetJoystickName(s_joy);
     is_logitech_wheel(vid, pid, &fam, &model);
     s_vid = vid;
@@ -636,10 +658,26 @@ static void open_locked(SDL_JoystickID id)
     fflush(stderr);
 }
 
+/* ids[i]'s place among the devices with its VID:PID, from 1; *of: how many there are. */
+static int twin_of(const SDL_JoystickID *ids, int n, int i, int *of)
+{
+    Uint16 vid = SDL_GetJoystickVendorForID(ids[i]), pid = SDL_GetJoystickProductForID(ids[i]);
+    int k, at = 0;
+    *of = 0;
+    for (k = 0; k < n; k++)
+        if (SDL_GetJoystickVendorForID(ids[k]) == vid && SDL_GetJoystickProductForID(ids[k]) == pid) {
+            ++*of;
+            if (k == i) at = *of;
+        }
+    return at;
+}
+
+static void ui_learn_stop(void);
+
 static void scan_locked(void)
 {
     SDL_JoystickID *ids;
-    int n = 0, i;
+    int n = 0, i, swapped = 0;
     if (s_joy && s_joy != s_sim && !SDL_JoystickConnected(s_joy)) {
         fprintf(stderr, "  [WHEEL] wheel disconnected\n");
         close_locked();
@@ -659,12 +697,15 @@ static void scan_locked(void)
         }
         if (best >= 0) open_locked(ids[best]);
     }
+again:
     for (i = 0; ids && i < n; i++) {
-        int k, slot = -1, have = s_joy && ids[i] == s_joy_id;
+        int k, slot = -1, have = s_joy && ids[i] == s_joy_id, of, at = twin_of(ids, n, i, &of);
         const char *nm;
+        if (have) s_twin = at;
         for (k = 0; k < MAXDEV; k++) {
             if (s_ex[k].j && s_ex[k].id == ids[i]) {
                 if (have) { SDL_CloseJoystick(s_ex[k].j); memset(&s_ex[k], 0, sizeof s_ex[k]); }   /* the wheel now */
+                else { s_ex[k].twin = at; s_ex[k].twins = of; }
                 have = 1;
             }
             if (!s_ex[k].j && slot < 0) slot = k;
@@ -674,11 +715,27 @@ static void scan_locked(void)
         s_ex[slot].id = ids[i];
         s_ex[slot].vid = SDL_GetJoystickVendorForID(ids[i]);
         s_ex[slot].pid = SDL_GetJoystickProductForID(ids[i]);
+        s_ex[slot].known = 0;
+        s_ex[slot].ffb = has_ffb(s_ex[slot].j);
+        s_ex[slot].twin = at;
+        s_ex[slot].twins = of;
         nm = SDL_GetJoystickName(s_ex[slot].j);
-        fprintf(stderr, "  [WHEEL] also connected: %s (%04X:%04X) axes %d buttons %d hats %d\n", nm ? nm : "?",
+        fprintf(stderr, "  [WHEEL] also connected: %s (%04X:%04X) axes %d buttons %d hats %d%s\n", nm ? nm : "?",
                 s_ex[slot].vid, s_ex[slot].pid, SDL_GetNumJoystickAxes(s_ex[slot].j),
-                SDL_GetNumJoystickButtons(s_ex[slot].j), SDL_GetNumJoystickHats(s_ex[slot].j));
+                SDL_GetNumJoystickButtons(s_ex[slot].j), SDL_GetNumJoystickHats(s_ex[slot].j),
+                s_ex[slot].ffb ? ", takes force feedback" : "");
     }
+    /* The wheel takes no force feedback, but another device with its id does: that one is the wheel. */
+    for (i = 0; s_joy && !s_joy_ffb && !swapped && i < MAXDEV; i++)
+        if (s_ex[i].j && s_ex[i].ffb && s_ex[i].vid == s_vid && s_ex[i].pid == s_pid) {
+            SDL_JoystickID id = s_ex[i].id;
+            fprintf(stderr, "  [WHEEL] %04X:%04X is there more than once: the one with force feedback is the wheel\n", s_vid, s_pid);
+            ui_learn_stop();
+            close_locked();
+            open_locked(id);
+            swapped = 1;                                    /* it leaves s_ex, and the other one goes there */
+            goto again;
+        }
     SDL_free(ids);
 }
 
@@ -686,7 +743,8 @@ static void scan_locked(void)
 
 /* AM_WHEEL_SIM=<file>: lines appended to the file move a virtual G27:
  *   steer <-1..1>   gas|brake|clutch <0..1>   btn <n> <0|1>   hat <0..15>
- *   axis <n> <-1..1>   paxis, pbtn: the same on AM_WHEEL_SIM_PEDALS' device
+ *   axis <n> <-1..1>   paxis, pbtn: the same on AM_WHEEL_SIM_PEDALS' device;
+ *                      taxis, tbtn: on AM_WHEEL_SIM_TWIN's
  *   gear <1-6|r|n>  (the H shifter: that gear's button down, the others up)
  * The pedals rest at +32767 and press towards -32768, as a G27's do. */
 static void sim_start_locked(void)
@@ -709,6 +767,15 @@ static void sim_start_locked(void)
             d.type = SDL_JOYSTICK_TYPE_UNKNOWN;
             d.name = "Simulated base (AM_WHEEL_SIM)";
         }
+    }
+    if (env_num("AM_WHEEL_SIM_TWIN", 0)) {      /* a Fanatec's two devices: the first takes no force feedback */
+        SDL_VirtualJoystickDesc t = d;
+        SDL_JoystickID id;
+        t.naxes = 12;
+        t.nbuttons = 63;
+        t.nhats = 4;
+        id = SDL_AttachVirtualJoystick(&t);
+        s_sim0 = id ? SDL_OpenJoystick(id) : NULL;
     }
     s_sim_id = SDL_AttachVirtualJoystick(&d);
     if (!s_sim_id || !(s_sim = SDL_OpenJoystick(s_sim_id))) {
@@ -769,6 +836,10 @@ static void sim_line(const char *l)
         SDL_SetJoystickVirtualAxis(s_sim2, n, (Sint16)(v * 32767));
     } else if (!strcmp(w, "pbtn") && s_sim2 && sscanf(l, "%*s %d %d", &n, &b) == 2) {
         SDL_SetJoystickVirtualButton(s_sim2, n, b != 0);
+    } else if (!strcmp(w, "taxis") && s_sim0 && sscanf(l, "%*s %d %lf", &n, &v) == 2) {   /* the wheel's twin */
+        SDL_SetJoystickVirtualAxis(s_sim0, n, (Sint16)(v * 32767));
+    } else if (!strcmp(w, "tbtn") && s_sim0 && sscanf(l, "%*s %d %d", &n, &b) == 2) {
+        SDL_SetJoystickVirtualButton(s_sim0, n, b != 0);
     } else if (!strcmp(w, "btn") && sscanf(l, "%*s %d %d", &n, &b) == 2) {
         SDL_SetJoystickVirtualButton(s_sim, n, b != 0);
     } else if (!strcmp(w, "hat") && sscanf(l, "%*s %d", &n) == 1) {
@@ -826,14 +897,19 @@ static double game_speed_kmh(void)
 /* The device a binding is on; NULL when it isn't connected. */
 static SDL_Joystick *bind_dev(const Bind *b, int *known)
 {
-    int i;
+    int i, own = b->vid == s_vid && b->pid == s_pid, twin = b->twin, pass;
     if (!b->vid && !b->pid) { *known = s_rest_known; return s_joy; }
-    for (i = 0; i < MAXDEV; i++)
-        if (s_ex[i].j && s_ex[i].vid == b->vid && s_ex[i].pid == b->pid) {
-            if (!s_ex[i].known) s_ex[i].known = reported(s_ex[i].j);
-            *known = s_ex[i].known;
-            return s_ex[i].j;
-        }
+    /* No number, from 1.1.3 or older: there the first in the list was the wheel, so with its id this is the second. */
+    if (!twin) twin = own ? 2 : 1;
+    for (pass = 0; pass < 2; pass++) {                      /* that one, else any with the id */
+        if (s_joy && own && (pass || s_twin == twin)) { *known = s_rest_known; return s_joy; }
+        for (i = 0; i < MAXDEV; i++)
+            if (s_ex[i].j && s_ex[i].vid == b->vid && s_ex[i].pid == b->pid && (pass || s_ex[i].twin == twin)) {
+                if (!s_ex[i].known) s_ex[i].known = reported(s_ex[i].j);
+                *known = s_ex[i].known;
+                return s_ex[i].j;
+            }
+    }
     return NULL;
 }
 
@@ -1400,6 +1476,7 @@ static SDL_Joystick *dev_at(int i, Bind *b)
     if (!s_ex[i - 1].j) return NULL;
     b->vid = s_ex[i - 1].vid;
     b->pid = s_ex[i - 1].pid;
+    b->twin = (unsigned char)(s_ex[i - 1].twins > 1 ? s_ex[i - 1].twin : 0);
     return s_ex[i - 1].j;
 }
 
@@ -1416,7 +1493,11 @@ static void snap_take(Snap *s, SDL_Joystick *j)
 
 static int same_input(const Bind *a, const Bind *b)
 {
-    return a->kind == b->kind && a->n == b->n && a->vid == b->vid && a->pid == b->pid;
+    int k;
+    SDL_Joystick *ja = bind_dev(a, &k), *jb = bind_dev(b, &k);
+    if (a->kind != b->kind || a->n != b->n) return 0;
+    if (ja || jb) return ja == jb;
+    return a->vid == b->vid && a->pid == b->pid && a->twin == b->twin;
 }
 
 /* Does another action's binding use the same input? Two pedals can share an axis, one each way. */
@@ -1454,6 +1535,8 @@ static int assign(int w, Bind b)
     s_learn.what = -1;
     return from;
 }
+
+static void ui_learn_stop(void) { s_learn.what = -1; }
 
 static short pct(double v) { return (short)(v * 100 + (v < 0 ? -0.5 : 0.5)); }
 
@@ -1569,9 +1652,11 @@ static int ui_get(int what, AmWheelBind *out)
                 out->n[n] = b->n;
                 out->dir[n] = b->hat == SDL_HAT_UP ? 0 : b->hat == SDL_HAT_RIGHT ? 1 : b->hat == SDL_HAT_DOWN ? 2 : 3;
                 if (b->vid || b->pid) {
-                    out->other[n] = -1;                     /* not connected */
-                    for (i = 0; i < MAXDEV; i++)
-                        if (s_ex[i].j && s_ex[i].vid == b->vid && s_ex[i].pid == b->pid) out->other[n] = i + 2;
+                    int known;
+                    SDL_Joystick *j = bind_dev(b, &known);
+                    out->other[n] = j && j == s_joy ? 0 : -1;   /* -1: not connected */
+                    for (i = 0; j && i < MAXDEV; i++)
+                        if (s_ex[i].j == j) out->other[n] = i + 2;
                 }
             }
             n++;
