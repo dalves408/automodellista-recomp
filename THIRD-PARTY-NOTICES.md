@@ -124,3 +124,9 @@ The audio decoders behind custom music (`src/am_music.c`): `external/dr_libs/dr_
 The 7z decoder `am_texture_download.exe` unpacks the hi-res texture pack with (Config's textures page;
 `tools/installer/texture_unpack.c`): `external/lzma`, from the LZMA SDK 25.01 by Igor Pavlov (https://www.7-zip.org/sdk.html).
 It is in the public domain: "LZMA SDK is written and placed in the public domain by Igor Pavlov." (`external/lzma/lzma-sdk.txt`)
+
+## SPIRV-Tools (Android builds)
+
+The shader optimizer for older graphics drivers (`src/vk/am_vk_opt.cpp`), built from the Android NDK's own copy
+(`sources/third_party/shaderc/third_party/spirv-tools`; https://github.com/KhronosGroup/SPIRV-Tools): Copyright
+The Khronos Group Inc. and contributors, under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).

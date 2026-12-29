@@ -582,10 +582,13 @@ ULONG am11_AddRef(void *obj)
     return (ULONG)__atomic_add_fetch(&o->refs, 1, __ATOMIC_ACQ_REL);
 }
 
+static uint32_t s_dead;         /* counts objects destroyed that a descriptor set may name (sets_reset) */
+
 static void destroy_res(void *p)
 {
     AmRes *r = (AmRes *)p;
     int i;
+    s_dead++;
     if (r->img) vkDestroyImage(am_vk.device, r->img, NULL);
     mem_free(&r->mem);
     am_vk_buffer_free(&r->stage);
@@ -601,6 +604,7 @@ static void destroy_res(void *p)
 static void destroy_view(void *p)
 {
     AmView *v = (AmView *)p;
+    s_dead++;
     if (v->iv) {
         am_vk_forget_view(v->iv);
         vkDestroyImageView(am_vk.device, v->iv, NULL);
@@ -618,6 +622,7 @@ static void destroy_shader(void *p)
 static void destroy_sampler(void *p)
 {
     AmSampler *s = (AmSampler *)p;
+    s_dead++;
     if (s->s) vkDestroySampler(am_vk.device, s->s, NULL);
     free(s);
 }
@@ -1207,34 +1212,51 @@ void am11_OMSetRenderTargets(AmDevice *d, UINT n, AmView *const *rtv, AmView *ds
 
 void am11_RSSetViewports(AmDevice *d, UINT n, const D3D11_VIEWPORT *v)
 {
+    VkViewport o = C.vp;
     (void)d;
     if (!n) return;
     C.vp.x = v->TopLeftX; C.vp.y = v->TopLeftY;
     C.vp.width = v->Width; C.vp.height = v->Height;
     C.vp.minDepth = v->MinDepth; C.vp.maxDepth = v->MaxDepth;
-    E.vp = 0;
+    if (memcmp(&o, &C.vp, sizeof o)) E.vp = 0;     /* here and below: the renderer sets everything for every draw */
 }
 
 void am11_RSSetScissorRects(AmDevice *d, UINT n, const D3D11_RECT *r)
 {
+    VkRect2D o = C.sc;
     (void)d;
     if (!n) return;
     C.sc.offset.x = r->left < 0 ? 0 : r->left;
     C.sc.offset.y = r->top < 0 ? 0 : r->top;
     C.sc.extent.width = r->right > C.sc.offset.x ? (uint32_t)(r->right - C.sc.offset.x) : 0;
     C.sc.extent.height = r->bottom > C.sc.offset.y ? (uint32_t)(r->bottom - C.sc.offset.y) : 0;
-    E.sc = 0;
+    if (memcmp(&o, &C.sc, sizeof o)) E.sc = 0;
 }
 
-void am11_RSSetState(AmDevice *d, AmRaster *s) { (void)d; hold(&C.rs, s); E.sc = 0; E.bias = 0; }
+void am11_RSSetState(AmDevice *d, AmRaster *s)
+{
+    (void)d;
+    if (C.rs == s) return;
+    if (!C.rs || !s || C.rs->scissor != s->scissor) E.sc = 0;
+    if (!C.rs || !s || C.rs->bias != s->bias || C.rs->bias_clamp != s->bias_clamp || C.rs->slope != s->slope) E.bias = 0;
+    hold(&C.rs, s);
+}
 void am11_OMSetBlendState(AmDevice *d, AmBlend *s, const FLOAT *f, UINT mask)
 {
+    float o[4];
     (void)d; (void)mask;
+    memcpy(o, C.bf, sizeof o);
     hold(&C.bs, s);
     if (f) memcpy(C.bf, f, sizeof C.bf); else C.bf[0] = C.bf[1] = C.bf[2] = C.bf[3] = 1.0f;
-    E.bf = 0;
+    if (memcmp(o, C.bf, sizeof o)) E.bf = 0;
 }
-void am11_OMSetDepthStencilState(AmDevice *d, AmDepth *s, UINT ref) { (void)d; hold(&C.ds, s); C.sref = ref; E.sref = 0; }
+void am11_OMSetDepthStencilState(AmDevice *d, AmDepth *s, UINT ref)
+{
+    (void)d;
+    hold(&C.ds, s);
+    if (C.sref != ref) E.sref = 0;
+    C.sref = ref;
+}
 void am11_SetShader(AmDevice *d, int pixel, AmShader *s) { (void)d; hold(&C.sh[pixel ? 1 : 0], s); }
 
 void am11_SetShaderResources(AmDevice *d, int pixel, UINT first, UINT n, AmView *const *v)
@@ -1331,7 +1353,10 @@ HRESULT am11_Map(AmDevice *d, AmRes *r, UINT sub, D3D11_MAP mode, UINT flags, D3
             r->ring_frame = am_vk.frame_count;
         }
         if (!r->rptr) return E_OUTOFMEMORY;
-        m->pData = r->rptr;
+        /* The caller writes the shadow and Unmap copies it to the ring. The
+         * other way round the shadow was read back from the ring, which is
+         * uncached memory: a sixth of the drawing thread on a phone. */
+        m->pData = r->shadow;
         m->RowPitch = m->DepthPitch = r->bd.ByteWidth;
         return S_OK;
     }
@@ -1366,7 +1391,7 @@ void am11_Unmap(AmDevice *d, AmRes *r, UINT sub)
 {
     (void)d; (void)sub;
     if (r && r->is_buffer && r->small && r->rptr)
-        memcpy(r->shadow, r->rptr, r->bd.ByteWidth);
+        memcpy(r->rptr, r->shadow, r->bd.ByteWidth);
 }
 
 void am11_UpdateSubresource(AmDevice *d, AmRes *r, UINT sub, const D3D11_BOX *box, const void *data, UINT pitch, UINT dpitch)
@@ -1564,14 +1589,24 @@ typedef struct {
     VkSampler    smp[2];
     VkBufferView tb;
 } SetKey;
-static struct { SetKey k; VkDescriptorSet s; int used; } s_sets[SET_CACHE];
+/* One table and pool for each frame in flight, kept from frame to frame (a race
+ * binds much the same all the time): the sets are made anew once a bound object
+ * has been destroyed, whose handle may come back as another's, or there are
+ * SET_KEEP of them. */
+#define SET_KEEP 1024
+typedef struct { SetKey k; VkDescriptorSet s; int used; } SetEntry;
+static SetEntry s_setcache[AM_VK_FRAMES][SET_CACHE];
+static uint32_t s_set_dead[AM_VK_FRAMES], s_set_n[AM_VK_FRAMES];
 
 static void sets_reset(void)
 {
     int f = (int)am_vk.frame, i;
+    if (s_set_dead[f] == s_dead && s_set_n[f] < SET_KEEP) return;
+    s_set_dead[f] = s_dead;
+    s_set_n[f] = 0;
     for (i = 0; i < s_pools[f].n; i++) vkResetDescriptorPool(am_vk.device, s_pools[f].p[i], 0);
     s_pools[f].cur = 0;
-    memset(s_sets, 0, sizeof s_sets);
+    memset(s_setcache[f], 0, sizeof s_setcache[f]);
 }
 
 static VkDescriptorSet set_alloc(void)
@@ -1634,6 +1669,7 @@ static uint32_t set_hash(const SetKey *k)
 static VkDescriptorSet bindings(uint32_t dyn[6])
 {
     static const int ubo_stage[6] = { 0, 0, 0, 0, 1, 1 }, ubo_slot[6] = { 0, 1, 2, 3, 0, 1 };
+    SetEntry *s_sets = s_setcache[am_vk.frame];
     SetKey k;
     int i;
     uint32_t h;
@@ -1665,6 +1701,10 @@ static VkDescriptorSet bindings(uint32_t dyn[6])
         k.tb = (v && v->buffer && v->res->nbk) ? texel_view(v->res, v->buf_fmt) : s_dummy_tbv;
     }
 
+    if (s_set_dead[am_vk.frame] != s_dead) {     /* destroyed within the frame */
+        memset(s_sets, 0, sizeof s_setcache[0]);
+        s_set_dead[am_vk.frame] = s_dead;
+    }
     h = set_hash(&k) & (SET_CACHE - 1);
     for (i = 0; i < 8; i++) {
         int s = (int)((h + (uint32_t)i) & (SET_CACHE - 1));
@@ -1680,6 +1720,7 @@ static VkDescriptorSet bindings(uint32_t dyn[6])
         static const uint32_t ubo_binding[6] = { 0, 1, 2, 3, 8, 9 };
         int n = 0;
         if (!set) return VK_NULL_HANDLE;
+        s_set_n[am_vk.frame]++;
         memset(w, 0, sizeof w);
         memset(ii, 0, sizeof ii);
         for (i = 0; i < 6; i++) {
@@ -2211,6 +2252,9 @@ HRESULT am11_Present(AmSwap *s, UINT sync, UINT flags)
         submit_now(1);
     } else submit_now(0);
     passes_frame();
+#ifdef __ANDROID__
+    { extern void am_vk_pipes_frame(unsigned made); am_vk_pipes_frame(s_pipes_made); }     /* am_vk_shader.c */
+#endif
     return S_OK;
 }
 

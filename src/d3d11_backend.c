@@ -994,6 +994,9 @@ typedef struct {
      * GPU copy of it was only ever cleared. */
     uint32_t gpu_frame, cpu_frame, guest_hash, hash_frame;
     int      hash_init;
+    uint32_t clears_since_flip;   /* these three: frame skipping (frame_skip) */
+    uint32_t fresh_run;           /* frames in a row that began by clearing it whole */
+    uint8_t  fresh, skipping;     /* this frame did; this frame's drawing into it is left out */
     uint32_t draws_since_flip;    /* 0 at a flip: cleared but never drawn -> don't show it */
     int      sampled;             /* ever read back as a texture: off-screen, never presented */
 } Target;
@@ -1038,6 +1041,41 @@ static void target_free(Target *t)
     if (t->dsv) ID3D11DepthStencilView_Release(t->dsv);
     if (t->ds_tex) ID3D11Texture2D_Release(t->ds_tex);
     memset(t, 0, sizeof *t);
+}
+
+/* ---- Frame skipping (AM_FRAMESKIP) ----------------------------------------
+ *
+ * The game moves on one step per frame, 60 a second: a device that draws 40
+ * plays it at two thirds of its speed. When drawing is what holds it up, every
+ * second frame's drawing is left out, or two of three where that is not enough:
+ * the game runs at its own speed and shows fewer pictures.
+ *
+ * Only surfaces that every frame clears whole before anything else are left
+ * out (the scene and the two flip buffers), so nothing is missing from the
+ * next frame. Whatever is drawn once and kept, or drawn into over several
+ * frames, is drawn. AM_FRAMESKIP: auto (Android's default), 0 (elsewhere the
+ * default), 1 (always, a test). */
+enum { FRESH_FRAMES = 30 };
+static int s_skip_now;                  /* the frame being drawn is left out */
+
+static int skip_batch(uint32_t color_va)
+{
+    int i;
+    if (!s_skip_now) return 0;
+    for (i = 0; i < MAX_TARGETS; i++)
+        if (s_targets[i].tex && s_targets[i].color_va == color_va) return s_targets[i].skipping;
+    return 0;
+}
+
+/* A clear of t: 1 if it is left out with the rest of its frame. */
+static int skip_clear(Target *t, int whole)
+{
+    if (whole && !t->clears_since_flip && !t->draws_since_flip) {
+        t->fresh = 1;
+        t->skipping = s_skip_now && t->fresh_run >= FRESH_FRAMES && t->w >= 640 && t->h >= 448;
+    }
+    t->clears_since_flip++;
+    return t->skipping;
 }
 
 static Target *target_find(uint32_t va)
@@ -1306,7 +1344,16 @@ static void scale_limit_load(const char *gpu)
     char *cut;
     snprintf(s_gpu_name, sizeof s_gpu_name, "%s", gpu ? gpu : "");
     if ((cut = strstr(s_gpu_name, ", Vulkan")) != NULL) *cut = 0;   /* Linux: the GPU, not the path we draw with */
-    if (!lim || !*lim || !on || strcmp(on, s_gpu_name)) return;
+    if (!lim || !*lim || !on || strcmp(on, s_gpu_name)) {
+#ifndef _WIN32
+        /* An Adreno 5xx draws 2x at a third of the pictures 1x gets: match display is 1x there. */
+        extern int am_vk_no_generic(void);      /* vk/am_vk.c: those GPUs */
+        if (!am_vk_no_generic()) return;
+        s_scale_limit = 1.0;
+        if (s_scale_match && s_scale > 1.0) InterlockedExchange(&s_want_scale, -1);
+#endif
+        return;
+    }
     s_scale_limit = atof(lim);
     if (s_scale_limit < 1.0 || s_scale_limit >= SCALE_TOP) { s_scale_limit = SCALE_TOP; return; }
     s_scale_limit = scale_step(s_scale_limit);
@@ -2503,6 +2550,8 @@ static void tex_upload_impl(TexEntry *e, const Nv2aTexture *t)
 
 static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
 {
+    static uint16_t s_tex_hint[1024];
+    uint16_t *hint;
     TexEntry *e = NULL;
     int i, free_slot = -1, lru = 0;
 
@@ -2512,7 +2561,14 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
 
     if (!t->width || !t->height || t->width > 4096 || t->height > 4096)
         return NULL;
-    for (i = 0; i < MAX_TEX; i++) {
+    /* where it was last time, before the whole table */
+    hint = &s_tex_hint[((t->offset >> 7) ^ (t->palette >> 6) ^ t->width) & 1023u];
+    {
+        TexEntry *c = &s_tex[*hint];
+        if (c->used && c->offset == t->offset && c->w == t->width && c->h == t->height
+            && c->color == t->color && c->pitch == t->pitch && c->palette == t->palette) e = c;
+    }
+    for (i = 0; !e && i < MAX_TEX; i++) {
         TexEntry *c = &s_tex[i];
         if (!c->used) { if (free_slot < 0) free_slot = i; continue; }
         if (c->offset == t->offset && c->w == t->width && c->h == t->height
@@ -2528,6 +2584,7 @@ static ID3D11ShaderResourceView *tex_get(const Nv2aTexture *t)
          * staggered by slot, so a static menu doesn't pay to re-hash every
          * background every frame (menus fell from 60 to 40 fps when it did). */
         int slot = (int)(e - s_tex);
+        *hint = (uint16_t)slot;
         /* Text is drawn from a glyph sheet the game fills in as it needs
          * letters. The sheet is bigger than TEX_FULL_HASH_MAX, so it only
          * ever got the sparse check, which steps over a newly drawn letter:
@@ -2802,10 +2859,11 @@ static void be_clear(const Nv2aSurface *s, const Nv2aRenderState *rs,
     t = target_get(s);
     if (!t) return;
     note_depth_range(rs);
-    note_present_candidate(t, s);
     full = (s->clear_x1 <= s->clear_x0 || s->clear_y1 <= s->clear_y0)   /* not given */
         || (s->clear_x0 == 0 && s->clear_y0 == 0
             && s->clear_x1 >= t->w && s->clear_y1 >= t->h);
+    if (skip_clear(t, full && (flags & 0xF0) == 0xF0)) return;
+    note_present_candidate(t, s);
     if (flags & 0xF0) {
         float c[4];
         c[0] = ((argb >> 16) & 0xFF) / 255.0f;
@@ -3125,6 +3183,12 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
                   | (c.hp_pad0 > 0.5f ? 0x200u : 0) | (rc.on[0] ? 0x400u : 0);
             ID3D11PixelShader *sp = rc.on[0] || state
                                   ? rc_ps_for((const uint32_t (*)[4])rc.st, rc.fin, state) : NULL;
+#ifndef _WIN32
+            if (!sp) {              /* a GPU that must not run the generic one: nothing until its own is ready */
+                extern int am_vk_no_generic(void);      /* vk/am_vk.c */
+                if (am_vk_no_generic()) return 0;
+            }
+#endif
             ID3D11DeviceContext_PSSetShader(s_ctx, sp ? sp : s_ps, NULL, 0);
         }
     }
@@ -4254,8 +4318,104 @@ static void resize_now(void)
     make_back_rtv();
 }
 
+#ifndef _WIN32
+static double skip_clock(clockid_t c)
+{
+    struct timespec ts;
+    clock_gettime(c, &ts);
+    return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+}
+#endif
+
+/* At every flip: whether the next frame is drawn. */
+static void frame_skip(void)
+{
+#ifndef _WIN32
+    extern int am_overlay_open(void);
+    extern double am_vk_blocked_ms(void);           /* vk/am_vk.c */
+    extern void xbox_VblankCredit(uint32_t event, int on);
+    static int mode = -1, on, slow, light, age, left, many, room = 6, room2 = 4;
+    static double run, last_cpu, last_blk, start, cost, before, off_until, off_at, one_at;
+    static unsigned flips, drawn;
+    double now = skip_clock(CLOCK_MONOTONIC), cpu = skip_clock(CLOCK_THREAD_CPUTIME_ID), blk = am_vk_blocked_ms(), fps;
+    int i, was = s_skip_now;
+
+    for (i = 0; i < MAX_TARGETS; i++) {
+        Target *t = &s_targets[i];
+        if (t->clears_since_flip || t->draws_since_flip) t->fresh_run = t->fresh ? t->fresh_run + 1 : 0;
+        t->clears_since_flip = 0; t->fresh = t->skipping = 0;
+    }
+    if (mode < 0) {
+        const char *e = getenv("AM_FRAMESKIP");
+#ifdef __ANDROID__
+        mode = 2;
+#else
+        mode = 0;
+#endif
+        if (e && *e) mode = e[0] == '0' ? 0 : e[0] == '1' ? 1 : 2;
+    }
+    if (!mode) return;
+    if (!was) {                                     /* what a drawn frame costs this thread */
+        cost += cpu - last_cpu;
+        /* the GPU's share, unless a lower render scale can still help it (scale_watch) */
+        if (!s_scale_match || s_scale <= 1.0) cost += blk - last_blk;
+        drawn++;
+    }
+    last_cpu = cpu; last_blk = blk;
+    flips++;
+    if (am_overlay_open() || now - start > 1500.0) {   /* the menu, a pause, loading: start over */
+        if (on) xbox_VblankCredit(0x0021F98Cu, 0);
+        s_skip_now = on = slow = light = left = many = 0;
+        start = now; flips = drawn = 0; cost = 0.0;
+        return;
+    }
+    if (now - start >= 500.0) {
+        double each = drawn ? cost / drawn : 0.0;
+        fps = flips * 1000.0 / (now - start);
+        if (mode == 1) on = 1;
+        else if (!on) {
+            slow = fps < 56.0 && each > 15.0 && now >= off_until ? slow + 1 : 0;
+            if (slow >= 2) {
+                on = 1; slow = light = age = many = 0; before = fps; run = 0.0;
+                /* Needed again right after it was turned off (a GPU that has room only because of it): longer each time. */
+                room = off_at > 0.0 && now - off_at < 5000.0 ? (room < 96 ? room * 2 : room) : 6;
+                fprintf(stderr, "[D3D11] frame skip on: %.0f fps, a frame takes %.1f ms to draw\n", fps, each);
+            }
+        } else {
+            /* Did it help? Asked once, in the first two seconds: later the scene is another one. */
+            light = each < 13.5 ? light + 1 : 0;
+            if (++age >= 2 && age <= 4) run += fps;
+            /* Still short of the game's speed with every second frame left out: two of three, until there is room. */
+            if (on == 1 && age > 4) {
+                many = fps < 56.0 ? many + 1 : 0;
+                if (many >= 2) {
+                    room2 = one_at > 0.0 && now - one_at < 4000.0 ? (room2 < 64 ? room2 * 2 : room2) : 4;
+                    on = 2; many = 0; fprintf(stderr, "[D3D11] frame skip: two of three, %.0f fps\n", fps);
+                }
+            } else if (on == 2) {
+                many = each < 19.0 ? many + 1 : 0;
+                if (many >= room2) { on = 1; many = 0; one_at = now; fprintf(stderr, "[D3D11] frame skip: every second, %.0f fps\n", fps); }
+            }
+            if (light >= room || (age == 4 && run / 3.0 < before * 1.05)) {
+                on = 0;
+                fprintf(stderr, "[D3D11] frame skip off: %.0f fps, a frame takes %.1f ms to draw%s\n", fps, each,
+                        light >= room ? "" : ", it did not help");
+                if (light < room) off_until = now + 8000.0;
+                off_at = now;
+                slow = light = 0;
+            }
+        }
+        start = now; flips = drawn = 0; cost = 0.0;
+    }
+    left = was ? left + 1 : 0;
+    s_skip_now = on && left < on;
+    xbox_VblankCredit(0x0021F98Cu, on != 0);     /* the game's steps are counted, not each held to the next vblank (its event) */
+#endif
+}
+
 static void be_flip(void)
 {
+    int i;
     if (!init()) return;
     {
         extern void am_hitch_flip_thread(void);
@@ -4272,6 +4432,13 @@ static void be_flip(void)
 #endif
     resize_now();
     if (!s_back_rtv) return;
+    i = s_skip_now;
+    frame_skip();
+    if (i && (!s_present || !s_present->draws_since_flip)) {      /* left out: the last picture stays */
+        for (i = 0; i < MAX_TARGETS; i++) s_targets[i].draws_since_flip = 0;
+        s_frame++;
+        return;
+    }
 
     /* A flip whose surface got no draws since the last flip would show a
      * cleared, empty frame: the occasional one-frame black flash seen in
@@ -4616,5 +4783,6 @@ void am_d3d11_register(void)
 {
     nv2a_backend_register(&s_backend);
     nv2a_backend_register_program(be_draw_program_timed);
+    nv2a_backend_register_skip(skip_batch);
     fprintf(stderr, "[D3D11] back end registered (AM_D3D11=1)\n");
 }

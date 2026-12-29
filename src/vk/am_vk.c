@@ -318,7 +318,12 @@ static int create_device(void)
     vkGetDeviceQueue(am_vk.device, am_vk.queue_family, 0, &am_vk.queue);
     {
         VkPipelineCacheCreateInfo pc = { VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+#ifdef __ANDROID__
+        extern void am_vk_pipes_load(VkPipelineCacheCreateInfo *ci);       /* am_vk_shader.c */
+        am_vk_pipes_load(&pc);
+#endif
         vkCreatePipelineCache(am_vk.device, &pc, NULL, &am_vk.pipeline_cache);
+        free((void *)pc.pInitialData);
     }
     LOG("using %s (Vulkan %u.%u.%u, driver %u.%u.%u): %s path%s", am_vk.props.deviceName,
         VKV(am_vk.props.apiVersion), VKV(am_vk.props.driverVersion),
@@ -372,6 +377,13 @@ static VkPresentModeKHR pick_present_mode(void)
  * another when it comes back. The next frame starts with a new surface and swap chain. */
 static int s_surface_lost;
 int am_vk_clip_distance(void) { return am_vk.feat_clip_distance; }
+
+/* Adreno 5xx: the back end's one shader for every combiner program is too much for the drivers of that time (0.331 of
+ * 2018 on an Adreno 506: a draw with it hangs the GPU). Draws wait for their own shader there. */
+int am_vk_no_generic(void)
+{
+    return am_vk.props.vendorID == 0x5143u && (am_vk.props.deviceID >> 24) == 5u;
+}
 void am_vk_surface_lost(void) { s_surface_lost = 1; }
 
 static int surface_again(void)
@@ -575,6 +587,9 @@ static uint64_t stat_now(void)
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
+static uint64_t s_blocked_ns;
+double am_vk_blocked_ms(void) { return (double)s_blocked_ns / 1e6; }     /* since the start */
+
 void am_vk_stat(int which, uint64_t ns)
 {
     static const char *const names[AM_VK_STAT_N] = { "frame fence", "acquire", "present", "readback", "submit" };
@@ -583,6 +598,7 @@ void am_vk_stat(int which, uint64_t ns)
     static unsigned n[AM_VK_STAT_N];
     uint64_t now;
     int i;
+    s_blocked_ns += ns;
     if (on < 0) { const char *e = getenv("AM_VK_STATS"); on = e && *e == '1'; }
     if (!on) return;
     sum[which] += ns; n[which]++;

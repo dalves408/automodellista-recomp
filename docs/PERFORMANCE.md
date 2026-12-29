@@ -258,3 +258,19 @@ there, as below.
 
 Keep: `RECOMP_GUEST_CPUS=0` (CRI's ADX needs one guest core) and the dispatch
 gate (the USB fix).
+
+## A slow phone (Moto G5 Plus, 2026-12-28)
+
+Snapdragon 625 (eight Cortex-A53, Adreno 506), 2 GB, 1080p. Suzuka, seven opponents, the race's first half minute,
+render scale 1. The game advances one step per frame, so under 60 it runs in slow motion.
+
+| | Steps a second at the start | Later in the lap |
+|---|---|---|
+| Before | 20-24 | not measured |
+| Constant buffers no longer read back from uncached memory, vertex columns, index runs | 29-31 | |
+| Every second frame's drawing left out, late steps not held to the next vblank | 47-52 | 60 |
+| Fewer repeated Vulkan commands, descriptor sets kept | 50-54 | 60 |
+| Two of three frames left out when needed, the point-in-triangle test native | 56-58 | 58-60, nothing left out |
+
+HD textures cost nothing there; render scale 2 holds about the same speed with 20-25 pictures a second, so match
+display is 1x on an Adreno 5xx. Its driver hangs on the generic combiner shader, so draws wait for their own.

@@ -14,6 +14,10 @@
 #include <sys/system_properties.h>
 #include <SDL3/SDL.h>
 #include <dirent.h>
+#include <dlfcn.h>
+#include <elf.h>
+#include <link.h>
+#include <sys/auxv.h>
 #include <sched.h>
 #include <jni.h>
 #include <android/log.h>
@@ -260,6 +264,64 @@ int am_android_pad_style(unsigned id)
     return r;
 }
 
+/* A function of the dynamic linker's own (__loader_*), which dlsym does not give an app. */
+static void *linker_sym(const char *name)
+{
+    uintptr_t base = (uintptr_t)getauxval(AT_BASE), bias, sym = 0, str = 0, len = 0, a;
+    const ElfW(Ehdr) *eh = (const ElfW(Ehdr) *)base;
+    const ElfW(Phdr) *ph;
+    const ElfW(Dyn) *d = NULL;
+    uintptr_t first = UINTPTR_MAX;
+    int i;
+    if (!base || memcmp(eh->e_ident, ELFMAG, SELFMAG)) return NULL;
+    ph = (const ElfW(Phdr) *)(base + eh->e_phoff);
+    for (i = 0; i < eh->e_phnum; i++)
+        if (ph[i].p_type == PT_LOAD && ph[i].p_vaddr - ph[i].p_offset < first) first = ph[i].p_vaddr - ph[i].p_offset;
+    bias = base - first;
+    for (i = 0; i < eh->e_phnum; i++)
+        if (ph[i].p_type == PT_DYNAMIC) d = (const ElfW(Dyn) *)(bias + ph[i].p_vaddr);
+    for (; d && d->d_tag != DT_NULL; d++) {
+        if (d->d_tag == DT_SYMTAB) sym = d->d_un.d_ptr;
+        if (d->d_tag == DT_STRTAB) str = d->d_un.d_ptr;
+        if (d->d_tag == DT_STRSZ) len = d->d_un.d_val;
+    }
+    if (!sym || str <= sym) return NULL;      /* the names follow the symbols: where the table ends */
+    if (sym < base) { sym += bias; str += bias; }
+    for (a = sym; a + sizeof(ElfW(Sym)) <= str; a += sizeof(ElfW(Sym))) {
+        const ElfW(Sym) *s = (const ElfW(Sym) *)a;
+        if (s->st_value && s->st_name < len && !strcmp((const char *)str + s->st_name, name)) return (void *)(bias + s->st_value);
+    }
+    return NULL;
+}
+
+/* Some custom Android builds for older phones (ro.treble.enabled=false; a Moto G5 Plus) have a Vulkan driver, but
+ * their Vulkan library asks for it by a name its search path does not reach, and finds no device. Loaded first by
+ * its full path, in that library's own namespace, it is found by that name. Before anything else calls
+ * the Vulkan library: it looks for the driver once. */
+static void vulkan_driver(void)
+{
+    static const char *const props[] = { "ro.hardware.vulkan", "ro.board.platform" };
+    void *(*ldopen)(const char *, int, const void *);
+    void *lib, *in = NULL;
+    char v[PROP_VALUE_MAX] = "", p[PROP_VALUE_MAX + 48];
+    int i;
+    __system_property_get("ro.treble.enabled", v);
+    if (strcmp(v, "false")) return;
+    if ((lib = dlopen("libvulkan.so", RTLD_NOW))) in = dlsym(lib, "vkGetInstanceProcAddr");
+    if (!in) return;
+    *(void **)&ldopen = linker_sym("__loader_dlopen");
+    for (i = 0; i < 2; i++) {
+        void *h = NULL;
+        v[0] = 0;
+        __system_property_get(props[i], v);
+        snprintf(p, sizeof p, "/vendor/lib64/hw/vulkan.%s.so", v);
+        if (!v[0] || access(p, R_OK)) continue;
+        if (ldopen) h = ldopen(p, RTLD_NOW, in);
+        ALOG("Vulkan driver %s: %s", p, h ? "loaded by its path" : ldopen ? dlerror() : "no way to load it");
+        return;
+    }
+}
+
 /* The screen's refresh rate while the game runs: 60, or AM_SCREEN_HZ (0: the device's own choice). */
 static void screen_rate(void)
 {
@@ -300,6 +362,7 @@ void am_android_boot(void)
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");   /* off the screen: the event thread and the sound stop, after am_overlay_background has paused the game */
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    vulkan_driver();                            /* before the window: SDL calls the Vulkan library for it */
     screen_rate();
     pick_game_core();
     cores_init();
@@ -324,4 +387,36 @@ void am_flush_wait(void)
         struct timespec t = { 0, g_xbox_vblank_hold ? 4000000 : 60000 };
         nanosleep(&t, NULL);
     }
+}
+
+/* The game's test of whether a point lies in a triangle, seen from above (0x00076010; cmake/Linux.cmake puts the call
+ * in): 1, 0, or -1 for the generated code to do it. The side of each edge the point is on, against the way the
+ * triangle winds; for a triangle without area, all three 0. Rounded where the game rounds: every result to float
+ * (R float), or under the control word a race runs with only what it stores, the area and the x distances (R double). */
+#define POINT_IN_TRI(name, R) \
+static int name(const float *p, const float *t) \
+{ \
+    const R z1 = (R)t[3] - p[2], z2 = (R)t[6] - p[2], z3 = (R)t[9] - p[2]; \
+    const float x1 = (float)((R)t[1] - p[0]), x2 = (float)((R)t[4] - p[0]), x3 = (float)((R)t[7] - p[0]); \
+    const float a = (float)(((R)t[7] - t[1]) * ((R)t[6] - t[3]) - ((R)t[4] - t[1]) * ((R)t[9] - t[3])); \
+    const R e1 = z1 * x2 - z2 * x1; \
+    R e2, e3; \
+    if (!(__builtin_fabs((double)a) < 1e18 && __builtin_fabs((double)e1) < 1e18)) return -1; \
+    if (a != 0.0f && (double)e1 * a < 0.0) return 0; \
+    e2 = z2 * x3 - z3 * x2; \
+    e3 = z3 * x1 - z1 * x3; \
+    if (!(__builtin_fabs((double)e2) < 1e18 && __builtin_fabs((double)e3) < 1e18)) return -1; \
+    if (a != 0.0f) return (double)e2 * a >= 0.0 && (double)e3 * a >= 0.0; \
+    return e1 == 0 && e2 == 0 && e3 == 0; \
+}
+POINT_IN_TRI(point_in_tri_f, float)
+POINT_IN_TRI(point_in_tri_d, double)
+
+int am_point_in_tri(uint32_t point, uint32_t tri, int single)
+{
+    extern ptrdiff_t xbox_GetMemoryOffset(void);
+    const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
+    if (((point | tri) & 3u) || *(const float *)(mem + 0x2BC708u) != 0.0f) return -1;
+    return single ? point_in_tri_f((const float *)(mem + point), (const float *)(mem + tri))
+                  : point_in_tri_d((const float *)(mem + point), (const float *)(mem + tri));
 }

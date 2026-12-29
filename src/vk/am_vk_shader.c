@@ -14,6 +14,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <pthread.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static SDL_InitState s_init;
 
@@ -26,7 +31,139 @@ static int glslang_up(void)
     return SDL_GetAtomicInt(&s_init.status) == SDL_INIT_STATUS_INITIALIZED;
 }
 
+#ifdef AM_SPV_OPT
+uint32_t *am_vk_spirv_opt(const uint32_t *w, size_t n, size_t *out_n);   /* am_vk_opt.cpp */
+
+/* On the 1.1 path only: the drivers old enough to need it. AM_SPV_OPT=0/1 (test setting). */
+static int spv_opt(void)
+{
+    const char *e = getenv("AM_SPV_OPT");
+    return e && *e ? *e != '0' : !am_vk.path13;
+}
+#endif
+
+#ifdef __ANDROID__
+/* Shaders compiled before, one file each in the app's own SaveData/shaders: on a phone one takes a tenth of a second
+ * or more, the first menu needs a dozen. Named after a hash of all that goes into one; the words are checked by a
+ * second hash. SPV_CACHE goes up when the compiler or its options change. AM_SHADER_CACHE=0: off. */
+#define SPV_CACHE 1u
+#define SPV_DIR   "SaveData/shaders"
+
+static uint64_t fnv(uint64_t h, const void *p, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    while (n--) { h ^= *b++; h *= 1099511628211ull; }
+    return h;
+}
+
+static int cache_on(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("AM_SHADER_CACHE");
+        mkdir("SaveData", 0700);
+        mkdir(SPV_DIR, 0700);
+        on = !(e && *e == '0');
+    }
+    return on;
+}
+
+/* A file of n bytes with a head that says what it is for and whether it is whole. */
+typedef struct { uint64_t key, sum; uint32_t n, pad; } CacheHead;
+
+static void *cache_read(const char *path, uint64_t key, size_t *n)
+{
+    CacheHead h;
+    void *p = NULL;
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fread(&h, sizeof h, 1, f) == 1 && h.key == key && h.n && h.n < (64u << 20) && (p = malloc(h.n))
+        && (fread(p, 1, h.n, f) != h.n || fnv(14695981039346656037ull, p, h.n) != h.sum)) { free(p); p = NULL; }
+    fclose(f);
+    if (p) *n = h.n;
+    return p;
+}
+
+static void cache_write(const char *path, uint64_t key, const void *p, size_t n)
+{
+    CacheHead h = { key, fnv(14695981039346656037ull, p, n), (uint32_t)n, 0 };
+    char tmp[300];
+    FILE *f;
+    int ok;
+    snprintf(tmp, sizeof tmp, "%s.%d", path, (int)gettid());
+    if (!(f = fopen(tmp, "wb"))) return;
+    ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(p, 1, n, f) == n;
+    if (fclose(f) || !ok || rename(tmp, path)) remove(tmp);
+}
+
+/* The driver's own pipeline cache, for this very driver. */
+static uint64_t pipe_key(void)
+{
+    uint64_t k = fnv(14695981039346656037ull, am_vk.props.pipelineCacheUUID, VK_UUID_SIZE);
+    uint32_t v[4] = { am_vk.props.vendorID, am_vk.props.deviceID, am_vk.props.driverVersion, SPV_CACHE };
+    return fnv(k, v, sizeof v);
+}
+
+void am_vk_pipes_load(VkPipelineCacheCreateInfo *ci)
+{
+    size_t n = 0;
+    ci->pInitialData = cache_on() ? cache_read(SPV_DIR "/pipelines", pipe_key(), &n) : NULL;
+    ci->initialDataSize = n;
+}
+
+static void *pipes_save(void *arg)
+{
+    size_t n = 0;
+    void *p;
+    (void)arg;
+    if (vkGetPipelineCacheData(am_vk.device, am_vk.pipeline_cache, &n, NULL) == VK_SUCCESS && n && (p = malloc(n))) {
+        if (vkGetPipelineCacheData(am_vk.device, am_vk.pipeline_cache, &n, p) == VK_SUCCESS)
+            cache_write(SPV_DIR "/pipelines", pipe_key(), p, n);
+        free(p);
+    }
+    return NULL;
+}
+
+/* Once a frame, with the number of pipelines made so far: saved when none has been added for five seconds. */
+void am_vk_pipes_frame(unsigned made)
+{
+    static unsigned saved, last, still;
+    pthread_t t;
+    if (made != last) { last = made; still = 0; return; }
+    if (made == saved || ++still < 300 || !cache_on()) return;
+    saved = made;
+    if (!pthread_create(&t, NULL, pipes_save, NULL)) pthread_detach(t);
+}
+#endif
+
+static uint32_t *compile_now(const char *src, size_t len, const char *name, const char *entry,
+                         VkShaderStageFlagBits stage, const unsigned shift[3], size_t *nwords, char **log);
+
 static uint32_t *compile(const char *src, size_t len, const char *name, const char *entry,
+                         VkShaderStageFlagBits stage, const unsigned shift[3], size_t *nwords, char **log)
+{
+#ifdef __ANDROID__
+    if (cache_on()) {
+        uint32_t v[6] = { SPV_CACHE, (uint32_t)stage, shift[0], shift[1], shift[2], 0 };
+        uint64_t k;
+        uint32_t *w;
+        size_t n = 0;
+        char path[96];
+#ifdef AM_SPV_OPT
+        v[5] = (uint32_t)spv_opt();
+#endif
+        k = fnv(fnv(fnv(14695981039346656037ull, v, sizeof v), entry, strlen(entry) + 1), src, len);
+        snprintf(path, sizeof path, SPV_DIR "/%016llx", (unsigned long long)k);
+        if (log) *log = NULL;
+        if ((w = (uint32_t *)cache_read(path, k, &n))) { *nwords = n / 4; return w; }
+        if ((w = compile_now(src, len, name, entry, stage, shift, nwords, log))) cache_write(path, k, w, *nwords * 4);
+        return w;
+    }
+#endif
+    return compile_now(src, len, name, entry, stage, shift, nwords, log);
+}
+
+static uint32_t *compile_now(const char *src, size_t len, const char *name, const char *entry,
                          VkShaderStageFlagBits stage, const unsigned shift[3], size_t *nwords, char **log)
 {
     glslang_input_t in;
@@ -93,6 +230,12 @@ static uint32_t *compile(const char *src, size_t len, const char *name, const ch
         if (out) {
             memcpy(out, glslang_program_SPIRV_get_ptr(prog), n * sizeof *out);
             *nwords = n;
+#ifdef AM_SPV_OPT
+            if (spv_opt()) {
+                uint32_t *o = am_vk_spirv_opt(out, n, &n);
+                if (o) { free(out); out = o; *nwords = n; }
+            }
+#endif
         }
     }
     glslang_program_delete(prog);

@@ -316,6 +316,7 @@ For checking smoothness at 60 fps (`docs/PERFORMANCE.md`, "Frame pacing"):
 | `AM_PACE_LOG=1` | Each second: display refreshes, frames shown, repeats and drops (`[PACE]` lines), and every slow frame (`[PACE] hitch`). |
 | `AM_HITCH_PROFILE=1` | With `AM_PACE_LOG`, where the game, GPU model and vblank clock threads were during each frame of 60 ms or more (`[HITCH]` lines). |
 | `AM_ASYNC_SHADERS=0` | Compiles new shaders on the GPU model's thread again (a 100-200 ms hitch each). |
+| `AM_FRAMESKIP=0` / `auto` / `1` | Leaves drawing out when the device can't draw every frame, so the game keeps its speed: never (default on a PC), when needed (default on Android), every second frame (test). |
 | `AM_LOG_ASYNC=0` | Writes the log file from the thread that logs again (a slow disk write stalls that thread). |
 
 For reporting a picture glitch:
