@@ -5,8 +5,8 @@
 <h1 align="center">Auto Modellista Recomp</h1>
 
 <p align="center">
-  Capcom's cel-shaded racer from 2003, statically recompiled to run natively on Windows, Linux and the Steam Deck:<br>
-  widescreen, up to 4x resolution, System Link on your network, Xbox Live through Insignia, seven languages,<br>
+  Capcom's cel-shaded racer from 2003, statically recompiled to run natively on Windows, Linux, the Steam Deck and Android:<br>
+  widescreen, up to 5x resolution, System Link on your network, Xbox Live through Insignia, seven languages,<br>
   your own music in place of the game's, and racing wheels.
 </p>
 
@@ -15,6 +15,7 @@
   <a href="https://github.com/dalves408/automodellista-recomp/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/dalves408/automodellista-recomp/total?color=f2b01e"></a>
   <img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-5a3ea0">
   <img alt="Linux x86-64 and Steam Deck" src="https://img.shields.io/badge/Linux-x86--64%20%7C%20Steam%20Deck-5a3ea0">
+  <img alt="Android 10+ arm64" src="https://img.shields.io/badge/Android-10%2B%20arm64-5a3ea0">
   <a href="LICENSE"><img alt="License: GPL v3" src="https://img.shields.io/badge/license-GPL%20v3-2e8b57"></a>
   <a href="https://discord.gg/3PEbG27wYU"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white"></a>
 </p>
@@ -53,7 +54,14 @@ entries and a Steam shortcut; the AppImage in that
 folder then starts the game. It needs a 64-bit Linux from 2022 or newer with Vulkan, nothing else installed. More in
 [docs/linux-player.md](docs/linux-player.md).
 
-Or install it from [RecompLauncher](https://recomplauncher.com/game/automodellista-recomp): drop in your disc image and press Play. Or from
+**Android:** download `AutoModellista-Recomp-<version>-Android.apk` on the device and open it (Android asks you to allow
+installs from your browser or file app). It needs a 64-bit device with Android 10 or newer and Vulkan 1.1, and about
+3.5 GB free with the texture pack. At the first start it asks for your disc image (`.iso`), copies the game files and
+checks them; the image can go afterwards. Play with the on-screen buttons, which you can move, resize and hide, or
+with a controller. The gear opens the settings, whose **textures** page downloads the hi-res texture pack made for
+Android. Updates install over the old version and keep your saves; uninstalling the app deletes them.
+
+Or install the PC version from [RecompLauncher](https://recomplauncher.com/game/automodellista-recomp): drop in your disc image and press Play. Or from
 [Decomp Buddy](https://decompbuddy.com/games/auto-modellista-xbox), or by unpacking the portable
 `AutoModellista-Recomp-v<version>-Windows-x64.zip` yourself: the program is `automodellista_recomp.exe`, and the first
 time it starts it asks for your disc image or folder and copies the game files into a `game` folder beside it, each
@@ -78,14 +86,16 @@ newest one to a bug report.
 </table>
 
 - **Widescreen** at any shape (Hor+: more track at the sides, original proportions), or a full-screen 4:3.
-- **Render scale** matched to your display (or set from 1x to 4x), SMAA, anisotropic filtering, vsync, borderless fullscreen: every video setting
+- **Render scale** matched to your display (or set from 1x to 5x), SMAA, anisotropic filtering, vsync, borderless fullscreen: every video setting
   changes live from the F1 menu.
 - **Languages**: English, Spanish, French, German, Italian and Japanese from the game itself, and Portuguese
   (Brazil) as a custom add-on.
-- **System Link**: races between PCs on your network, a mode the game never had.
+- **System Link**: races on your network, a mode the game never had.
 - **Xbox Live** through [Insignia](https://insignia.live).
 - **Linux and Steam Deck**: a native build with its own Vulkan renderer, no Wine or Proton. One AppImage installs
   and plays the game; on a Steam Deck it also adds it to Game Mode ([guide](docs/linux-player.md)).
+- **Android**: phones, tablets and handhelds, with touch controls you can lay out yourself.
+- **System Link between all of them**: PCs, Steam Decks and Android devices on one network race each other.
 - **Racing wheels**: steering, pedals, paddles or an H shifter, the wheel's buttons and force feedback. Logitech
   wheels from the Driving Force to the G923 are set up out of the box; others, and separate USB pedals or
   shifters, step by step in the F1 menu
@@ -475,8 +485,15 @@ The main menu's **network** (the game's "Xbox Live") opens a choice:
 **Xbox Live** or **system link**.
 
 **Setting up Xbox Live.** Insignia knows a console by its own identity, so you
-bring your own console's. Nothing is built in or invented. Run
-`Setup Insignia.exe`, which sits next to the game:
+bring your own console's. Nothing is built in or invented. Open Insignia
+setup from the settings menu (F1, or the gear on a touch screen), page
+**xbox live**: it closes the game first. Or start it by itself:
+- Windows: `Setup Insignia.exe`, next to the game (also in the Start menu)
+- Linux: **Auto Modellista Insignia Setup** in the application menu, or the
+  AppImage with `--insignia`
+- Android: only from the settings menu (see below)
+
+On Windows and Linux it works like this:
 - **Import from another install...** takes a profile another recompiled port
   already set up, such as Halo 2's or Counter-Strike's `SaveData` folder with
   `Identity\` and `DiskConfig.bin`. Or do it by hand:
@@ -489,6 +506,14 @@ bring your own console's. Nothing is built in or invented. Run
      signs this console in, fetches the account, saves it and closes, in about
      a minute), or from a dump of your console's drive, a raw drive image or an
      xemu drive (`.qcow2`)
+
+**On Android**, copy your files to the device first. **Choose files** takes the
+EEPROM, the BIOS, the MCPX boot ROM and, if you have them, `hddinfo.txt`,
+`DiskConfig.bin` or a drive dump, together and in any order. **Choose a folder**
+takes the `SaveData` folder of a Windows or Linux install where Insignia is set
+up already. **Recover account from Insignia** is step 4.
+
+On every system:
 - Nothing is saved, and the game sends nothing to Insignia, until the
   identity is verified. The game then reads it from `SaveData\Identity\` and
   the account from `SaveData\DiskConfig.bin`.
@@ -498,8 +523,9 @@ bring your own console's. Nothing is built in or invented. Run
   the account record is stale: recover it from Insignia (step 4). A recovered
   record is signed with your console's hard-drive key, so one recovered in
   another port's Insignia Setup and imported here works too.
-- Saves made before your title keys were added won't load afterwards ("Unable
-  to load"): they were signed with the default key.
+- Saves made before you set this up still load, and get your console's
+  signature the next time the game saves. The other way round they don't: a save
+  made with a console identity needs that identity ("Unable to load" without it).
 
 <table>
   <tr>
@@ -549,6 +575,15 @@ and the left one the brake, both analog, and A and X shift up and down. It works
 car handlings, changes at once and leaves the menus, the keyboard and a racing wheel as they are. The default, *shift
 gears* (`shift`), is the game's own.
 
+**Gyro steering.** Tilt the controller, phone, tablet or handheld like a steering wheel to steer. **gyro steering** (F1
+menu or Config, *controls* page; `AM_GYRO=off|on|reversed`) turns it on, **gyro sensitivity**
+(`AM_GYRO_SENS=1`..`10`, default 5) sets how much tilt gives full lock, from 70 degrees at 1 to 15 at 10, and **gyro dead
+zone** (`AM_GYRO_DEADZONE=0`..`5` degrees, default 1) what is ignored in the middle. In the game's F1 menu a live test
+beside these settings shows your tilt, the steering it gives and how each change moves the limits. Level is straight
+ahead, so nothing needs centring; it steers only in a race, and the stick still works. It needs motion sensors:
+PlayStation 4 and 5, Switch Pro and Joy-Con controllers have them, Xbox controllers do not. On Android the device's own
+sensors are used when the controller has none.
+
 **Button symbols.** The buttons the game's screens show (and the F1 menu) follow the device used last: Xbox, PlayStation
 (✕ ○ △ □, with the PS3, PS4 or PS5 names for the rest) and Nintendo controllers get their own, the keyboard and racing
 wheels get your keys, and Android's on-screen controls the game's originals. **button symbols** (F1 menu or Config,
@@ -581,7 +616,7 @@ the game changes them).
 ## Releases
 
 ```powershell
-py -3 tools\installer\build_release.py --version 1.1.2
+py -3 tools\installer\build_release.py --version 1.1.3
 ```
 
 builds the programs and writes, to `tools\installer\Output` (each with a `.sha256`):
@@ -601,6 +636,10 @@ The Linux release comes from `scripts/linux/appimage/build_appimage.sh` (after `
 `src/am_version.h`: `AutoModellista-Recomp-<version>-x86_64.AppImage` with its `.zsync` (the AppImage's update
 information points at it, so release both), and `AutoModellista-Recomp-v<version>-Linux-x64.tar.gz`, the same folder
 for RecompLauncher.
+
+The Android release comes from `android/build_apk.sh` with the release key (`KEYSTORE`, `KEYSTORE_PASS`, `KEY_ALIAS`; the
+key is never in this repo): `AutoModellista-Recomp-<version>-Android.apk`. Without one it makes a debug-signed app, which a
+release cannot update.
 
 The texture pack's download parts come from `py -3 tools\installer\build_texture_pack.py --revision <n>` (7z parts
 under 2 GB, in `out\texture-release`); they go on the `textures-<n>` release, and both installers also use parts

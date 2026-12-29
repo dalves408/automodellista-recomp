@@ -702,7 +702,7 @@ static int fc_match(const char *pattern, char *file, size_t fn, int *index, char
     *b++ = 0;
     snprintf(family, famn, "%s", buf);
     snprintf(file, fn, "%s", a);
-    *index = atoi(b);
+    *index = atoi(b) & 0xFFFF;                  /* above that: a variable font's named instance */
     return file[0] != 0;
 #endif
 }
@@ -816,8 +816,14 @@ static void fallbacks(void)
     for (i = 0; i < 4; i++) {
         char file[1024], fam[256];
         int idx, k, dup = 0;
-        FontFile *f;
-        if (!fc_match(pats[i], file, sizeof file, &idx, fam, sizeof fam) || !(f = load_file(file, idx))) continue;
+        FontFile *f = NULL;
+        if (fc_match(pats[i], file, sizeof file, &idx, fam, sizeof fam)) f = load_file(file, idx);
+        if (!f) {       /* Fedora's Noto CJK is a variable font with CFF2 outlines, which stb_truetype cannot draw */
+            char tt[128];
+            snprintf(tt, sizeof tt, "%s:fontformat=TrueType:variable=false", pats[i]);
+            if (fc_match(tt, file, sizeof file, &idx, fam, sizeof fam)) f = load_file(file, idx);
+        }
+        if (!f) continue;
         for (k = 0; k < s_nfallback; k++) if (s_fallback[k] == f) dup = 1;
         if (!dup) s_fallback[s_nfallback++] = f;
     }

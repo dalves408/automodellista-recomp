@@ -48,6 +48,29 @@ static void cfg_play(void)
     _exit(1);
 }
 
+/* The XBOX LIVE page: Setup Insignia, beside this program. */
+static void cfg_insignia(void)
+{
+    char dir[PATH_MAX], exe[PATH_MAX + 32], *slash;
+    ssize_t n = readlink("/proc/self/exe", dir, sizeof dir - 1);
+    if (n <= 0) return;
+    dir[n] = 0;
+    slash = strrchr(dir, '/');
+    if (slash) *slash = 0;
+    snprintf(exe, sizeof exe, "%s/setup_insignia", dir);
+    if (access(exe, X_OK) != 0) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Auto Modellista Config",
+                                 "setup_insignia was not found next to Config.", s_win);
+        return;
+    }
+    am_texjob_shutdown();              /* a texture download stops (what came is kept) */
+    SDL_DestroyWindow(s_win);          /* setup takes the screen; this program ends */
+    SDL_Quit();
+    if (chdir(dir) != 0) _exit(1);
+    execl(exe, exe, (char *)NULL);
+    _exit(1);
+}
+
 /* The Win32 virtual key the menu expects for an SDL key (am_config.c names them). */
 static int sdl_vk(SDL_Keycode k, SDL_Scancode sc)
 {
@@ -230,6 +253,7 @@ int main(int argc, char **argv)
     host.play = cfg_play;
     host.tex_info = am_texjob_info;
     host.tex_go = am_texjob_go;
+    host.insignia = cfg_insignia;
     am_texjob_init();
     am_menu_init(&host);
     while (!s_quit) {

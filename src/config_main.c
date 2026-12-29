@@ -36,6 +36,28 @@ static void cfg_play(void)
                     "Auto Modellista Config", MB_OK | MB_ICONWARNING);
 }
 
+/* The XBOX LIVE page: Setup Insignia.exe, beside this program. */
+static void cfg_insignia(void)
+{
+    char exe[MAX_PATH + 32], cmd[MAX_PATH + 40], dir[MAX_PATH], *slash;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    GetModuleFileNameA(NULL, dir, sizeof dir);
+    slash = strrchr(dir, '\\');
+    if (slash) *slash = 0;
+    snprintf(exe, sizeof exe, "%s\\Setup Insignia.exe", dir);
+    snprintf(cmd, sizeof cmd, "\"%s\"", exe);
+    memset(&si, 0, sizeof si);
+    si.cb = sizeof si;
+    if (CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        cfg_close();
+    } else
+        MessageBoxA(s_wnd, "Setup Insignia.exe was not found next to Config.exe.",
+                    "Auto Modellista Config", MB_OK | MB_ICONWARNING);
+}
+
 static void paint(HWND h)
 {
     PAINTSTRUCT ps;
@@ -113,6 +135,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     host.play = cfg_play;
     host.tex_info = am_texjob_info;
     host.tex_go = am_texjob_go;
+    host.insignia = cfg_insignia;
     am_texjob_init();
     am_menu_init(&host);
     memset(&wc, 0, sizeof wc);

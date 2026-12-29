@@ -78,7 +78,7 @@ Put songs in the `music` folder; see `music/README.md` for the names (the same a
   `sudo firewall-cmd --permanent --add-port=30740/udp && sudo firewall-cmd --reload`.
   Ubuntu with ufw: `sudo ufw allow 30740/udp`. SteamOS has no firewall by default.
 - **Xbox Live on Insignia** needs your own console's identity: run **Auto Modellista Insignia Setup**
-  (or the AppImage with `--insignia`), as on Windows. An identity already set up on Windows can be copied instead: the
+  (or the AppImage with `--insignia`, or the settings menu's **xbox live** page), as on Windows. An identity already set up on Windows can be copied instead: the
   `SaveData/Identity` folder and `SaveData/DiskConfig.bin`.
 
 ## Files

@@ -21,6 +21,7 @@ enum {
     OPT_TRIGGERS,
     OPT_SWAP,
     OPT_PROMPTS,
+    OPT_GYRO, OPT_GYRO_SENS, OPT_GYRO_DEAD,
     OPT_WHEEL,                        /* the WHEEL page, to OPT_COUNT-1 (am_wheel.c reads them) */
     OPT_WHEEL_LOCK, OPT_WHEEL_RANGE, OPT_WHEEL_FFB, OPT_WHEEL_GAME_DZ, OPT_WHEEL_DEADZONE, OPT_WHEEL_CURVE,
     OPT_WHEEL_PULSE, OPT_WHEEL_PEDALS, OPT_WHEEL_FORCES, OPT_WHEEL_SHAKE, OPT_WHEEL_CLUTCH, OPT_WHEEL_TYPE,
@@ -50,6 +51,8 @@ const char *am_ini_path(void);
 int  am_opt_get(int opt, int use_env);
 /* Write it to the ini. Returns 0 when the ini could not be written. */
 int  am_opt_set(int opt, int index);
+/* OPT_GYRO_SENS: the tilt for full lock, degrees. */
+extern const int am_gyro_full[10];
 
 /* ---- language -------------------------------------------------------------
  * The game holds its text in six languages (the European and Japanese

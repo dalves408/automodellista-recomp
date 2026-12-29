@@ -38,6 +38,7 @@
 #include "am_prompts.h"
 #include "am_ps2handling.h"
 #include "am_triggers.h"
+#include "am_gyro.h"
 #include "am_smaa.h"
 #include "am_texjob.h"
 #include "am_texpack.h"
@@ -87,6 +88,7 @@ static HWND s_game, s_hwnd;
 static volatile LONG s_mode, s_dirty, s_paused;
 static int s_quit_yes;
 static int s_restart;                         /* the quit prompt asks to restart (a new language) */
+static int s_setup;                           /* the quit prompt asks to leave for Insignia setup */
 static RECT s_quit_r[2];
 static int s_inited;
 #ifndef _WIN32
@@ -177,6 +179,13 @@ static void swap_buttons(int swap)
 #endif
 }
 
+/* The three tilt steering settings, as saved (or, at the start, from the environment too). */
+static void gyro_apply(int use_env)
+{
+    am_gyro_set(am_opt_get(OPT_GYRO, use_env), am_gyro_full[am_opt_get(OPT_GYRO_SENS, use_env)],
+                am_opt_get(OPT_GYRO_DEAD, use_env));
+}
+
 static void host_apply(int opt, int index)
 {
     switch (opt) {
@@ -199,6 +208,7 @@ static void host_apply(int opt, int index)
     case OPT_TRIGGERS: am_triggers_set(index != 0); break;
     case OPT_SWAP: swap_buttons(index); break;
     case OPT_PROMPTS: am_prompts_choice(index); break;
+    case OPT_GYRO: case OPT_GYRO_SENS: case OPT_GYRO_DEAD: gyro_apply(0); break;
     default:
         if (opt > OPT_WHEEL && opt < OPT_COUNT) {   /* the wheel reads its settings from the environment */
             _putenv_s(am_options[opt].key, am_options[opt].ini[index]);
@@ -233,7 +243,7 @@ static void close_menu(void)
         open_mode(MODE_QUIT);
         return;
     }
-    s_restart = 0;
+    s_restart = s_setup = 0;
     InterlockedExchange(&s_mode, MODE_NONE);   /* the overlay's timer hides the window */
     pause_set(0);
     fprintf(stderr, "[MENU] closed\n");
@@ -322,16 +332,60 @@ static void restart_now(void)
 }
 #endif
 
+/* The XBOX LIVE page: Setup Insignia, which is beside this program, in the game's place. The game reads the identity
+ * at its start and holds the drive's file, so the two never run together. */
+static void insignia_now(void)
+{
+#ifdef __ANDROID__
+    extern void am_android_insignia(void);
+    am_log_drain();
+    am_android_insignia();                      /* ends this process */
+    for (;;) Sleep(1000);
+#elif defined(_WIN32)
+    WCHAR exe[MAX_PATH + 32], cmd[MAX_PATH + 40], *sl;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    am_d3d11_release();
+    ZeroMemory(&si, sizeof si);
+    si.cb = sizeof si;
+    if (GetModuleFileNameW(NULL, exe, MAX_PATH) && (sl = wcsrchr(exe, L'\\')) != NULL) {
+        wcscpy_s(sl + 1, MAX_PATH + 32 - (size_t)(sl + 1 - exe), L"Setup Insignia.exe");
+        swprintf_s(cmd, MAX_PATH + 40, L"\"%s\"", exe);
+        if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        } else
+            fprintf(stderr, "[EXIT] Setup Insignia.exe did not start (%lu)\n", GetLastError());
+    }
+    quit_now();
+#else
+    char exe[4096], *sl;
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 32);
+    if (n > 0) {
+        exe[n] = 0;
+        if ((sl = strrchr(exe, '/')) != NULL) {
+            strcpy(sl + 1, "setup_insignia");
+            fprintf(stderr, "[EXIT] to Insignia setup\n");
+            am_log_drain();
+            execv(exe, (char *[]){ exe, NULL });
+        }
+    }
+    fprintf(stderr, "[EXIT] setup_insignia did not start: quitting\n");
+    quit_now();
+#endif
+}
+
 /* The prompt's yes: quit, or restart. */
 static void prompt_yes(void)
 {
+    if (s_setup) insignia_now();
     if (s_restart) restart_now(); else quit_now();
 }
 
 static void open_mode(int mode)
 {
     if (mode == MODE_SET && s_mode != MODE_SET) am_menu_reload();
-    if (mode == MODE_QUIT) s_quit_yes = s_restart;   /* restart: yes first */
+    if (mode == MODE_QUIT) s_quit_yes = s_restart || s_setup;   /* restart: yes first */
 #ifdef __ANDROID__
     am_touch_edit(mode == MODE_TOUCH);
 #endif
@@ -343,6 +397,7 @@ static void open_mode(int mode)
 }
 
 static void host_quit(void) { open_mode(MODE_QUIT); }
+static void host_insignia(void) { s_setup = 1; open_mode(MODE_QUIT); }
 
 /* The TEXTURES page: the download goes on while the game is played. Nothing is looked at before the page is first
  * opened (looking reads the pack's file list and every file's size). */
@@ -391,9 +446,9 @@ static void draw_quit(HDC dc, int w, int h, RECT *box)
     bw = am_px(&f, 520); bh = am_px(&f, 260);
     SetRect(box, (w - bw) / 2, (h - bh) / 2, (w + bw) / 2, (h + bh) / 2);
     am_ui_backdrop(dc, &f, box, &scr);
-    am_ui_tag(dc, &f, scr.left + am_px(&f, 20), scr.top - am_px(&f, 26), T(s_restart ? "language" : "quit"), 1, 1, 0, NULL);
+    am_ui_tag(dc, &f, scr.left + am_px(&f, 20), scr.top - am_px(&f, 26), T(s_setup ? "xbox live" : s_restart ? "language" : "quit"), 1, 1, 0, NULL);
     SetRect(&msg, scr.left, scr.top + am_px(&f, 30), scr.right, scr.top + am_px(&f, 80));
-    am_ui_text(dc, f.tag, AM_C_NAVY, &msg, T(s_restart ? "Restart now for the new language?" : "Quit Auto Modellista?"),
+    am_ui_text(dc, f.tag, AM_C_NAVY, &msg, T(s_setup ? "Quit to Insignia setup?" : s_restart ? "Restart now for the new language?" : "Quit Auto Modellista?"),
                DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     if (s_restart) {
         RECT sub;
@@ -1135,10 +1190,15 @@ void am_overlay_start(HWND game)
     host.tex_go = am_texjob_go;
     host.prompts = host_prompts;
     host.swapped = host_swapped;
+    host.insignia = host_insignia;
+    host.insignia_done = getenv("RECOMP_XBOX_EEPROM") != NULL;
     {
         extern const char *am_music_now(char *buf, size_t n);
         host.music_now = am_music_now;
         host.wheel_ui = am_wheel_ui;
+#ifdef AM_INPUT_SDL3
+        host.gyro_now = am_gyro_now;
+#endif
     }
 #ifdef __ANDROID__
     host.touch_edit = host_touch;
@@ -1151,6 +1211,7 @@ void am_overlay_start(HWND game)
     am_triggers_set(am_opt_get(OPT_TRIGGERS, 1) != 0);
     swap_buttons(am_opt_get(OPT_SWAP, 1));
     am_prompts_choice(am_opt_get(OPT_PROMPTS, 1));
+    gyro_apply(1);
     am_prompts_keys(&s_keys);
     xbox_executor_idle_hook = idle_pump;
     s_inited = 1;

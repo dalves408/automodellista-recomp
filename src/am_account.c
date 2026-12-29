@@ -490,6 +490,12 @@ static void finish(void)
 {
     if (s_mode != MODE_RECOVER) return;
     fprintf(stderr, "[ACCT] account recovery finished: result %d\n", s_result);
+    {   /* Android: an Activity's process has no exit code anyone gets, so the number goes into the file
+         * IdentityActivity.java named. */
+        const char *p = getenv("AM_ACCT_RESULT");
+        FILE *f = p && *p ? fopen(p, "w") : NULL;
+        if (f) { fprintf(f, "%d\n", s_result); fclose(f); }
+    }
     am_log_drain();
     TerminateProcess(GetCurrentProcess(), (UINT)s_result);
 }

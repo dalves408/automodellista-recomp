@@ -56,6 +56,11 @@ static const char *const SHAKE_INI[] = { "0", "25", "50", "75", "100" };
 static const char *const SHAKE_TXT[] = { "off", "25%", "50%", "75%", "100%" };
 static const char *const SWAP_INI[] = { "off", "ab", "xy", "both" };      /* the index: bit 0 A with B, bit 1 X with Y */
 static const char *const SWAP_TXT[] = { "off", "A-B", "X-Y", "A-B, X-Y" };
+static const char *const GYRO_INI[] = { "off", "on", "reversed" };
+static const char *const GSENS_INI[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" };
+const int am_gyro_full[10] = { 70, 60, 50, 42, 35, 30, 25, 21, 18, 15 };
+static const char *const GDEAD_INI[] = { "0", "1", "2", "3", "4", "5" };
+static const char *const GDEAD_TXT[] = { "off", "1" DEG, "2" DEG, "3" DEG, "4" DEG, "5" DEG };
 static const char *const TRIG_INI[] = { "shift", "drive" };
 static const char *const TRIG_TXT[] = { "shift gears", "gas and brake" };
 static const char *const PROMPT_INI[] = { "auto", "xbox", "playstation", "nintendo", "keyboard", "original" };
@@ -100,6 +105,12 @@ const AmOption am_options[OPT_COUNT] = {
       "Trades a controller's A with B, X with Y, or both, in the game and in this menu. The button symbols follow." },
     { "AM_PROMPTS", "button symbols", 6, 0, PROMPT_INI, PROMPT_TXT, AM_LIVE,
       "The buttons the game's screens show. Auto follows what you last used: a controller's own, or your keys for the keyboard and wheels." },
+    { "AM_GYRO", "gyro steering", 3, 0, GYRO_INI, GYRO_INI, AM_LIVE,
+      "Tilt the controller, phone or handheld like a steering wheel to steer in a race. It needs motion sensors; Xbox controllers have none." },
+    { "AM_GYRO_SENS", "gyro sensitivity", 10, 4, GSENS_INI, GSENS_INI, AM_LIVE,
+      "How little tilt gives full lock: 1 needs 70 degrees, 5 needs 35, 10 only 15." },
+    { "AM_GYRO_DEADZONE", "gyro dead zone", 6, 1, GDEAD_INI, GDEAD_TXT, AM_LIVE,
+      "Tilt this small does nothing, so the car runs straight in unsteady hands." },
     { "AM_WHEEL", "racing wheel", 2, 0, ON1_INI, ONOFF_TXT, AM_NEXT_START,
       "Logitech and other racing wheels drive the first controller, with force feedback." },
     { "AM_WHEEL_LOCK", "wheel rotation", 10, 8, LOCK_INI, LOCK_TXT, AM_LIVE,

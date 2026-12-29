@@ -89,6 +89,7 @@ set(GAME_SOURCES
     src/am_smaa.c           # AM_AA=smaa: SMAA on the presented frame (external/smaa)
     src/am_prompts.c        # button symbols of the controller or keyboard in use (AM_PROMPTS)
     src/am_triggers.c       # a controller's triggers as analog accelerator and brake (AM_TRIGGERS)
+    src/am_gyro.c           # steering by tilting the controller or the device (AM_GYRO)
     src/am_wheel.c          # racing wheels: steering, pedals, shifter, force feedback
     src/am_music.c          # custom music: the player's songs in place of the game's (music folder)
     src/am_music_dec.c      # its decoders (external/dr_libs, external/stb)

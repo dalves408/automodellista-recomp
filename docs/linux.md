@@ -48,7 +48,7 @@ critical sections, VirtualAlloc, files) on pthreads/mmap.
 | Config | `config_main.c` (Win32) | `src/linux/config_linux.c` (SDL3) | works |
 | Importer | `am_import.c` | `tools/installer/am_import_posix.c` (command line; `setup.sh` asks for the disc) | works |
 | Texture download | `texture_download.c` + Inno Setup | `scripts/linux/install-textures.sh` | works |
-| Insignia setup | `insignia_setup.c` (Win32) | `tools/insignia_setup/insignia_setup_linux.c` (SDL3) | see below |
+| Insignia setup | `insignia_setup.c` (Win32) | `tools/insignia_setup/insignia_setup_linux.c` (SDL3) | identity and accounts work with made-up console data; no real sign-in tried |
 | Crash names (dbghelp), profiler, hitch log | Windows | left out | - |
 
 A fix in the toolkit found here helps every POSIX host: a waiter could miss a `SetEvent`/`PulseEvent` that came

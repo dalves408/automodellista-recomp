@@ -1,6 +1,7 @@
 /*
  * am_menu.c -- see am_menu.h.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,11 +10,11 @@
 #include "am_lang.h"
 #include "am_ui.h"
 
-enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_WBUTTONS, PAGE_TEXTURES, PAGE_COUNT };
-static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "wheel buttons", "textures" };
+enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_WBUTTONS, PAGE_TEXTURES, PAGE_LIVE, PAGE_COUNT };
+static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "wheel buttons", "textures", "xbox live" };
 
 /* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, what
- * a controller's triggers do, the buttons swapped, the button symbols, the actions, "restore defaults". */
+ * a controller's triggers do, the buttons swapped, the button symbols, tilt steering, the actions, "restore defaults". */
 #define V_BTN1     OPT_VIDEO_COUNT
 #define V_BTN2     (OPT_VIDEO_COUNT + 1)
 #define V_COUNT    (OPT_VIDEO_COUNT + 2)
@@ -21,7 +22,10 @@ static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", 
 #define C_TRIGGERS 1
 #define C_SWAP     2
 #define C_PROMPTS  3
-#define C_ACTION0  4
+#define C_GYRO     4
+#define C_GYRO_SENS 5
+#define C_GYRO_DEAD 6
+#define C_ACTION0  7
 #define C_DEFAULTS (C_ACTION0 + am_action_count)
 #define C_TOUCH    (C_DEFAULTS + 1)             /* only where there are on-screen controls */
 #define C_COUNT    (C_DEFAULTS + 1 + (s_host.touch_edit != NULL))
@@ -72,12 +76,13 @@ static int wheel_opt(int row)
 }
 
 /* The CONTROLS page's settings; -1 another row. */
-static int controls_opt(int row) { return row == C_KEYBOARD ? OPT_KEYBOARD : row == C_TRIGGERS ? OPT_TRIGGERS : row == C_SWAP ? OPT_SWAP : row == C_PROMPTS ? OPT_PROMPTS : -1; }
+static int controls_opt(int row) { return row == C_KEYBOARD ? OPT_KEYBOARD : row == C_TRIGGERS ? OPT_TRIGGERS : row == C_SWAP ? OPT_SWAP : row == C_PROMPTS ? OPT_PROMPTS
+    : row >= C_GYRO && row <= C_GYRO_DEAD ? OPT_GYRO + row - C_GYRO : -1; }
 
 static int item_count(void)
 {
     return s_page == PAGE_VIDEO ? V_COUNT : s_page == PAGE_WHEEL ? wheel_rows(NULL) : s_page == PAGE_WBUTTONS ? B_COUNT
-         : s_page == PAGE_TEXTURES ? 1 : C_COUNT;
+         : s_page == PAGE_TEXTURES || s_page == PAGE_LIVE ? 1 : C_COUNT;
 }
 
 void am_menu_init(const AmMenuHost *host)
@@ -85,7 +90,7 @@ void am_menu_init(const AmMenuHost *host)
     int i;
     s_host = *host;
     for (i = s_pages = 0; i < PAGE_COUNT; i++)
-        if ((i != PAGE_WBUTTONS || s_host.wheel_ui) && (i != PAGE_TEXTURES || s_host.tex_info))
+        if ((i != PAGE_WBUTTONS || s_host.wheel_ui) && (i != PAGE_TEXTURES || s_host.tex_info) && (i != PAGE_LIVE || s_host.insignia))
             s_tab[s_pages++] = i;
     for (i = 0; i < OPT_COUNT; i++)
         s_start_val[i] = am_opt_get(i, s_host.in_game);
@@ -192,6 +197,12 @@ static int learn_key(int vk)
     return 1;
 }
 
+/* On one of the tilt steering rows: the live test stands where the right column's keys are. */
+static int gyro_page(void)
+{
+    return s_page == PAGE_CONTROLS && s_host.gyro_now && s_sel >= C_GYRO && s_sel <= C_GYRO_DEAD;
+}
+
 int am_menu_tick(void)
 {
     const AmWheelUi *u = wheel_ui();
@@ -199,6 +210,13 @@ int am_menu_tick(void)
     unsigned h = 0;
     double steer = 0;
     int r, from = -1, i, w = s_learn;
+    if (gyro_page()) {               /* the live test follows the hand */
+        static int was;
+        double deg = 0;
+        int now = s_host.gyro_now(&deg, &steer) ? 1 + ((int)(deg * 2 + 1000) << 10 | (int)(steer * 200 + 300)) : 0;
+        if (now != was) { was = now; return 1; }
+        return 0;
+    }
     if (!u) return 0;
     r = u->poll(&from);
     if (w >= 0) {
@@ -448,6 +466,7 @@ static void activate(void)
         } else learn_start(s_sel - B_ACTION0, 0);
         return;
     }
+    if (s_page == PAGE_LIVE) { s_host.insignia(); return; }
     if (s_page == PAGE_TEXTURES) {
         AmTexInfo t;
         memset(&t, 0, sizeof t);
@@ -512,7 +531,7 @@ static void sideways(int dir)
         int to = s_sel == B_DEVICE ? -1 : wb_beside(dir < 0 ? 1 : 2);
         if (s_sel == B_DEVICE) wheel_device(dir);
         else if (to >= 0) { s_sel = to; s_status[0] = 0; }
-    } else if (s_page == PAGE_TEXTURES)
+    } else if (s_page == PAGE_TEXTURES || s_page == PAGE_LIVE)
         return;
     else if (controls_opt(s_sel) >= 0)
         nudge(controls_opt(s_sel), dir);
@@ -570,7 +589,7 @@ void am_menu_pad(WORD pressed, WORD held)
     if (pressed & 0x1000) activate();
     if (pressed & 0x2000) { if (s_host.close) s_host.close(); return; }
     /* left/right repeat on a setting, after a short hold */
-    if ((held & 0x000C) && s_sel >= 0 && s_page != PAGE_TEXTURES && s_page != PAGE_WBUTTONS && !(s_page == PAGE_CONTROLS && controls_opt(s_sel) < 0)) {
+    if ((held & 0x000C) && s_sel >= 0 && s_page != PAGE_TEXTURES && s_page != PAGE_LIVE && s_page != PAGE_WBUTTONS && !(s_page == PAGE_CONTROLS && controls_opt(s_sel) < 0)) {
         int dir = (held & 0x0008) ? 1 : -1;
         if (repeat_dir != dir) { repeat_dir = dir; repeat_at = now + 380; }
         else if (now >= repeat_at) { sideways(dir); repeat_at = now + 140; }
@@ -641,7 +660,7 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
     {
         int opt = s_page == PAGE_VIDEO ? (item < OPT_VIDEO_COUNT ? item : -1)
                 : s_page == PAGE_WHEEL ? wheel_opt(item)
-                : s_page == PAGE_TEXTURES ? -1
+                : s_page == PAGE_TEXTURES || s_page == PAGE_LIVE ? -1
                 : controls_opt(item);
         if (opt >= 0) {
             if (msg == WM_RBUTTONDOWN || PtInRect(&s_prev_r[item], p)) nudge(opt, -1);
@@ -686,6 +705,11 @@ static void help_for(char *out, size_t n)
         else
             snprintf(out, n, T("%s. Enter or a click, then use it on the wheel. Right-click or Delete clears it."),
                      T(WB_NAME[s_sel - B_ACTION0]));
+        return;
+    }
+    if (s_page == PAGE_LIVE) {
+        snprintf(out, n, "%s", T(s_host.in_game ? "Closes the game and opens Insignia setup. Save your progress first."
+                                                : "Closes this window and opens Insignia setup."));
         return;
     }
     if (s_page == PAGE_TEXTURES) {
@@ -792,6 +816,33 @@ static void draw_wheel(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int 
     }
 }
 
+/* XBOX LIVE: what Insignia needs, and the button that opens its setup. */
+static void draw_live(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
+{
+    int x0 = s->left + am_px(f, 74), x1 = s->right - am_px(f, 74), y = s->top + am_px(f, 50);
+    RECT r;
+    SetRect(&r, x0, y, x1, y + am_px(f, 30));
+    am_ui_section(dc, f, &r, T("XBOX LIVE THROUGH INSIGNIA"));
+    y += am_px(f, 36);
+    SetRect(&r, x0, y, x1, y + am_px(f, 88));
+    am_ui_text(dc, f->small, AM_C_NAVY, &r,
+               T("Insignia brings the Xbox Live servers back. To sign in you need your own Xbox console's EEPROM, BIOS and "
+                 "MCPX boot ROM, and an account from insignia.live. System Link needs none of this."),
+               DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    y += am_px(f, 96);
+    if (s_host.in_game) {
+        SetRect(&r, x0, y, x0 + am_px(f, 420), y + am_px(f, 44));
+        am_ui_text(dc, f->small, AM_C_NAVY, &r, T(s_host.insignia_done ? "Your console's identity is set up." : "Not set up yet."),
+                   DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    }
+    y += am_px(f, 52);
+    SetRect(&r, x0, y, x0 + am_px(f, 330), y + am_px(f, 27));
+    s_item_r[0] = r;
+    SetRect(&s_prev_r[0], 0, 0, 0, 0);
+    SetRect(&s_next_r[0], 0, 0, 0, 0);
+    am_ui_button(dc, f, &r, T("insignia setup"), s_sel == 0, s_hover == 0 && s_sel != 0, s_sel == 0 ? rail_l : 0, rail_r);
+}
+
 /* TEXTURES: what the hi-res pack is, where it stands, a progress bar while it comes, one button. */
 static void draw_textures(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
 {
@@ -872,10 +923,158 @@ static const char *pad_button(const AmAction *a)
     return a->button;
 }
 
+/* ---- the live test of tilt steering ---- */
+
+#define RAD(d) ((d) / 57.29577951)
+
+/* A line through points, w wide, with round ends. */
+static void path(HDC dc, const POINT *p, int n, int w, COLORREF c)
+{
+    HPEN pen = CreatePen(PS_SOLID, w < 1 ? 1 : w, c);
+    HGDIOBJ op = SelectObject(dc, pen);
+    int i;
+    MoveToEx(dc, p[0].x, p[0].y, NULL);
+    for (i = 1; i < n; i++) LineTo(dc, p[i].x, p[i].y);
+    SelectObject(dc, op);
+    DeleteObject(pen);
+}
+
+static void shape(HDC dc, const POINT *p, int n, COLORREF fillc, COLORREF edge)
+{
+    HBRUSH b = CreateSolidBrush(fillc);
+    HPEN pen = CreatePen(PS_SOLID, 1, edge);
+    HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, pen);
+    Polygon(dc, p, n);
+    SelectObject(dc, ob); SelectObject(dc, op);
+    DeleteObject(b); DeleteObject(pen);
+}
+
+/* Part of the dial round the wheel, from a to b degrees off the top. */
+static void dial(HDC dc, int cx, int cy, int rad, double a, double b, int w, COLORREF c)
+{
+    POINT p[41];
+    int i;
+    for (i = 0; i <= 40; i++) {
+        double t = RAD(a + (b - a) * i / 40);
+        p[i].x = cx + (int)floor(rad * sin(t) + 0.5);
+        p[i].y = cy - (int)floor(rad * cos(t) + 0.5);
+    }
+    path(dc, p, 41, w, c);
+}
+
+/* A box in turned axes: from (x0,y0) to (x1,y1) about cx,cy, turned a degrees clockwise. */
+static void turned_box(HDC dc, int cx, int cy, double a, double x0, double y0, double x1, double y1, COLORREF c, COLORREF edge)
+{
+    double x[4] = { x0, x1, x1, x0 }, y[4] = { y0, y0, y1, y1 }, k = cos(RAD(a)), s = sin(RAD(a));
+    POINT p[4];
+    int i;
+    for (i = 0; i < 4; i++) {
+        p[i].x = cx + (int)floor(x[i] * k - y[i] * s + 0.5);
+        p[i].y = cy + (int)floor(x[i] * s + y[i] * k + 0.5);
+    }
+    shape(dc, p, 4, c, edge);
+}
+
+/* The wheel turns with the hand. The dial round it is the settings: dark the dead zone, gold up to full lock, so
+ * it closes in as the sensitivity goes up. Below, the steering that comes out and where the car would go. */
+static void draw_gyro(HDC dc, const AmFonts *f, int x0, int x1, int y0, int y1)
+{
+    const COLORREF RED = RGB(168, 48, 56), PALE = RGB(196, 202, 230), GOLD = AM_C_GOLD, NAVY = AM_C_NAVY;
+    double deg = 0, steer = 0, full = am_gyro_full[s_val[OPT_GYRO_SENS]], dead = s_val[OPT_GYRO_DEAD], show;
+    int live = s_host.gyro_now(&deg, &steer), on = s_val[OPT_GYRO] != 0;
+    int cx = (x0 + x1) / 2, cy, R = am_px(f, 66), D = am_px(f, 88), dw = am_px(f, 11), i, y;
+    char t[96];
+    RECT r;
+    POINT p[25];
+
+    SetRect(&r, x0, y0, x1, y0 + am_px(f, 29));
+    am_ui_section(dc, f, &r, T("GYRO TEST"));
+    {   /* a clean ground: the page's emblem is behind */
+        HBRUSH b = CreateSolidBrush(RGB(244, 245, 251));
+        HPEN pen = CreatePen(PS_INSIDEFRAME, am_px(f, 2), RGB(36, 62, 140));
+        HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, pen);
+        RoundRect(dc, x0, y0 + am_px(f, 30), x1, y1, am_px(f, 20), am_px(f, 20));
+        SelectObject(dc, ob); SelectObject(dc, op);
+        DeleteObject(b); DeleteObject(pen);
+    }
+    cy = y0 + am_px(f, 146);
+    if (dead > full - 1) dead = full - 1;
+
+    dial(dc, cx, cy, D, -80, 80, dw, PALE);
+    dial(dc, cx, cy, D, -full, full, dw, on ? GOLD : RGB(160, 166, 206));
+    if (dead > 0) dial(dc, cx, cy, D, -dead, dead, dw, NAVY);
+    show = deg < -80 ? -80 : deg > 80 ? 80 : deg;
+
+    {   /* the wheel */
+        HBRUSH none = CreateSolidBrush(RGB(244, 245, 251));
+        HPEN rim = CreatePen(PS_SOLID, am_px(f, 13), live ? RED : RGB(150, 154, 190));
+        HGDIOBJ ob = SelectObject(dc, none), op = SelectObject(dc, rim);
+        COLORREF c = live ? RED : RGB(150, 154, 190);
+        Ellipse(dc, cx - R, cy - R, cx + R, cy + R);
+        SelectObject(dc, ob); SelectObject(dc, op);
+        DeleteObject(none); DeleteObject(rim);
+        turned_box(dc, cx, cy, deg, -R, -am_px(f, 6), R, am_px(f, 6), c, c);
+        turned_box(dc, cx, cy, deg, -am_px(f, 6), 0, am_px(f, 6), R, c, c);
+        turned_box(dc, cx, cy, deg, -am_px(f, 15), -am_px(f, 13), am_px(f, 15), am_px(f, 13), c, c);
+        turned_box(dc, cx, cy, deg, -am_px(f, 5), -R - am_px(f, 7), am_px(f, 5), -R + am_px(f, 7), RGB(255, 255, 255), NAVY);
+    }
+    if (live) {   /* where on the dial the hand is */
+        double a = RAD(show);
+        for (i = 0; i < 3; i++) {
+            double w = i == 0 ? 0 : i == 1 ? -7.0 : 7.0, d = D + am_px(f, i ? 19 : 3);
+            p[i].x = cx + (int)(d * sin(a) + am_px(f, 1) * w * cos(a));
+            p[i].y = cy - (int)(d * cos(a) - am_px(f, 1) * w * sin(a));
+        }
+        shape(dc, p, 3, RED, NAVY);
+    }
+
+    y = cy + R + am_px(f, 14);
+    SetRect(&r, x0, y, x1, y + am_px(f, 22));
+    if (live) {
+        int d = (int)(fabs(deg) + 0.5), pc = (int)(fabs(steer) * 100 + 0.5);
+        snprintf(t, sizeof t, "%s %d\xC2\xB0    %s %d%%", T("tilt"), d, T("steering"), pc);
+    } else
+        snprintf(t, sizeof t, "%s", T(on ? "No motion sensors found." : "Turn gyro steering on to test it."));
+    am_ui_text(dc, f->key, NAVY, &r, t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+
+    {   /* the steering, full lock at the ends */
+        int bx0 = x0 + am_px(f, 40), bx1 = x1 - am_px(f, 40), w = (int)(steer * (bx1 - bx0) / 2);
+        HBRUSH bg = CreateSolidBrush(RGB(160, 166, 206)), fg = CreateSolidBrush(GOLD), mk = CreateSolidBrush(NAVY);
+        y += am_px(f, 25);
+        SetRect(&r, bx0, y, bx1, y + am_px(f, 9));
+        FillRect(dc, &r, bg);
+        SetRect(&r, w < 0 ? cx + w : cx, y, w < 0 ? cx : cx + w, y + am_px(f, 9));
+        FillRect(dc, &r, fg);
+        SetRect(&r, cx - 1, y - am_px(f, 2), cx + 1, y + am_px(f, 11));
+        FillRect(dc, &r, mk);
+        DeleteObject(bg); DeleteObject(fg); DeleteObject(mk);
+        y += am_px(f, 15);
+    }
+    {   /* the car from above, and its way ahead */
+        int cb = y1 - am_px(f, 27), side;
+        double len = cb - am_px(f, 22) - y, bend = steer * 1.35;
+        for (side = -1; side <= 1; side += 2) {
+            for (i = 0; i <= 24; i++) {
+                double l = len * i / 24, a = bend * i / 24, k = fabs(bend) < 0.01 ? 0 : bend / len;
+                double px = k == 0 ? 0 : (1 - cos(a)) / k, py = k == 0 ? l : sin(a) / k;
+                p[i].x = cx + (int)floor(px + side * am_px(f, 14) * cos(a) + 0.5);
+                p[i].y = cb - am_px(f, 20) - (int)floor(py - side * am_px(f, 14) * sin(a) + 0.5);
+            }
+            path(dc, p, 25, am_px(f, 3), live ? GOLD : PALE);
+        }
+        for (side = -1; side <= 1; side += 2) {
+            turned_box(dc, cx + side * am_px(f, 13), cb - am_px(f, 11), steer * 34, -am_px(f, 4), -am_px(f, 7), am_px(f, 4), am_px(f, 7), NAVY, NAVY);
+            turned_box(dc, cx + side * am_px(f, 13), cb + am_px(f, 13), 0, -am_px(f, 4), -am_px(f, 7), am_px(f, 4), am_px(f, 7), NAVY, NAVY);
+        }
+        turned_box(dc, cx, cb, 0, -am_px(f, 12), -am_px(f, 22), am_px(f, 12), am_px(f, 21), RED, NAVY);
+        turned_box(dc, cx, cb, 0, -am_px(f, 8), -am_px(f, 7), am_px(f, 8), am_px(f, 11), RGB(48, 56, 110), NAVY);
+    }
+}
+
 static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
 {
     int gap = am_px(f, 26), xl = s->left + am_px(f, 46), xr = s->right - am_px(f, 46);
-    int cw = (xr - xl - gap) / 2, top = s->top + am_px(f, 50), pitch = am_px(f, 33), rh = am_px(f, 29);
+    int cw = (xr - xl - gap) / 2, top = s->top + am_px(f, 48), pitch = am_px(f, 29), rh = am_px(f, 26);
     int col, y[2], sec_done[3] = { 0, 0, 0 };
     static const char *const SEC[3] = { "DRIVING", "CAR & CAMERA", "MENUS" };
     int i;
@@ -884,7 +1083,7 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
     am_ui_prompts(s_host.prompts ? s_host.prompts(1) : AM_P_ORIGINAL, s_val[OPT_SWAP]);   /* a controller's, beside the keys */
 
     /* the settings head the left column */
-    for (i = C_KEYBOARD; i <= C_PROMPTS; i++) {
+    for (i = C_KEYBOARD; i <= C_GYRO_DEAD; i++) {
         const AmOption *o = &am_options[controls_opt(i)];
         RECT row;
         char v[64];
@@ -899,7 +1098,12 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
         const AmAction *a = &am_actions[i];
         int it = C_ACTION0 + i, k, sel = s_sel == it, x;
         RECT row, lab;
-        col = a->section == AM_SEC_DRIVING ? 0 : 1;
+        if (a->section != AM_SEC_CAR && gyro_page()) {      /* the live test is there now */
+            SetRect(&s_item_r[it], 0, 0, 0, 0);
+            for (k = 0; k < AM_KEY_SLOTS; k++) SetRect(&s_slot_r[it][k], 0, 0, 0, 0);
+            continue;
+        }
+        col = a->section == AM_SEC_CAR ? 0 : 1;     /* under the settings; the rest on the right */
         x = col ? xl + cw + gap : xl;
         if (!sec_done[a->section]) {
             RECT h;
@@ -947,6 +1151,10 @@ static void draw_controls(HDC dc, const AmFonts *f, const RECT *s)
     {
         RECT b;
         int x = xl + cw + gap;
+        if (gyro_page()) {
+            y[1] = top + 13 * pitch;
+            draw_gyro(dc, f, x, x + cw, top, y[1]);
+        }
         y[1] += am_px(f, 4);
         SetRect(&b, x + cw / 4, y[1], x + cw - cw / 4, y[1] + rh);
         if (s_host.touch_edit) SetRect(&b, x + cw / 2 + am_px(f, 4), y[1], x + cw, y[1] + rh);
@@ -965,6 +1173,7 @@ void am_menu_draw(HDC dc, int w, int h)
     AmFonts f;
     RECT all, s, info;
     float sc = (float)w / 960.0f;
+    int below;
     int i, x;
     char help[260];
 
@@ -977,12 +1186,15 @@ void am_menu_draw(HDC dc, int w, int h)
     x = s.left + am_px(&f, 30);
     am_ui_tags_tight(&f, 0);
     am_ui_prompts(s_host.prompts ? s_host.prompts(0) : AM_P_ORIGINAL, s_host.swapped ? s_host.swapped() : 0);
+    below = 0;
     {                                             /* they leave room for "ok" and "back" at the end */
         int w = 0, room = s.right - am_px(&f, 64) - am_ui_legend_width(dc, &f, T("ok"), s_host.in_game ? T("back") : NULL) - x;
         for (i = 0; i < s_pages; i++) w += am_ui_tag_width(dc, &f, T(TAB_NAME[s_tab[i]]), s_tab[i] == s_page) + am_px(&f, 6);
         if (w > room) {
             x -= am_px(&f, 14);
-            am_ui_tags_tight(&f, (w - room - am_px(&f, 14)) / s_pages + 1);
+            i = (w - room - am_px(&f, 14)) / s_pages + 1;
+            am_ui_tags_tight(&f, i);
+            below = i > am_px(&f, 22);            /* as narrow as they go and still too wide: "ok" and "back" under them */
         }
     }
     for (i = 0; i < s_pages; i++) {
@@ -991,7 +1203,7 @@ void am_menu_draw(HDC dc, int w, int h)
         x += am_ui_tag(dc, &f, x, y, T(TAB_NAME[s_tab[i]]), big, big, 0, &s_tab_r[i]) + am_px(&f, 6);
     }
     am_ui_tags_tight(&f, 0);
-    am_ui_legend(dc, &f, x + am_px(&f, 4), s.right - am_px(&f, 60), s.top + am_px(&f, 12), T("ok"), s_host.in_game ? T("back") : NULL);
+    am_ui_legend(dc, &f, below ? s.right : x + am_px(&f, 4), s.right - am_px(&f, 60), s.top + am_px(&f, below ? 32 : 12), T("ok"), s_host.in_game ? T("back") : NULL);
     if (s_host.music_now) {                       /* the song playing, above the panel's right end */
         char now[64], line[96];
         const char *m = s_host.music_now(now, sizeof now);
@@ -1007,6 +1219,7 @@ void am_menu_draw(HDC dc, int w, int h)
     else if (s_page == PAGE_WHEEL) draw_wheel(dc, &f, &s, all.left, all.right);
     else if (s_page == PAGE_WBUTTONS) draw_wbuttons(dc, &f, &s);
     else if (s_page == PAGE_TEXTURES) draw_textures(dc, &f, &s, all.left, all.right);
+    else if (s_page == PAGE_LIVE) draw_live(dc, &f, &s, all.left, all.right);
     else draw_controls(dc, &f, &s);
 
     SetRect(&info, s.left + am_px(&f, 60), s.bottom - am_px(&f, 82), s.right - am_px(&f, 60), s.bottom - am_px(&f, 16));

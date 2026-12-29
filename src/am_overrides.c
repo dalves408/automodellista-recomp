@@ -90,6 +90,34 @@ void sub_0017F4F8(void)
     g_esp += 4;                         /* ret (caller pops its argument) */
 }
 
+/* ── Saves from before a console identity ────────────────────────────────
+ *
+ * sub_00018810 loads a save file: 20 bytes of signature, then the data
+ * scrambled with it. The signature is made with the console's key for this
+ * title (XboxSignatureKey, its address at 0x2BC128), all zeros in a port
+ * without a console identity. So after Setup Insignia every older save had
+ * another console's signature and was refused (-8). Such a file is tried once
+ * more with the zero key; the game signs it with the console's own key the
+ * next time it saves. cdecl, five arguments. */
+extern void sub_00018810_gen(void);
+void sub_00018810(void)
+{
+    uint32_t esp0 = g_esp, frame[6], key[4], at, any = 0;
+    int i;
+    for (i = 0; i < 6; i++) frame[i] = MEM32(esp0 + 4 * i);
+    sub_00018810_gen();
+    if (g_eax != 0xFFFFFFF8u) return;
+    at = MEM32(0x2BC128u);
+    for (i = 0; i < 4; i++) any |= key[i] = MEM32(at + 4 * i);
+    if (!any) return;
+    for (i = 0; i < 4; i++) MEM32(at + 4 * i) = 0;
+    for (i = 0; i < 6; i++) MEM32(esp0 + 4 * i) = frame[i];
+    g_esp = esp0;
+    sub_00018810_gen();
+    for (i = 0; i < 4; i++) MEM32(at + 4 * i) = key[i];
+    if (g_eax != 0xFFFFFFF8u) fprintf(stderr, "[SAVE] a save from before the console identity was accepted\n");
+}
+
 /* ── The 3D projection builder (sub_001075D0): Hor+ culling ──────────────
  *
  * sub_001075D0(index, far, near, fov radians, aspect) builds a perspective

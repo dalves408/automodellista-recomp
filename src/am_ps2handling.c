@@ -138,9 +138,9 @@ static void trace(uint32_t c)
     static int s_on = -1, s_n;
     if (s_on < 0) { const char *e = getenv("AM_HANDLING_LOG"); s_on = e && *e == '1'; }
     if (s_on && ++s_n % 30 == 0)
-        fprintf(stderr, "[HANDLING] %s t=%d km/h %.1f gear %d rpm %.0f steer %.2f slip %.3f yaw %.3f vx %.2f vz %.2f ax %.2f az %.2f "
+        fprintf(stderr, "[HANDLING] %s t=%d km/h %.1f gear %d rpm %.0f steer %.2f of %.2f slip %.3f yaw %.3f vx %.2f vz %.2f ax %.2f az %.2f "
                 "G %.0f/%.0f D %.0f/%.0f S %.0f/%.0f drag %.0f pos %.1f,%.1f,%.1f\n", s_car ? "ps2" : "xbox", s_n, F(0x17C), B(0x120),
-                F(0x150), F(0x60C), F(0x254), F(0x23C), F(0x280), F(0x288), F(0x244), F(0x294), F(0x1AC), F(0x1B0),
+                F(0x150), F(0x60C), F(0x1F0), F(0x254), F(0x23C), F(0x280), F(0x288), F(0x244), F(0x294), F(0x1AC), F(0x1B0),
                 F(0x1B4), F(0x1B8), F(0x1BC), F(0x1C0), F(0x194), F(0x60), F(0x64), F(0x68));
 }
 

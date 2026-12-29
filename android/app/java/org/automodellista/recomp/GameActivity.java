@@ -45,6 +45,12 @@ public class GameActivity extends SDLActivity {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    /* The settings menu's XBOX LIVE page: Insignia setup, with the game closed. */
+    public void openInsignia() {
+        startActivity(new Intent(this, RestartActivity.class).putExtra("pid", android.os.Process.myPid())
+            .putExtra("insignia", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
     /* A Retroid handheld's "controller style": Xbox flips A with B and X with Y (1), Retro leaves them as marked (0). 1: Retro, 0: Xbox, -1: not known. */
     public int retroStyle() {
         try {

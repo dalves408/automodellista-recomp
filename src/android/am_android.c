@@ -381,6 +381,7 @@ JNIEXPORT void JNICALL Java_org_automodellista_recomp_TextureJob_nativeEnd(JNIEn
 
 void am_android_link_play(int on) { activity_call("setLinkPlay", on != 0); }
 void am_android_restart(void) { activity_call("restartSoon", -1); }
+void am_android_insignia(void) { activity_call("openInsignia", -1); }
 void am_android_quit(void) { activity_call("quitApp", -1); }
 
 void am_android_boot(void)

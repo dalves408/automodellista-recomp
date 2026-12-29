@@ -1,0 +1,384 @@
+# Xbox Live (Insignia), after fixes made for Halo 2's port: the console identity checked on every host, not only Windows;
+# DiskConfig.bin (the accounts) used on Linux and Android too; a closed handle's event body lets go of it (a freeze);
+# a search that finds nothing answers "no such file". Named to apply last.
+diff --git a/src/kernel/console_id.c b/src/kernel/console_id.c
+--- a/src/kernel/console_id.c
++++ b/src/kernel/console_id.c
+@@ -20,6 +20,8 @@
+ #include <windows.h>
+ #include <bcrypt.h>
+ #pragma comment(lib, "bcrypt.lib")
++#else
++#include "kernel.h"             /* xbox_XcHMAC (kernel_crypto.c, portable) */
+ #endif
+ 
+ static int s_done, s_have_eeprom, s_have_hdkey, s_verified;
+@@ -68,6 +70,13 @@
+     BCryptCloseAlgorithmProvider(alg, 0);
+     return st == 0;
+ }
++#else
++static int hmac_sha1(const uint8_t *key, unsigned klen, const uint8_t *d, unsigned n, uint8_t out[20])
++{
++    xbox_XcHMAC(key, klen, d, n, NULL, 0, out);
++    return 1;
++}
++#endif
+ 
+ static void rc4(const uint8_t *key, unsigned klen, uint8_t *d, unsigned n)
+ {
+@@ -101,9 +110,6 @@
+     memset(rkey, 0, sizeof rkey);
+     return 1;
+ }
+-#else
+-static int decrypt_section(const uint8_t key[16], uint8_t hd[16]) { (void)key; (void)hd; return 0; }
+-#endif
+ 
+ /* The EEPROM key: RECOMP_XBOX_EEPROM_KEY (hex) or RECOMP_XBOX_EEPROM_KEY_FILE
+  * (16 bytes, written by the title's Insignia Setup from the player's BIOS). */
+diff --git a/src/kernel/kernel.h b/src/kernel/kernel.h
+--- a/src/kernel/kernel.h
++++ b/src/kernel/kernel.h
+@@ -1101,6 +1101,9 @@
+ VOID    __stdcall xbox_XcRC4Key(PXBOX_RC4_CONTEXT Rc4Context, ULONG KeyLength, const UCHAR* Key);
+ VOID    __stdcall xbox_XcRC4Crypt(PXBOX_RC4_CONTEXT Rc4Context, ULONG Length, UCHAR* Data);
+ 
++#if !defined(_WIN32)
++void     xbox_disk_config_written(const char *host_path);  /* kernel_path.c: DiskConfig.bin follows Partition0.img */
++#endif
+ VOID    __stdcall xbox_XcHMAC(const UCHAR* Key, ULONG KeyLength, const UCHAR* Data1, ULONG Data1Length, const UCHAR* Data2, ULONG Data2Length, UCHAR* Digest);
+ 
+ ULONG   __stdcall xbox_XcPKGetKeyLen(PVOID PublicKey);
+diff --git a/src/kernel/kernel_bridge.c b/src/kernel/kernel_bridge.c
+--- a/src/kernel/kernel_bridge.c
++++ b/src/kernel/kernel_bridge.c
+@@ -611,6 +611,8 @@
+ 
+ static void ke_shadow_insert(uint32_t guest_va, HANDLE host);
+ static void ke_shadow_remove(uint32_t guest_va);
++static void ke_shadow_borrow(uint32_t guest_va, HANDLE host);
++static void ob_event_bodies_forget(uint32_t token);
+ 
+ static void thobj_lock(void)
+ {
+@@ -1055,6 +1057,7 @@
+ 
+     bridge_forget_async_handle(raw_handle);
+     thobj_detach_token(raw_handle);
++    ob_event_bodies_forget(raw_handle);
+ 
+     /* Close real handles but skip fake/synthetic ones */
+     if (raw_handle && raw_handle != 0xDEAD0001u && raw_handle != 0xBEEF0010u) {
+@@ -4281,6 +4284,7 @@
+     case 0xC0000022: g_eax = 5; break;          /* STATUS_ACCESS_DENIED → ERROR_ACCESS_DENIED */
+     case 0xC0000008: g_eax = 6; break;          /* STATUS_INVALID_HANDLE → ERROR_INVALID_HANDLE */
+     case 0xC0000017: g_eax = 8; break;          /* STATUS_NO_MEMORY → ERROR_NOT_ENOUGH_MEMORY */
++    case 0xC000000F: g_eax = 2; break;          /* STATUS_NO_SUCH_FILE: a search that found nothing */
+     case 0xC000000D: g_eax = 87; break;         /* STATUS_INVALID_PARAMETER → ERROR_INVALID_PARAMETER */
+     /* The informational and warning codes, which are not failures and must
+      * not fall through to the generic answer.
+@@ -5725,6 +5729,28 @@
+ }
+ 
+ /* ── ObReferenceObjectByHandle (ordinal 246) ─────────────── */
++/* The guest bodies handed out for host handles (see below), one per token. The
++ * handle stays the title's: it is borrowed here, never closed. */
++#define OB_EVENT_BODIES 128
++static struct { uint32_t token, body; HANDLE host; } s_ob_bodies[OB_EVENT_BODIES];
++
++/* The title closes a handle: its body must let go of it first. The number is
++ * free for the next host object from then on, so a body that kept it would
++ * signal -- or, when the token came back, close -- somebody else's object
++ * (Halo 2 froze that way after a content download). */
++static void ob_event_bodies_forget(uint32_t token)
++{
++    int i;
++
++    for (i = 0; i < OB_EVENT_BODIES; i++) {
++        if (s_ob_bodies[i].body && s_ob_bodies[i].token == token && s_ob_bodies[i].host) {
++            s_ob_bodies[i].host = NULL;
++            ke_shadow_borrow(s_ob_bodies[i].body, NULL);
++            return;
++        }
++    }
++}
++
+ static void bridge_ObReferenceObjectByHandle(void)
+ {
+     /* Xbox: NTSTATUS ObReferenceObjectByHandle(HANDLE Handle, PVOID ObjectType, PVOID* Object)
+@@ -5752,27 +5778,26 @@
+      * reused; a closed handle's token coming back with a new host event
+      * re-points it. */
+     {
+-        static struct { uint32_t token, body; HANDLE host; } objs[128];
+         HANDLE host = handle ? bridge_resolve_handle(handle) : NULL;
+         uint32_t body = 0;
+         int i, free_i = -1;
+         if (host) {
+-            for (i = 0; i < 128; i++) {
+-                if (objs[i].body && objs[i].token == handle) { body = objs[i].body; break; }
+-                if (!objs[i].body && free_i < 0) free_i = i;
++            for (i = 0; i < OB_EVENT_BODIES; i++) {
++                if (s_ob_bodies[i].body && s_ob_bodies[i].token == handle) { body = s_ob_bodies[i].body; break; }
++                if (!s_ob_bodies[i].body && free_i < 0) free_i = i;
+             }
+             if (!body && free_i >= 0 && (body = xbox_HeapAlloc(16, 16)) != 0) {
+                 BRIDGE_MEM32(body + 0) = 0x00040000u;      /* Type 0 (event), Size 4 dwords */
+                 BRIDGE_MEM32(body + 4) = 0;                /* SignalState */
+                 BRIDGE_MEM32(body + 8) = body + 8;         /* empty wait list */
+                 BRIDGE_MEM32(body + 12) = body + 8;
+-                objs[free_i].token = handle;
+-                objs[free_i].body = body;
++                s_ob_bodies[free_i].token = handle;
++                s_ob_bodies[free_i].body = body;
+                 i = free_i;
+             }
+-            if (body && objs[i].host != host) {
+-                objs[i].host = host;
+-                ke_shadow_insert(body, host);
++            if (body && s_ob_bodies[i].host != host) {
++                s_ob_bodies[i].host = host;
++                ke_shadow_borrow(body, host);
+             }
+         }
+         if (object_ptr) BRIDGE_MEM32(object_ptr) = body;
+@@ -8025,6 +8050,34 @@
+     CloseHandle(host);
+ }
+ 
++/* Point a guest object at a host handle that somebody else owns, or at none
++ * (host NULL). Unlike ke_shadow_insert, no handle is ever closed here. */
++static void ke_shadow_borrow(uint32_t guest_va, HANDLE host)
++{
++    uint32_t i, slot = KE_SHADOW_SIZE;
++
++    if (!guest_va)
++        return;
++    ke_shadow_init();
++    EnterCriticalSection(&g_ke_shadow_cs);
++    for (i = 0; i < KE_SHADOW_SIZE; i++) {
++        if (g_ke_shadow[i].in_use && g_ke_shadow[i].guest_va == guest_va) {
++            slot = i;
++            break;
++        }
++        if (!g_ke_shadow[i].in_use && slot == KE_SHADOW_SIZE)
++            slot = i;
++    }
++    if (slot < KE_SHADOW_SIZE) {
++        g_ke_shadow[slot].guest_va    = guest_va;
++        g_ke_shadow[slot].host_handle = host;
++        g_ke_shadow[slot].in_use      = 1;
++    } else {
++        fprintf(stderr, "  [KERNEL] Ke shadow table full; dropping VA 0x%08X\n", guest_va);
++    }
++    LeaveCriticalSection(&g_ke_shadow_cs);
++}
++
+ /* Look up the host HANDLE for a guest object VA. Returns NULL if not found. */
+ static HANDLE ke_shadow_lookup(uint32_t guest_va)
+ {
+diff --git a/src/kernel/kernel_file.c b/src/kernel/kernel_file.c
+--- a/src/kernel/kernel_file.c
++++ b/src/kernel/kernel_file.c
+@@ -1140,6 +1140,7 @@
+     PXBOX_ANSI_STRING FileName, BOOLEAN RestartScan)
+ {
+     DIR_CONTEXT* ctx;
++    NTSTATUS none;
+     PXBOX_FILE_DIRECTORY_INFORMATION entry;
+     (void)Event; (void)ApcRoutine; (void)ApcContext;
+ 
+@@ -1155,6 +1156,9 @@
+     if (!ctx)
+         return STATUS_INSUFFICIENT_RESOURCES;
+ 
++    /* A search that finds nothing at all is "no such file", as on the console;
++     * "no more files" only ends one that found something. */
++    none = (RestartScan || !ctx->first_done) ? STATUS_NO_SUCH_FILE : STATUS_NO_MORE_FILES;
+     if (RestartScan || !ctx->first_done) {
+         if (ctx->find_handle && ctx->find_handle != INVALID_HANDLE_VALUE) {
+             FindClose(ctx->find_handle);
+@@ -1183,8 +1187,8 @@
+         ctx->find_handle = FindFirstFileW(search_path, &ctx->find_data);
+         if (ctx->find_handle == INVALID_HANDLE_VALUE) {
+             ctx->find_handle = NULL;
+-            IoStatusBlock->Status = STATUS_NO_MORE_FILES;
+-            return STATUS_NO_MORE_FILES;
++            IoStatusBlock->Status = none;
++            return none;
+         }
+         ctx->first_done = TRUE;
+     } else {
+@@ -1192,8 +1196,8 @@
+             FindClose(ctx->find_handle);
+             ctx->find_handle = NULL;
+             ctx->file_handle = NULL;
+-            IoStatusBlock->Status = STATUS_NO_MORE_FILES;
+-            return STATUS_NO_MORE_FILES;
++            IoStatusBlock->Status = none;
++            return none;
+         }
+     }
+ 
+@@ -1204,8 +1208,8 @@
+             FindClose(ctx->find_handle);
+             ctx->find_handle = NULL;
+             ctx->file_handle = NULL;
+-            IoStatusBlock->Status = STATUS_NO_MORE_FILES;
+-            return STATUS_NO_MORE_FILES;
++            IoStatusBlock->Status = none;
++            return none;
+         }
+     }
+ 
+@@ -1776,6 +1780,7 @@
+         return STATUS_UNSUCCESSFUL;
+     }
+ 
++    xbox_disk_config_written(w32_handle_path(FileHandle));
+     IoStatusBlock->Status = STATUS_SUCCESS;
+     IoStatusBlock->Information = (ULONG_PTR)n;
+     if (Event) SetEvent(Event);
+@@ -2185,6 +2190,9 @@
+         ctx->dir = NULL;
+     }
+ 
++    /* Nothing found at all is "no such file", as on the console (see the
++     * Win32 version). */
++    NTSTATUS none = (RestartScan || ctx->dir == NULL) ? STATUS_NO_SUCH_FILE : STATUS_NO_MORE_FILES;
+     if (RestartScan || ctx->dir == NULL) {
+         if (ctx->dir) { closedir(ctx->dir); ctx->dir = NULL; }
+         const char* dpath = w32_handle_path(FileHandle);
+@@ -2192,8 +2200,8 @@
+         ctx->dir = opendir(dpath);
+         if (!ctx->dir) {
+             LeaveCriticalSection(&s_dir_cs);
+-            IoStatusBlock->Status = STATUS_NO_MORE_FILES;
+-            return STATUS_NO_MORE_FILES;
++            IoStatusBlock->Status = none;
++            return none;
+         }
+         if (FileName && FileName->Buffer && FileName->Length > 0) {
+             USHORT n = FileName->Length;
+@@ -2216,8 +2224,8 @@
+             ctx->dir = NULL;
+             ctx->handle = NULL;
+             LeaveCriticalSection(&s_dir_cs);
+-            IoStatusBlock->Status = STATUS_NO_MORE_FILES;
+-            return STATUS_NO_MORE_FILES;
++            IoStatusBlock->Status = none;
++            return none;
+         }
+         if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
+             continue;
+diff --git a/src/kernel/kernel_path.c b/src/kernel/kernel_path.c
+--- a/src/kernel/kernel_path.c
++++ b/src/kernel/kernel_path.c
+@@ -631,6 +631,7 @@
+ #include <fcntl.h>
+ #include <dirent.h>
+ #include <strings.h>
++#include <pthread.h>
+ 
+ static char s_game_dir[MAX_PATH];
+ static char s_save_dir[MAX_PATH];
+@@ -715,6 +716,90 @@
+     }
+ }
+ 
++/* The drive's config area (sectors 8-23: network settings and the Xbox Live
++ * accounts) is kept in DiskConfig.bin, or RECOMP_DISK_CONFIG, on every host:
++ * Setup Insignia writes the accounts there and an install can move between
++ * systems. Here Partition0.img is the drive the title sees, so the file goes
++ * into the image at the start and follows the title's writes. */
++#define DISK_CFG_OFFSET 0x1000
++#define DISK_CFG_SIZE   0x2000
++static unsigned char s_disk_cfg[DISK_CFG_SIZE];
++static pthread_mutex_t s_disk_cfg_lock = PTHREAD_MUTEX_INITIALIZER;
++
++static void disk_config_path(char *out, size_t n)
++{
++    const char *ov = getenv("RECOMP_DISK_CONFIG");
++    if (ov && ov[0]) snprintf(out, n, "%s", ov);
++    else snprintf(out, n, "%s/DiskConfig.bin", s_save_dir);
++}
++
++static int disk_image_config(unsigned char *buf, int write)
++{
++    char img[MAX_PATH + 32];
++    ssize_t n;
++    int fd;
++    snprintf(img, sizeof img, "%s/Partition0.img", s_save_dir);
++    if ((fd = open(img, (write ? O_WRONLY : O_RDONLY) | O_CLOEXEC)) < 0) return 0;
++    if (!write) memset(buf, 0, DISK_CFG_SIZE);
++    n = write ? pwrite(fd, buf, DISK_CFG_SIZE, DISK_CFG_OFFSET) : pread(fd, buf, DISK_CFG_SIZE, DISK_CFG_OFFSET);
++    close(fd);
++    return write ? n == DISK_CFG_SIZE : n >= 0;
++}
++
++/* Written beside it and renamed: it holds the player's accounts. */
++static int disk_config_save(const unsigned char *cfg)
++{
++    char path[MAX_PATH + 32], tmp[MAX_PATH + 40];
++    int fd, ok;
++    disk_config_path(path, sizeof path);
++    snprintf(tmp, sizeof tmp, "%s.new", path);
++    if ((fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) return 0;
++    ok = write(fd, cfg, DISK_CFG_SIZE) == DISK_CFG_SIZE && fsync(fd) == 0;
++    ok = close(fd) == 0 && ok;
++    if (ok && rename(tmp, path) == 0) return 1;
++    unlink(tmp);
++    return 0;
++}
++
++/* Once Partition0.img exists. An image from before, with settings in it and
++ * no DiskConfig.bin yet, gives the file its contents. */
++static void disk_config_load(void)
++{
++    char path[MAX_PATH + 32];
++    int fd, i;
++    disk_config_path(path, sizeof path);
++    memset(s_disk_cfg, 0, sizeof s_disk_cfg);
++    if ((fd = open(path, O_RDONLY | O_CLOEXEC)) >= 0) {
++        ssize_t n = read(fd, s_disk_cfg, sizeof s_disk_cfg);
++        close(fd);
++        if (n > 0) {
++            if (!disk_image_config(s_disk_cfg, 1))
++                fprintf(stderr, "  [DISK] could not put the config sectors on the emulated drive\n");
++            return;
++        }
++        memset(s_disk_cfg, 0, sizeof s_disk_cfg);
++    }
++    if (!disk_image_config(s_disk_cfg, 0)) return;
++    for (i = 0; i < DISK_CFG_SIZE && !s_disk_cfg[i]; i++) { }
++    if (i < DISK_CFG_SIZE && disk_config_save(s_disk_cfg))
++        fprintf(stderr, "  [DISK] the drive's config sectors are kept in DiskConfig.bin from now on\n");
++}
++
++/* The title wrote to a file: when that was the drive, its config area goes
++ * back to DiskConfig.bin if it changed. */
++void xbox_disk_config_written(const char *host_path)
++{
++    static unsigned char now[DISK_CFG_SIZE];
++    const char *name = host_path ? strrchr(host_path, '/') : NULL;
++    if (!name || strcmp(name, "/Partition0.img")) return;
++    pthread_mutex_lock(&s_disk_cfg_lock);
++    if (disk_image_config(now, 0) && memcmp(now, s_disk_cfg, sizeof now)) {
++        if (disk_config_save(now)) memcpy(s_disk_cfg, now, sizeof now);
++        else fprintf(stderr, "  [DISK] could not save the drive's config sectors (%s)\n", strerror(errno));
++    }
++    pthread_mutex_unlock(&s_disk_cfg_lock);
++}
++
+ void xbox_path_init(const char* game_dir, const char* save_dir)
+ {
+     if (game_dir) {
+@@ -771,6 +856,7 @@
+                          "%s: partition table write failed: %s",
+                          path, strerror(errno));
+             close(fd);
++            disk_config_load();
+         } else {
+             xbox_log(XBOX_LOG_WARN, XBOX_LOG_PATH, "%s: %s",
+                      path, strerror(errno));

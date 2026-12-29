@@ -1,0 +1,24 @@
+# A hook for a project to read a controller's motion sensors (steering by tilting, src/am_gyro.c). Named to apply last.
+diff --git a/src/input/sdl3_pad.c b/src/input/sdl3_pad.c
+--- a/src/input/sdl3_pad.c
++++ b/src/input/sdl3_pad.c
+@@ -36,6 +36,11 @@
+  * controller, plugged in or not. 0: they are not in use. */
+ int (*g_sdl3pad_touch)(XINPUT_GAMEPAD *pad);
+ 
++/* A project's own use of a controller's motion sensors: called with each read
++ * of a port, the lock held, before the change check; it may change the state.
++ * gamepad is the SDL_Gamepad, NULL when only on-screen controls are there. */
++void (*g_sdl3pad_motion)(DWORD port, void *gamepad, XINPUT_GAMEPAD *x);
++
+ /* Buttons that trade places on every controller: 1 A with B, 2 X with Y. */
+ int g_sdl3pad_swap;
+ 
+@@ -184,6 +189,7 @@
+         x.sThumbRY = flip_y(SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY));
+         if (port == 0 && g_sdl3pad_touch) g_sdl3pad_touch(&x);
+         }
++        if (g_sdl3pad_motion) g_sdl3pad_motion(port, g, &x);
+         if (memcmp(&x, &s_last[port], sizeof x) != 0) {   /* XInput's rule: new number on change */
+             s_last[port] = x;
+             s_packet[port]++;

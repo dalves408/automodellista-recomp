@@ -1,6 +1,6 @@
 /*
  * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS, WHEEL, in the game
- * WHEEL BUTTONS, and TEXTURES): what they show,
+ * WHEEL BUTTONS, TEXTURES and XBOX LIVE): what they show,
  * and keys, mouse and pad on them. The same pages are the game's F1 menu
  * (am_overlay.c) and Config.exe's window (config_main.c); the host says
  * which and supplies the actions that differ.
@@ -32,11 +32,14 @@ typedef struct {
     void (*play)(void);                           /* "play" (Config.exe) */
     const char *(*music_now)(char *buf, size_t n); /* the song playing (game), NULL: none known */
     const AmWheelUi *(*wheel_ui)(void);           /* the racing wheel (game): the WHEEL BUTTONS page; gives NULL when it is off */
+    int (*gyro_now)(double *deg, double *steer);  /* tilt steering's live test on the CONTROLS page (am_gyro_now); NULL: none */
     void (*tex_info)(AmTexInfo *t);               /* the TEXTURES page; NULL: no such page */
     int (*prompts)(int pad);                      /* AM_P_* (am_ui.h): the button symbols in use, or with pad a controller's; NULL: the game's own */
     int (*swapped)(void);                         /* bit 0: A and B trade places on what is in use, bit 1: X and Y */
     void (*touch_edit)(void);                     /* "edit touch controls" on the CONTROLS page (Android); NULL: no such button */
     void (*tex_go)(void);                         /* its button: download / update / stop */
+    void (*insignia)(void);                       /* the XBOX LIVE page's button: opens Insignia setup; NULL: no such page */
+    int insignia_done;                            /* a console identity is in use (game) */
 } AmMenuHost;
 
 void am_menu_init(const AmMenuHost *host);

@@ -238,6 +238,27 @@ the kernel and network docs:
 | - | MAC from the EEPROM, kernel 1.0.5838.1, Live DNS to Insignia, RtlNtStatusToDosError facility 7, event handles | Yes |
 | - | Contiguous pages naming their window | Not applicable: this toolkit has no physical-translation map |
 
+### Fixes taken from Halo 2's port (2026-12-28, for 1.1.3)
+
+`patches/xboxrecomp-zzzzzzzzzzzzzzz-insignia.patch`:
+- **Linux and Android could not go online**: `console_id.c` checked the
+  identity with Windows' BCrypt only and answered "not verified" elsewhere, so
+  the router let nothing out. It uses the toolkit's own HMAC there now.
+- **Accounts on Linux and Android**: `DiskConfig.bin` was read on Windows only.
+  It is copied into `Partition0.img` at the start and follows the title's writes.
+- **A closed handle's event body** kept the host handle (`ObReferenceObjectByHandle`)
+  and could signal or close a later object: Halo 2 froze that way.
+- **A search that finds nothing** answers `STATUS_NO_SUCH_FILE`, as the console.
+
+Android has its own setup screen (`IdentityActivity.java`, `Identity.java`;
+`RecoverActivity.java` runs the game for an account recovery, which leaves its
+result in the file `AM_ACCT_RESULT` names). Every setup is opened from the
+settings menu's XBOX LIVE page.
+
+Checked with a made-up console (offline): the three setups write the same
+files, the game verifies them on all three systems, and an old save loads on
+Windows. **Not checked**: a real sign-in or account recovery on Linux or Android.
+
 ### First sign-in attempts (2026-11-27)
 
 - **Every frame went out empty** (`tx 0 B 00:00:00..`): XNet built its
@@ -257,8 +278,12 @@ the kernel and network docs:
   signed with its own key, unusable here. No recovered record was found on
   this PC. The title keys aren't used by this game's AS-REQ: the crypto trace
   shows only the account's own keys there.
-- **Title keys and saves**: a save made with the zero signature key won't
-  load once the real title keys are in ("Unable to load"). New saves load.
+- **Title keys and saves**: a save made with the zero signature key didn't
+  load once the real title keys were in ("Unable to load"). A save file is a
+  20-byte XCalculateSignature digest (flags 0: the title's signature key, not
+  the hard-drive key), then the data scrambled with the digest. Since 1.1.3 the
+  loader (`sub_00018810`, wrapped in `src/am_overrides.c`) tries a refused file
+  once more with the zero key; the next save signs it with the real one.
 - **Signed in (2026-11-27, 05:0x).** After a fresh account recovery (run
   through Halo 2's Insignia Setup: the record is signed with the console's
   hard-drive key, so it carries over between games) and an import with Setup
@@ -270,3 +295,17 @@ the kernel and network docs:
   list. No crash, about 60 fps throughout. The realm case was not the issue:
   the recovered record still says `PASSPORT.NET`; the account data itself
   was stale.
+
+## Gyro steering (2026-12-28, for 1.1.3)
+
+`src/am_gyro.c`, `AM_GYRO*`; the toolkit hook is `patches/xboxrecomp-zzzzzzzzzzzzzzzz-gyro.patch`.
+
+- The angle is how far the left-right axis is off level, so it works flat, upright or in between. The "up"
+  vector is turned with the gyroscope and pulled to the accelerometer's (0.4 s); with no gyroscope the
+  accelerometer is smoothed (0.07 s).
+- **The stick has two dead zones in a row**: the pad reader's 24%, then 32 of the 127 steps in the steering,
+  with both car handlings. `STICK_DZ` skips both (0.43 of the stick); measured, the steering angle over its limit
+  is the tilt's share of full lock within 2%.
+- It goes into the stick only while `g_am_race_ticks` moves, so no menu follows the tilt.
+- `AM_GYRO_SIM=<file>` reads the tilt in degrees from a file and adds a made-up controller if none is plugged in.
+  `AM_HANDLING_LOG=1` prints the steering and its limit.

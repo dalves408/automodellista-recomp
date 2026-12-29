@@ -57,6 +57,7 @@ set(GAME_SOURCES
     src/am_ps2handling.c
     src/am_prompts.c
     src/am_triggers.c
+    src/am_gyro.c
     src/am_vsh_hlsl.c
     src/am_config.c
     src/am_lang.c
