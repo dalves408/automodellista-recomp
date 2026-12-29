@@ -72,10 +72,11 @@ typedef struct {
 } Block;
 typedef struct { Block *block; VkDeviceMemory mem; VkDeviceSize off, size; int dedicated; } Alloc;
 
+#define TB_VIEWS 16
 typedef struct {
     AmVkBuffer   b;
     uint64_t     retired;       /* frame_count when last in use; ~0 = current */
-    VkBufferView view;          /* when read as a shader buffer */
+    VkBufferView view[TB_VIEWS];/* when read as a shader buffer: its sections (AmView.buf_first / buf_num) */
 } Backing;
 
 struct AmRes {
@@ -116,6 +117,7 @@ struct AmView {
     VkFormat    fmt;
     int         buffer;                /* an SRV of a buffer */
     VkFormat    buf_fmt;
+    uint32_t    buf_first, buf_num;     /* elements */
 };
 
 struct AmShader { AmObj o; VkShaderModule mod; int pixel; };
@@ -593,7 +595,8 @@ static void destroy_res(void *p)
     mem_free(&r->mem);
     am_vk_buffer_free(&r->stage);
     for (i = 0; i < r->nbk; i++) {
-        if (r->bk[i].view) vkDestroyBufferView(am_vk.device, r->bk[i].view, NULL);
+        for (int k = 0; k < TB_VIEWS; k++)
+            if (r->bk[i].view[k]) vkDestroyBufferView(am_vk.device, r->bk[i].view[k], NULL);
         am_vk_buffer_free(&r->bk[i].b);
     }
     free(r->bk);
@@ -887,6 +890,8 @@ HRESULT am11_CreateShaderResourceView(AmDevice *d, AmRes *r, const D3D11_SHADER_
     if (r->is_buffer) {
         v->buffer = 1;
         v->buf_fmt = vkfmt(desc ? desc->Format : DXGI_FORMAT_R32G32B32A32_FLOAT);
+        v->buf_first = desc ? desc->Buffer.FirstElement : 0;
+        v->buf_num = desc ? desc->Buffer.NumElements : 0;
     } else {
         /* depth is never sampled here: colour aspect only */
         v->iv = make_view(r, VK_IMAGE_ASPECT_COLOR_BIT, r->mips);
@@ -1643,17 +1648,23 @@ static VkDescriptorSet set_alloc(void)
     }
 }
 
-static VkBufferView texel_view(AmRes *r, VkFormat fmt)
+/* A view of all of the buffer, or of one of its equal sections (d3d11_backend.c's vertex input ring, whose elements
+ * are 16 bytes). */
+static VkBufferView texel_view(const AmView *v)
 {
+    AmRes *r = v->res;
     Backing *b = &r->bk[r->cur];
-    if (!b->view) {
+    uint32_t k = v->buf_first ? v->buf_first / v->buf_num : 0;
+    if (k >= TB_VIEWS) return s_dummy_tbv;
+    if (!b->view[k]) {
         VkBufferViewCreateInfo ci = { VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO };
         ci.buffer = b->b.buffer;
-        ci.format = fmt;
-        ci.range = VK_WHOLE_SIZE;
-        if (vkCreateBufferView(am_vk.device, &ci, NULL, &b->view) != VK_SUCCESS) b->view = VK_NULL_HANDLE;
+        ci.format = v->buf_fmt;
+        ci.offset = (VkDeviceSize)v->buf_first * 16;
+        ci.range = v->buf_num ? (VkDeviceSize)v->buf_num * 16 : VK_WHOLE_SIZE;
+        if (vkCreateBufferView(am_vk.device, &ci, NULL, &b->view[k]) != VK_SUCCESS) b->view[k] = VK_NULL_HANDLE;
     }
-    return b->view ? b->view : s_dummy_tbv;
+    return b->view[k] ? b->view[k] : s_dummy_tbv;
 }
 
 static uint32_t set_hash(const SetKey *k)
@@ -1698,7 +1709,7 @@ static VkDescriptorSet bindings(uint32_t dyn[6])
     for (i = 0; i < 2; i++) k.smp[i] = C.smp[1][i] ? C.smp[1][i]->s : s_dummy_smp;
     {
         AmView *v = C.srv[0][0];
-        k.tb = (v && v->buffer && v->res->nbk) ? texel_view(v->res, v->buf_fmt) : s_dummy_tbv;
+        k.tb = (v && v->buffer && v->res->nbk) ? texel_view(v) : s_dummy_tbv;
     }
 
     if (s_set_dead[am_vk.frame] != s_dead) {     /* destroyed within the frame */

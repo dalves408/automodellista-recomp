@@ -274,3 +274,17 @@ render scale 1. The game advances one step per frame, so under 60 it runs in slo
 
 HD textures cost nothing there; render scale 2 holds about the same speed with 20-25 pictures a second, so match
 display is 1x on an Adreno 5xx. Its driver hangs on the generic combiner shader, so draws wait for their own.
+
+## A small tablet (Amazon Fire HD 8, 2026-12-28)
+
+MT8169A (six Cortex-A55 at 2 GHz, Mali-G52 MC2), 2 GB, 1280x800, HD textures. Suzuka, seven opponents.
+
+- The road, the cars' bodies and most scenery were missing: this GPU reads 65536 elements of a buffer view
+  (`maxTexelBufferElements`) and the vertex input ring has 1048576 rows. The ring is now shown to it in sections; GPUs
+  that read all of it keep one.
+- Without frame skipping a race starts at 36-37 fps at 480, 600 and 800 lines alike: the CPU is the limit. With it
+  the race holds 60 steps a second at 800 lines.
+- The opening movie's full-screen layers are the GPU's limit (about 57 fps at 480 lines, 40 at 800), and match display took its
+  scale from there. On Android it is judged in a driven race only; elsewhere frames are left out. Tyre smoke that fills
+  the screen can still lower it, to 1.3x (624 lines), a step only Android has.
+- Frame skipping needed again within 20 s of being turned off stays on longer each time (it went on and off every 10 s).

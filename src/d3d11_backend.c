@@ -1139,7 +1139,11 @@ static float s_hp_k = 1.0f;       /* 1: Hor+ off */
 static double s_scale = 1.0;    /* always one of SCALES */
 static unsigned s_aniso = 0;
 static int s_scale_match = 1;     /* AM_RENDER_SCALE=match: s_scale follows the display */
-static const double SCALES[] = { 1.0, 2.0, 3.0, 4.0, 4.5, 5.0 };    /* 4.5: 2160 lines, exactly 4K's */
+static const double SCALES[] = { 1.0,
+#ifdef __ANDROID__
+    1.3,                    /* 624 lines: where a small tablet's 800 are too many and 480 are few (never in the menu) */
+#endif
+    2.0, 3.0, 4.0, 4.5, 5.0 };    /* 4.5: 2160 lines, exactly 4K's */
 #define SCALE_TOP 5.0
 static double s_scale_limit = SCALE_TOP;    /* match display's ceiling on this GPU (scale_watch) */
 
@@ -1391,6 +1395,21 @@ static int cmp_double(const void *a, const void *b)
     return x < y ? -1 : x > y;
 }
 
+#ifdef __ANDROID__
+/* Whether a race is being driven: the game turned a pad's buttons into the car's actions within the last half second
+ * (am_overrides.c, sub_000E6910). */
+static int in_race(void)
+{
+    extern volatile unsigned g_am_race_ticks;
+    static unsigned seen, idle = 1000;
+    unsigned t = g_am_race_ticks;
+    if (t != seen) { seen = t; idle = 0; }
+    else if (idle < 1000) idle++;
+    return idle < 30;
+}
+static int s_in_race;           /* this flip's */
+#endif
+
 static void scale_watch(void)
 {
     extern int am_overlay_open(void);   /* am_overlay.c */
@@ -1402,8 +1421,14 @@ static void scale_watch(void)
     static unsigned frames;
     static int slow, secs, off;
     LARGE_INTEGER now;
-    double d, fps, kept_ms;
+    double d, fps, kept_ms, second;
     unsigned i, trim;
+#ifdef __ANDROID__
+    /* Judged by races only: the opening movie's full-screen layers keep a small tablet's GPU at 40 fps, a race does
+     * not. Everywhere else frames are left out instead (frame_skip). */
+    s_in_race = in_race();
+    if (!s_in_race) { last.QuadPart = 0; sec_ms = run_fps = 0.0; frames = 0; slow = secs = 0; return; }
+#endif
     if (off || !s_scale_match || (s_scale <= 1.0 && !before_fps) || am_overlay_open()) {
         last.QuadPart = 0; sec_ms = run_fps = 0.0; frames = 0; slow = secs = 0;
         return;
@@ -1438,6 +1463,7 @@ static void scale_watch(void)
     trim = frames / 20;
     for (kept_ms = 0.0, i = 0; i < frames - trim; i++) kept_ms += frame_ms[i];
     fps = kept_ms > 0.0 ? (frames - trim) * 1000.0 / kept_ms : 0.0;
+    second = sec_ms;
     sec_ms = 0.0; frames = 0;
     if (before_fps) {   /* the seconds after a step: did it help? */
         run_fps += fps;
@@ -1460,6 +1486,16 @@ static void scale_watch(void)
         InterlockedExchange(&s_want_scale, -1);
         return;
     }
+#ifndef _WIN32
+    {   /* A second the drawing thread spent working, not waiting for the GPU, was slow on the CPU's side (a race's start
+         * on a small tablet: the same 37 fps at 1x and 1.7x): a lower scale would not help it. */
+        extern double am_vk_blocked_ms(void);
+        static double last_blocked;
+        double b = am_vk_blocked_ms(), share = (b - last_blocked) / (second > 0.0 ? second : 1000.0);
+        last_blocked = b;
+        if (share < 0.25) { slow = 0; run_fps = 0.0; return; }
+    }
+#endif
     if (fps >= line_fps) { slow = 0; run_fps = 0.0; return; }
     run_fps += fps;
     if (++slow < SECONDS) return;
@@ -3748,7 +3784,9 @@ static VshEntry s_vsh[MAX_VSH];
 static int s_vsh_n;
 static int s_vsh_ready = -1;       /* -1 not tried, 0 off, 1 on */
 static ID3D11Buffer *s_vin, *s_vib, *s_vc_cb, *s_vp_cb;
-static ID3D11ShaderResourceView *s_vin_srv;
+#define VIN_PARTS 16
+static ID3D11ShaderResourceView *s_vin_srv[VIN_PARTS];   /* the ring in sections of s_vin_part rows: small Mali GPUs */
+static UINT s_vin_part = VIN_ROWS;                       /* read only 65536 of a view, the rest comes back as zeros */
 static UINT s_vin_pos, s_vib_pos;
 static float s_vc_last[192][4];
 static int s_vc_valid;
@@ -3783,6 +3821,13 @@ static int vsh_init(void)
         if (am_vsh_no_clip_distance)
             fprintf(stderr, "[D3D11] no clip distances on this GPU: the near cut is the depth clipping\n");
     }
+    {
+        extern uint32_t am_vk_texel_elements(void);
+        while (s_vin_part > VIN_ROWS / VIN_PARTS && s_vin_part > am_vk_texel_elements()) s_vin_part /= 2;
+        if (s_vin_part != VIN_ROWS)
+            fprintf(stderr, "[D3D11] vertex input in sections of %u rows (this GPU reads %u)\n", s_vin_part,
+                    am_vk_texel_elements());
+    }
 #endif
     memset(&bd, 0, sizeof bd);
     bd.Usage = D3D11_USAGE_DYNAMIC;
@@ -3793,9 +3838,10 @@ static int vsh_init(void)
     memset(&sv, 0, sizeof sv);
     sv.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
     sv.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-    sv.Buffer.FirstElement = 0;
-    sv.Buffer.NumElements = VIN_ROWS;
-    if (FAILED(ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)s_vin, &sv, &s_vin_srv))) return 0;
+    sv.Buffer.NumElements = s_vin_part;
+    for (sv.Buffer.FirstElement = 0; sv.Buffer.FirstElement < VIN_ROWS; sv.Buffer.FirstElement += s_vin_part)
+        if (FAILED(ID3D11Device_CreateShaderResourceView(s_dev, (ID3D11Resource *)s_vin, &sv,
+                                                         &s_vin_srv[sv.Buffer.FirstElement / s_vin_part]))) return 0;
     bd.ByteWidth = VIB_IDX * 4;
     bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
     if (FAILED(ID3D11Device_CreateBuffer(s_dev, &bd, NULL, &s_vib))) return 0;
@@ -3890,7 +3936,7 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     if (am_vsh_no_clip_distance && (!p->near_z || p->z_near != 0.0f)) return 0;     /* not the plane it clips at */
     for (k = 0; k < 16; k++) nin += (p->input_mask >> k) & 1;
     rows = p->vertex_count * nin;
-    if (!rows || rows > VIN_ROWS || p->index_count > VIB_IDX) return 0;
+    if (!rows || rows > s_vin_part || p->index_count > VIB_IDX) return 0;
     /* Hor+: a flat full-width pass is drawn unsqueezed (draw_setup), which
      * needs its positions; a pass that small is cheap on the CPU. So is the
      * game's final copy to the 480-line screen, which frame_zoom zooms (a
@@ -3910,6 +3956,7 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     s_st_gpu_vsh++;
 
     /* Inputs and indices into their rings. */
+    if (s_vin_pos % s_vin_part + rows > s_vin_part) s_vin_pos += s_vin_part - s_vin_pos % s_vin_part;   /* the next section */
     if (s_vin_pos + rows > VIN_ROWS) s_vin_pos = 0;
     if (FAILED(ID3D11DeviceContext_Map(s_ctx, (ID3D11Resource *)s_vin, 0,
                                        s_vin_pos ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD, 0, &m)))
@@ -3932,7 +3979,7 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
         }
     }
     memset(&vp, 0, sizeof vp);
-    vp.in_base = s_vin_pos; vp.in_n = nin;
+    vp.in_base = s_vin_pos % s_vin_part; vp.in_n = nin;
     vp.aa[0] = p->aa[0]; vp.aa[1] = p->aa[1];
     vp.fog_en = p->fog_enable; vp.fog_mode = p->fog_mode;
     vp.fog_p[0] = p->fog_param[0]; vp.fog_p[1] = p->fog_param[1];
@@ -3950,7 +3997,7 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
         ID3D11DeviceContext_IASetIndexBuffer(s_ctx, s_vib, DXGI_FORMAT_R32_UINT, 0);
         ID3D11DeviceContext_VSSetShader(s_ctx, vs, NULL, 0);
         ID3D11DeviceContext_VSSetConstantBuffers(s_ctx, 2, 2, cbs);
-        ID3D11DeviceContext_VSSetShaderResources(s_ctx, 0, 1, &s_vin_srv);
+        ID3D11DeviceContext_VSSetShaderResources(s_ctx, 0, 1, &s_vin_srv[s_vin_pos / s_vin_part]);
         if (poster_tex(s_tex_hash) && cm == 0) {
             /* a two-sided poster: the printed side (back by the game's
              * winding) nudged forward, the other side (the sign's grey back)
@@ -4361,7 +4408,11 @@ static void frame_skip(void)
     if (!was) {                                     /* what a drawn frame costs this thread */
         cost += cpu - last_cpu;
         /* the GPU's share, unless a lower render scale can still help it (scale_watch) */
+#ifdef __ANDROID__
+        if (!s_scale_match || s_scale < 1.5 || !s_in_race) cost += blk - last_blk;
+#else
         if (!s_scale_match || s_scale <= 1.0) cost += blk - last_blk;
+#endif
         drawn++;
     }
     last_cpu = cpu; last_blk = blk;
@@ -4378,10 +4429,11 @@ static void frame_skip(void)
         if (mode == 1) on = 1;
         else if (!on) {
             slow = fps < 56.0 && each > 15.0 && now >= off_until ? slow + 1 : 0;
-            if (slow >= 2) {
+            if (slow >= (off_at > 0.0 && now - off_at < 20000.0 ? 1 : 2)) {
                 on = 1; slow = light = age = many = 0; before = fps; run = 0.0;
-                /* Needed again right after it was turned off (a GPU that has room only because of it): longer each time. */
-                room = off_at > 0.0 && now - off_at < 5000.0 ? (room < 96 ? room * 2 : room) : 6;
+                /* Needed again soon after it was turned off (room only because of it, or a race whose easy stretches
+                 * are short): longer each time. */
+                room = off_at > 0.0 && now - off_at < 20000.0 ? (room < 48 ? room * 2 : room) : 6;
                 fprintf(stderr, "[D3D11] frame skip on: %.0f fps, a frame takes %.1f ms to draw\n", fps, each);
             }
         } else {

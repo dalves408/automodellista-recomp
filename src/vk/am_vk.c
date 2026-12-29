@@ -376,6 +376,8 @@ static VkPresentModeKHR pick_present_mode(void)
 /* The window's surface is gone or about to be: Android takes it away when the app goes to the background and makes
  * another when it comes back. The next frame starts with a new surface and swap chain. */
 static int s_surface_lost;
+/* The most elements a shader can read of one buffer view: 65536 on small Mali GPUs. */
+uint32_t am_vk_texel_elements(void) { return am_vk.props.limits.maxTexelBufferElements; }
 int am_vk_clip_distance(void) { return am_vk.feat_clip_distance; }
 
 /* Adreno 5xx: the back end's one shader for every combiner program is too much for the drivers of that time (0.331 of
