@@ -129,7 +129,8 @@ void sub_00018810(void)
  *   0x1C225  the race camera (sub_0001C050, aspect from camera +0x34)
  *   0x124762 the scene's projection, every frame
  *   0x1C959  3D menu pieces (sub_0001C890: the main menu's help box)
- *   0x1C458  the HUD's 3D tachometer (sub_0001C3B0)
+ *   0x1C458  the HUD's 3D gauges (sub_0001C3B0): the race's tachometer,
+ *            moved to the corner (gauge_to_corner), the pause menu, other pieces
  *   0x1C3A7  only in races (the fly-over and the race)
  *   0xE723F, 0x1C4E2  other menus
  * Under Hor+ only the scene's two (0x1C225, 0x124762) are built at the
@@ -148,6 +149,34 @@ extern void sub_001075D0_gen(void);
 extern float am_d3d11_wide_aspect(void);
 extern void am_d3d11_proj_note(float sx, int wide);
 extern void am_d3d11_depth_note(float q, float n, int wide);
+
+/* The tachometer and gear at the edge of a wide screen, with the rest
+ * of the race HUD (am_hud.c). They are 3D pieces (sub_0007ED40, first in the
+ * race's HUD layer 7) drawn with sub_0001C3B0's camera; the layer's others
+ * are 2D, which no projection moves. So where the race draws set that camera
+ * up for the layer, the projection gets a sideways part: a piece lands as
+ * much further right (x += dx w), its shape and perspective the same. The
+ * pause menu, the countdown and the menus call sub_0001C3B0 from elsewhere
+ * and keep the plain one. Then sub_00107380 makes it current again. */
+extern float am_hud_gauge_dx(void);
+extern void sub_00107380(void);
+static void gauge_to_corner(uint32_t entry)
+{
+    uint32_t from = MEM32(g_ebp + 4), u;            /* sub_0001C3B0's caller */
+    float dx, m31, m34;
+    if (from != 0x3C256u && from != 0x3C25Du && from != 0x3B9F2u) return;
+    if ((dx = am_hud_gauge_dx()) == 0.0f) return;
+    u = MEM32(entry + 32); memcpy(&m31, &u, 4);
+    u = MEM32(entry + 44); memcpy(&m34, &u, 4);
+    m31 += dx * m34;
+    memcpy(&u, &m31, 4);
+    MEM32(entry + 32) = u;
+    g_esp -= 4; MEM32(g_esp) = 0x20;
+    g_esp -= 4; MEM32(g_esp) = 0x00107600u;         /* the return address its own call pushes */
+    sub_00107380();
+    g_esp += 4;
+}
+
 void sub_001075D0(void)
 {
     float a, wide = am_d3d11_wide_aspect(), m11, m33, m34, m43;
@@ -166,6 +195,7 @@ void sub_001075D0(void)
     u = MEM32(entry + 40); memcpy(&m33, &u, 4);
     u = MEM32(entry + 56); memcpy(&m43, &u, 4);
     if (wide > 0.0f && m34 != 0.0f && m33 != 0.0f) am_d3d11_depth_note(m33 / m34, fabsf(m43 / m33), made_wide);
+    if (ret == 0x1C458u) gauge_to_corner(entry);
 }
 
 /* ── The sign-in list without "Sign up" ────────────────────────────────

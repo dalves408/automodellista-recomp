@@ -25,9 +25,9 @@
  * AM_HUD=0 turns it off; AM_HUD_MARGIN=N (guest pixels) pulls the HUD in
  * from the edges.
  *
- * Not moved: the tachometer, gear and speed. They are a 3D model in camera
- * space (sub_0001C050 from sub_000230C0), not 2D, so they stay where Hor+
- * puts them, beside the middle (the source project's open item, design D6).
+ * The tachometer and gear are 3D pieces, not 2D: their projection moves
+ * them (gauge_to_corner in am_overrides.c, by am_hud_gauge_dx). The speed's
+ * digits are 2D and go with them.
  */
 
 #include <stdint.h>
@@ -37,8 +37,11 @@
 
 extern float am_hor_pad(void);        /* d3d11_backend.c: 0 when Hor+ is off */
 extern float am_hor_crop(void);       /* d3d11_backend.c: what the race zoom cuts per side, 0 when off */
+#ifdef __ANDROID__
+extern int   am_touch_shown(void);    /* am_touch.c: the on-screen buttons are up */
+#endif
 
-enum { SIDE_NONE = 0, SIDE_LEFT = 1, SIDE_RIGHT = 2, SIDE_SPLIT = 3 };
+enum { SIDE_NONE = 0, SIDE_LEFT = 1, SIDE_RIGHT = 2, SIDE_SPLIT = 3, SIDE_GAUGE = 4 };
 
 /* The race HUD's call sites (return addresses), from the source project's
  * level-1 capture over a race (config/hud.toml). */
@@ -48,6 +51,7 @@ static const struct { uint32_t ret; int side; } k_sites[] = {
     { 0x00022DECu, SIDE_RIGHT },   /* course map */
     { 0x00022D76u, SIDE_RIGHT },   /* the cars on the course map (sub_00022CE0) */
     { 0x00022E8Eu, SIDE_RIGHT },   /* lap count label */
+    { 0x00022518u, SIDE_GAUGE },   /* the speed, beside the tachometer (sub_000224C0) */
 };
 
 /* The twelve entries' command structs (design D2): where each point's x is.
@@ -111,6 +115,20 @@ static float hud_shift(void)
     return pad > in ? pad : in;
 }
 
+/* The gauges' shift. Android's on-screen buttons are in that corner: while
+ * they show, the gauges stay beside the middle. */
+static float gauge_shift(void)
+{
+    float shift = hud_shift();
+#ifdef __ANDROID__
+    if (shift > 0.0f && am_touch_shown()) return 0.0f;
+#endif
+    return shift;
+}
+
+/* The same in clip space (half a 640-wide frame is 1). */
+float am_hud_gauge_dx(void) { return gauge_shift() / 320.0f; }
+
 static int site_side(uint32_t ret)
 {
     size_t i;
@@ -141,7 +159,7 @@ void am_hud_entry(uint32_t va, void (*gen)(void))
     side = site_side(MEM32(g_esp));
     if (side == SIDE_NONE)
         side = t_site;
-    if (side == SIDE_NONE || (shift = hud_shift()) == 0.0f) {
+    if (side == SIDE_NONE || (shift = side == SIDE_GAUGE ? gauge_shift() : hud_shift()) == 0.0f) {
         gen();
         return;
     }

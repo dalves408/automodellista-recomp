@@ -258,6 +258,9 @@ static int merge(XINPUT_GAMEPAD *g)
     return on;
 }
 
+/* Are the on-screen controls up? (am_hud.c keeps the race's gauges clear of them.) */
+int am_touch_shown(void) { return s_shown > 0; }
+
 int am_touch_pieces(AmTouchPiece *out, int max, int w, int h)
 {
     int p, n = 0;

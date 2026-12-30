@@ -245,13 +245,14 @@ or put `AM_ASPECT=4:3` (or `16:10`, `16:9`, `21:9`, a ratio; `auto` again for th
 `automodellista.ini` next to the exe. `4:3` is the original Xbox picture. This is Hor+: the game keeps its height
 of view and shows more track at the sides instead of stretching. Menus,
 movies and other 2D stay 4:3 in the middle, and the race HUD (position,
-times, lap count, course map) moves out to the screen edges. `AM_HUD=0` keeps
-the HUD in the middle, and `AM_HUD_MARGIN=<px>` pulls it in from the edges.
+times, lap count, course map, tachometer and speed) moves out to the screen
+edges. On Android the tachometer stays beside the middle while the on-screen
+buttons show: they are in that corner. `AM_HUD=0` keeps the HUD in the middle,
+and `AM_HUD_MARGIN=<px>` pulls it in from the edges.
 The 3D keeps the original proportions at every shape: the game builds its
 scene at the screen's shape, so the sides are drawn and nothing pops in there
 (`AM_WIDE_CULL=0` goes back to its 4:3 view). At 4:3 the picture is zoomed to
-fill the screen with no black frame (`AM_FILL`). Known limit: the tachometer
-and speed are a 3D model and stay beside the middle. Ported from
+fill the screen with no black frame (`AM_FILL`). Ported from
 [apexJCL/automodellista-recomp](https://github.com/apexJCL/automodellista-recomp).
 
 ### Picture options

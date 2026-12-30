@@ -35,9 +35,8 @@ Reference: `docs/reference/automodellista-recomp-main/widescreen-*.md`, `hud.tom
       through menus, car select and a Suzuka race, driving and steering
 - [x] Race HUD at the screen edges (`src/am_hud.c`, wrappers in
       `am_overrides.c`): position, times, lap count, course map
-- [ ] Gauge cluster (a 3D model, `sub_0001C050`) at the right edge: offset
-      its batches in clip space (it's drawn from `sub_000230C0`, so a wrapper
-      could flag its draws for the back end)
+- [x] Gauge cluster (3D pieces, `sub_0007ED40`) at the right edge: its projection is
+      shifted (`gauge_to_corner`, `src/am_overrides.c`)
 - [ ] Scenery the game culls by its 4:3 frustum may appear late at the far
       sides; widening the game's own cull angle would fix it
 - [ ] A 4:3 race-frame comparison against a pre-Hor+ build (menus and intro
