@@ -53,13 +53,16 @@ void am_ui_section(HDC dc, const AmFonts *f, const RECT *r, const char *text);
 /* The game's info box. */
 void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, int warn);
 /* "ok: (A)  back: (B)" ending at x_right. */
-/* Button symbols: whose, and which. am_ui_prompt fills r with one; key: the key's name, for AM_P_KEYS. */
-enum { AM_P_ORIGINAL, AM_P_XBOX, AM_P_PS3, AM_P_PS4, AM_P_PS5, AM_P_SWITCH, AM_P_GAMECUBE, AM_P_RETRO, AM_P_KEYS };
+/* Button symbols: whose, and which. am_ui_prompt fills r with one; key: the key's name, for AM_P_KEYS;
+ * for AM_P_WHEEL the input's: a button's number, a d-pad's direction, a pedal. */
+enum { AM_P_ORIGINAL, AM_P_XBOX, AM_P_PS3, AM_P_PS4, AM_P_PS5, AM_P_SWITCH, AM_P_GAMECUBE, AM_P_RETRO, AM_P_KEYS, AM_P_WHEEL };
 enum { AM_PB_NONE, AM_PB_A, AM_PB_B, AM_PB_X, AM_PB_Y, AM_PB_L, AM_PB_R, AM_PB_WHITE, AM_PB_BLACK, AM_PB_START, AM_PB_BACK };
 void am_ui_prompt(HDC dc, const RECT *r, int set, int button, const char *key);
 /* Whose symbols am_ui_legend and am_ui_glyph draw from here on (AM_P_ORIGINAL at first). */
 /* swap: bit 0 A shows as B and B as A, bit 1 X and Y. */
 void am_ui_prompts(int set, int swap);
+/* AM_P_WHEEL: the wheel's inputs for "ok" and "back", "" none (the keys then). */
+void am_ui_wheel(const char *ok, const char *back);
 int  am_ui_swapped(int button, int swap);      /* the AM_PB_* to press for this one */
 /* The least room am_ui_legend takes. */
 int  am_ui_legend_width(HDC dc, const AmFonts *f, const char *ok, const char *back);

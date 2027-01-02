@@ -238,6 +238,16 @@ Keyboard play is on by default. The defaults:
 
 The bindings drive pad 1. A controller works alongside them.
 
+When the game asks for a name (your garage, a car and its plate, a save), type it: Enter is done, Esc cancels,
+Backspace and the arrow keys edit. The letters of the on-screen keyboard still work with the controller.
+
+### Saving
+
+The game saves only when you tell it to. **Quit** warns when something changed since the last save, and **auto-save**
+(F1 menu or Config, `AM_AUTOSAVE=1`; off by default) writes the save you last loaded or saved again whenever you are
+in a menu and something changed. A new game needs one save of your own first. It never saves during a race, a replay
+or online.
+
 ### Widescreen
 
 The game matches **your desktop's shape by default** (`auto`: the primary
@@ -280,6 +290,7 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_VSYNC` | 1 (default), 0 | Present on the monitor's refresh, no tearing; 0 presents at once, tearing allowed. On a screen slower than 60 Hz the game keeps its speed either way and leaves out frames. |
 | `AM_LANGUAGE` | en (default), es, fr, de, it, ja, pt | The game's language: English, Spanish, French, German, Italian or Japanese (the European and Japanese releases' text, which this disc holds), or Portuguese (Brazil), our own translation: the game runs in Spanish with its text pointed at ours (`tools/lang/pt-BR.json`, `src/am_lang_game.c`); not yet reviewed by a native speaker. Messages, help and the Xbox Live screens change; the menus' picture labels stay English, as in the European release. Applies at the next start: the F1 menu offers to restart. The F1 menu, the Esc box and Config.exe change to it at once (their text: `tools/lang/make_lang_table.py`). |
 | `AM_UNLOCK_ALL` | 0 (default), 1 | **unlock everything** in F1 or Config.exe: every course and car, the secret ones too (Tamiya; DOME, MITSUOKA, SHELBY), and every tuning level, the way the game itself opens them in network mode. It answers the game's lock check (guest 0x0002B270, `src/am_overrides.c`) and writes nothing, so the save keeps what you earned and turning it off locks them again. A car bought or tuned in garage life while it is on stays in that garage. Garage items and stickers are still earned. Changes at once. |
+| `AM_AUTOSAVE` | 0 (default), 1 | **auto-save**: the save last loaded or saved is written again by itself, in the menus, whenever something changed. |
 | `AM_WIDE_CULL` | 1 (default), 0 | Widescreen: the game culls for the whole wide view (0: its 4:3 view, so objects pop in and out at the sides). |
 | `AM_FILL` | 1 (default), 0 | Every screen shape: menus, the title and races fill the screen's height (the game's 448-line picture, zoomed; the race HUD stays on screen). At 4:3 this trims about 3% from each side, as a TV's overscan did. Movies always fill. 0: the black bands at the top and bottom stay. |
 | `AM_SIGNUP` | 0 (default), 1 | The sign-in list (Xbox Live and System Link) has no "Sign up" row: accounts are made or recovered with Setup Insignia. 1 keeps the game's row. |
@@ -598,8 +609,9 @@ PlayStation 4 and 5, Switch Pro and Joy-Con controllers have them, Xbox controll
 sensors are used when the controller has none.
 
 **Button symbols.** The buttons the game's screens show (and the F1 menu) follow the device used last: Xbox, PlayStation
-(✕ ○ △ □, with the PS3, PS4 or PS5 names for the rest) and Nintendo controllers get their own, the keyboard and racing
-wheels get your keys, and Android's on-screen controls the game's originals. **button symbols** (F1 menu or Config,
+(✕ ○ △ □, with the PS3, PS4 or PS5 names for the rest) and Nintendo controllers get their own, the keyboard gets your
+keys, a racing wheel the button numbers its *wheel buttons* page shows (and your keys for what it has no button for), and
+Android's on-screen controls the game's originals. **button symbols** (F1 menu or Config,
 *controls* page; `AM_PROMPTS=auto|xbox|playstation|nintendo|keyboard|original`) fixes one set. A button keeps its
 place, so the game's A is Nintendo's B, the bottom one. On a Retroid handheld they follow its **controller style**: Xbox
 shows the Xbox symbols, Retro the Nintendo ones, with A where the handheld has it, on the right. A Mangmi
@@ -712,6 +724,8 @@ tools/media/             the icon and the release image pack
 src/am_config.c          settings and key bindings in automodellista.ini (shared)
 src/am_lang.c            the menus' text in the picked language (shared)
 src/am_lang_game.c       the game's text in Portuguese (tools/lang/pt-BR.json)
+src/am_typing.c          typing names into the game with a keyboard
+src/am_autosave.c        unsaved progress, auto-save
 src/am_lan.c             System Link: sign-in, names, sessions on the LAN (docs/system-link.md)
 src/am_netmenu.c         the main menu's network level and its help
 tools/lang/              the menus' translations, the Portuguese text and its tools

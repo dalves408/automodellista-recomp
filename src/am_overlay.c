@@ -36,6 +36,8 @@
 #include "am_lang.h"
 #include "am_ui.h"
 #include "am_prompts.h"
+#include "am_typing.h"
+#include "am_autosave.h"
 #include "am_ps2handling.h"
 #include "am_triggers.h"
 #include "am_gyro.h"
@@ -140,6 +142,15 @@ static int side_vk(WPARAM vk, LPARAM l)
     if (vk == VK_MENU) return ext ? VK_RMENU : VK_LMENU;
     return (int)vk;
 }
+
+/* The character a key types with the keyboard's layout and the shift keys held; 0 none. */
+static int key_char(WPARAM vk, LPARAM l)
+{
+    BYTE st[256];
+    WCHAR c[4];
+    if (!am_typing() || !GetKeyboardState(st)) return 0;
+    return ToUnicode((UINT)vk, (UINT)((l >> 16) & 0xFF), st, c, 4, 4) == 1 ? c[0] : 0;    /* 4: dead keys stay as they are */
+}
 #endif
 
 /* ---- the menu's host side ------------------------------------------------------ */
@@ -205,6 +216,7 @@ static void host_apply(int opt, int index)
     case OPT_FS: am_d3d11_request_fullscreen(index != 0); break;
 #endif
     case OPT_KEYBOARD: InterlockedExchange(&s_kb_on, index == 0); break;
+    case OPT_AUTOSAVE: am_autosave_set(index == 1); break;
     case OPT_UNLOCK: InterlockedExchange(&s_unlock, index == 0); break;
     case OPT_HANDLING: am_ps2h_set(index == 0); break;
     case OPT_TRIGGERS: am_triggers_set(index != 0); break;
@@ -457,6 +469,11 @@ static void draw_quit(HDC dc, int w, int h, RECT *box)
         SetRect(&sub, scr.left, msg.bottom, scr.right, msg.bottom + am_px(&f, 40));
         am_ui_text(dc, f.info, AM_C_NAVY, &sub, T("No: it changes the next time you start."),
                    DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    } else if (am_autosave_unsaved()) {
+        RECT sub;
+        SetRect(&sub, scr.left + am_px(&f, 20), msg.bottom - am_px(&f, 6), scr.right - am_px(&f, 20), msg.bottom + am_px(&f, 44));
+        am_ui_text(dc, f.info, AM_C_RED, &sub, T("Your progress since the last save will be lost."),
+                   DT_CENTER | DT_WORDBREAK);
     }
     for (i = 0; i < 2; i++) {
         int cx = (scr.left + scr.right) / 2 + (i ? am_px(&f, 14) : -am_px(&f, 14) - am_px(&f, 140));
@@ -653,11 +670,15 @@ static void quit_key(int vk)
     else if (vk == VK_RETURN || vk == VK_SPACE) { if (s_quit_yes) prompt_yes(); close_menu(); }
 }
 
-/* A key (with its side), down or up; repeat: held down. Returns 1 when the
- * menu took it. Under s_lock. */
-static int on_key(int vk, int down, int repeat, int alt_f4)
+/* A key (with its side), down or up; repeat: held down; ch: the character it
+ * types, 0 none. Returns 1 when the menu took it. Under s_lock. */
+static int on_key(int vk, int down, int repeat, int alt_f4, int ch)
 {
     int mode = (int)s_mode, handled = 0;
+    if (mode == MODE_NONE && vk != VK_F1 && !alt_f4 && s_kb_on && am_typing()) {   /* a name: the keys are letters, not buttons */
+        if (!down || !repeat) am_typing_key(vk, ch, down);
+        if (down) return 1;
+    }
     if (down && !repeat && (s_kb_on || mode != MODE_NONE)) am_prompts_used_keys();
     if (down && !repeat) {
         if (mode == MODE_SET && am_menu_listening()) {
@@ -722,7 +743,7 @@ int am_overlay_wndproc(HWND h, UINT m, WPARAM w, LPARAM l, LRESULT *result)
     if (down || up) {
         int vk = side_vk(w, l);
         if (w == VK_ESCAPE || w == VK_F1) vk = (int)w;
-        handled = on_key(vk, down, down && (l & (1L << 30)) != 0, m == WM_SYSKEYDOWN && w == VK_F4);
+        handled = on_key(vk, down, down && (l & (1L << 30)) != 0, m == WM_SYSKEYDOWN && w == VK_F4, down ? key_char(w, l) : 0);
     }
     if (mode != MODE_NONE && (m == WM_MOUSEMOVE || m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MOUSEWHEEL
                               || m == WM_LBUTTONUP || m == WM_RBUTTONUP || m == WM_LBUTTONDBLCLK)) {
@@ -853,8 +874,8 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
         if (ev->key.scancode == SDL_SCANCODE_AC_BACK) {     /* Android's Back: opens the settings, and closes them */
             if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat) {
                 EnterCriticalSection(&s_lock);
-                on_key(s_mode == MODE_NONE ? VK_F1 : VK_ESCAPE, 1, 0, 0);
-                on_key(s_mode == MODE_NONE ? VK_ESCAPE : VK_F1, 0, 0, 0);
+                on_key(s_mode == MODE_NONE ? VK_F1 : VK_ESCAPE, 1, 0, 0, 0);
+                on_key(s_mode == MODE_NONE ? VK_ESCAPE : VK_F1, 0, 0, 0, 0);
                 LeaveCriticalSection(&s_lock);
             }
             return 1;
@@ -862,10 +883,12 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
 #endif
         vk = xbox_InputSdlKeyToSideVk((int)ev->key.key);
         if (!vk) vk = xbox_InputSdlKeyToVk((int)ev->key.key);
-        if (!vk) return 1;
+        if (!vk && !am_typing()) return 1;       /* no button's key; in a name it may be a letter */
         EnterCriticalSection(&s_lock);
         on_key(vk, ev->type == SDL_EVENT_KEY_DOWN, ev->key.repeat,
-               ev->key.key == SDLK_F4 && (ev->key.mod & SDL_KMOD_ALT));
+               ev->key.key == SDLK_F4 && (ev->key.mod & SDL_KMOD_ALT),
+               ev->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_LALT) ? 0
+                   : (int)SDL_GetKeyFromScancode(ev->key.scancode, ev->key.mod, false));
         LeaveCriticalSection(&s_lock);
         return 1;
     }
@@ -956,6 +979,38 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
 
 /* ---- the overlay's own thread ------------------------------------------------------ */
 
+/* What the wheel has for each button, as the wheel buttons page numbers them. */
+static void wheel_prompts(void)
+{
+    static const signed char FOR[11][2] = { { -1, -1 }, { AM_WB_OK, AM_WB_GAS }, { AM_WB_BACK, AM_WB_EBRAKE }, { AM_WB_X, AM_WB_BRAKE },
+        { AM_WB_HAZARD, -1 }, { AM_WB_LT, AM_WB_DOWNSHIFT }, { AM_WB_RT, AM_WB_UPSHIFT }, { AM_WB_VIEW, -1 }, { AM_WB_REAR, -1 },
+        { AM_WB_START, -1 }, { AM_WB_HORN, -1 } };          /* AM_PB_* */
+    static const char *const DIR[4] = { "Up", "Right", "Down", "Left" };
+    const AmWheelUi *ui = am_wheel_ui();
+    const char *type = getenv("AM_WHEEL_TYPE");
+    int c = type && (type[0] == 'c' || type[0] == 'C'), b, k, i;     /* the game's type C: gas and brake on the triggers */
+    AmPromptWheel p;
+    memset(&p, 0, sizeof p);
+    for (b = 1; ui && b < 11; b++)
+        for (k = 0; k < 2 && !p.s[b][0]; k++) {
+            AmWheelBind in;
+            int w = FOR[b][k], n;
+            if (c && k) w = b == AM_PB_L ? AM_WB_BRAKE : b == AM_PB_R ? AM_WB_GAS : b == AM_PB_A ? AM_WB_DOWNSHIFT : b == AM_PB_B ? w : -1;
+            n = w < 0 ? 0 : ui->get(w, &in);
+            for (i = 0; i < n && i < 2 && !p.s[b][0]; i++) {
+                if (in.other[i] < 0) continue;
+                if (in.kind[i] == AM_WK_BUTTON) snprintf(p.s[b], sizeof p.s[b], "%d", in.n[i]);
+                else if (in.kind[i] == AM_WK_HAT) snprintf(p.s[b], sizeof p.s[b], "%s", DIR[in.dir[i] & 3]);
+                else if (w == AM_WB_GAS) strcpy(p.s[b], "Gas");
+                else if (w == AM_WB_BRAKE) strcpy(p.s[b], "Brake");
+            }
+        }
+    am_prompts_wheel(&p);
+    EnterCriticalSection(&s_lock);
+    am_ui_wheel(p.s[AM_PB_A], p.s[AM_PB_B]);
+    LeaveCriticalSection(&s_lock);
+}
+
 /* Which device the player uses, for the button symbols (am_prompts.c): the one pressed last. */
 static void poll_device(void)
 {
@@ -996,7 +1051,10 @@ static void poll_device(void)
     XINPUT_STATE st;
     if (PAD_GET(0, &st) == ERROR_SUCCESS && st.dwPacketNumber != packet) { packet = st.dwPacketNumber; am_prompts_used_pad(0); }
 #endif
-    if ((w & ~wheel_was) || (am_wheel_drive(&steer, &gas, &brake) && (gas > 0.5 || brake > 0.5))) am_prompts_used_keys();
+    if ((w & ~wheel_was) || (am_wheel_drive(&steer, &gas, &brake) && (gas > 0.5 || brake > 0.5))) {
+        wheel_prompts();
+        am_prompts_used_wheel();
+    }
     wheel_was = w;
     am_prompts_tick();
     if (now != am_prompts_now()) { now = am_prompts_now(); InterlockedExchange(&s_dirty, 1); }
@@ -1218,6 +1276,7 @@ void am_overlay_start(HWND game)
     am_keys_load(&s_keys);
     s_kb_on = am_opt_get(OPT_KEYBOARD, 1) == 0;
     s_unlock = am_opt_get(OPT_UNLOCK, 1) == 0;
+    am_autosave_set(am_opt_get(OPT_AUTOSAVE, 1) == 1);
     am_ps2h_set(am_opt_get(OPT_HANDLING, 1) == 0);
     am_triggers_set(am_opt_get(OPT_TRIGGERS, 1) != 0);
     swap_buttons(am_opt_get(OPT_SWAP, 1));

@@ -162,6 +162,7 @@ static struct {
     int    ps2_pedals;       /* AM_WHEEL_PEDALS: original (the PS2 game's dead first part) or full */
     int    ps2_forces;       /* AM_WHEEL_FORCES: original (the PS2 game's) or spring */
     double shake;            /* AM_WHEEL_SHAKE: %, of either */
+    double engine;           /* AM_WHEEL_ENGINE: %, the engine's vibration */
     unsigned dev_vid, dev_pid;   /* AM_WHEEL_DEVICE=VID:PID: the wheel to use; 0: found by itself */
     double game_dz;          /* the game's own stick dead zone, cancelled (AM_WHEEL_GAME_DEADZONE, %) */
     double pedal_dz;         /* AM_WHEEL_PEDAL_DEADZONE: %, at both ends */
@@ -210,6 +211,8 @@ static void read_settings(void)
     s_cfg.ps2_forces = !(e && !_stricmp(e, "spring"));
     s_cfg.shake = env_num("AM_WHEEL_SHAKE", 100) / 100.0;
     if (!(s_cfg.shake >= 0 && s_cfg.shake <= 3)) s_cfg.shake = 1;
+    s_cfg.engine = env_num("AM_WHEEL_ENGINE", 100) / 100.0;
+    if (!(s_cfg.engine >= 0 && s_cfg.engine <= 3)) s_cfg.engine = 1;
     e = getenv("AM_WHEEL_DEVICE");
     if (!e || sscanf(e, "%x:%x", &s_cfg.dev_vid, &s_cfg.dev_pid) != 2) s_cfg.dev_vid = s_cfg.dev_pid = 0;
     if (!(s_cfg.curve >= 100 && s_cfg.curve <= 300)) s_cfg.curve = 100;
@@ -1444,7 +1447,7 @@ static double ps2_shake(void)
  * changed, and a change every few ms is a slow pulse then: so it is changed in steps,
  * a whole ms of the wave or a quarter of its strength, and not more than 5 times a
  * second. Its end never waits. */
-#define ENGINE_MOST 0.08
+#define ENGINE_MOST 0.16
 static int s_engine_ms;                 /* the wave playing */
 #ifdef AM_WHEEL_DEBUG
 static unsigned s_engine_n;
@@ -1455,7 +1458,7 @@ static void engine_locked(double revs)
     static double at;
     int ms = InterlockedCompareExchange(&s_ps2_rpm, 0, 0);
     Uint64 now = SDL_GetTicksNS();
-    double to = revs * ENGINE_MOST * s_cfg.shake, dt = (now - last) / 1e6;
+    double to = revs * ENGINE_MOST * s_cfg.engine, dt = (now - last) / 1e6;
     SDL_HapticEffect e;
     if (!(s_hap_feat & SDL_HAPTIC_SINE) || s_engine_bad) return;
     at += (to - at) * (1 - exp(-(dt > 20 ? 20 : dt) / 80));
@@ -1465,11 +1468,11 @@ static void engine_locked(double revs)
     ms = (int)(60000.0 / (ms < 1500 ? 1500 : ms) + 0.5);
     ms = ms < 6 ? 6 : ms;
     if (to <= 0) {                      /* fades out as it is, in two steps */
-        if (s_engine <= 0 || (at > 0.01 * s_cfg.shake && at > s_engine / 2)) return;
-        if (at <= 0.01 * s_cfg.shake) at = 0;
+        if (s_engine <= 0 || (at > 0.02 * s_cfg.engine && at > s_engine / 2)) return;
+        if (at <= 0.02 * s_cfg.engine) at = 0;
         ms = s_engine_ms ? s_engine_ms : ms;
     } else if (s_engine > 0) {
-        if (ms == s_engine_ms && fabs(at - s_engine) <= fmax(s_engine * 0.25, 0.008 * s_cfg.shake)) return;
+        if (ms == s_engine_ms && fabs(at - s_engine) <= fmax(s_engine * 0.25, 0.016 * s_cfg.engine)) return;
         if (now - sent < 200 * SDL_NS_PER_MS) return;
     } else if (at < 0.004) return;
     memset(&e, 0, sizeof e);
@@ -1904,10 +1907,10 @@ void am_wheel_settings_changed(void)
         }
     }
     fprintf(stderr, "  [WHEEL] settings: wheel %.0f deg, full lock at %.0f deg, force feedback %d%%, "
-            "game dead zone %s, dead zone %.0f%%, curve %.0f%s, pedals %s, forces %s, shake %.0f%%, type %s%s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb,
+            "game dead zone %s, dead zone %.0f%%, curve %.0f%s, pedals %s, forces %s, shake %.0f%%, engine %.0f%%, type %s%s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb,
             s_cfg.game_dz > 0 ? "removed" : "kept", s_cfg.deadzone, s_cfg.curve,
             s_cfg.ps2_curve ? " (original)" : "", s_cfg.ps2_pedals ? "original" : "full",
-            s_cfg.ps2_forces ? "original" : "spring", s_cfg.shake * 100, s_cfg.type_c ? "C" : "A",
+            s_cfg.ps2_forces ? "original" : "spring", s_cfg.shake * 100, s_cfg.engine * 100, s_cfg.type_c ? "C" : "A",
             s_cfg.pulse ? ", pedals pulse" : "", s_cfg.clutch_shift ? ", shifter needs the clutch" : "");
     ReleaseSRWLockExclusive(&s_lock);
 }

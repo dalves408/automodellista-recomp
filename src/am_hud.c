@@ -34,12 +34,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include "recomp/gen/recomp_types.h"
+#include "am_autosave.h"
 
 extern float am_hor_pad(void);        /* d3d11_backend.c: 0 when Hor+ is off */
 extern float am_hor_crop(void);       /* d3d11_backend.c: what the race zoom cuts per side, 0 when off */
 #ifdef __ANDROID__
 extern int   am_touch_shown(void);    /* am_touch.c: the on-screen buttons are up */
 #endif
+
+#define VA_MAP_CARS 0x00022D76u
 
 enum { SIDE_NONE = 0, SIDE_LEFT = 1, SIDE_RIGHT = 2, SIDE_SPLIT = 3, SIDE_GAUGE = 4 };
 
@@ -49,7 +52,7 @@ static const struct { uint32_t ret; int side; } k_sites[] = {
     { 0x00022E61u, SIDE_LEFT  },   /* lap times: sub_00022DB0's six draw_time calls */
     { 0x00022E31u, SIDE_SPLIT },   /* 22 static labels, both sides: by position */
     { 0x00022DECu, SIDE_RIGHT },   /* course map */
-    { 0x00022D76u, SIDE_RIGHT },   /* the cars on the course map (sub_00022CE0) */
+    { VA_MAP_CARS, SIDE_RIGHT },   /* the cars on the course map (sub_00022CE0) */
     { 0x00022E8Eu, SIDE_RIGHT },   /* lap count label */
     { 0x00022518u, SIDE_GAUGE },   /* the speed, beside the tachometer (sub_000224C0) */
 };
@@ -129,12 +132,19 @@ static float gauge_shift(void)
 /* The same in clip space (half a 640-wide frame is 1). */
 float am_hud_gauge_dx(void) { return gauge_shift() / 320.0f; }
 
+/* A replay (the menu block's state 0x7C; 0xAE, the theater's) draws its own course map, beside the middle. */
+static int replay_on(void)
+{
+    uint32_t m = MEM32(0x918DA0u), st = m ? MEM32(m + 0x30) : 0;
+    return st == 0x7C || st == 0xAE;
+}
+
 static int site_side(uint32_t ret)
 {
     size_t i;
     for (i = 0; i < sizeof k_sites / sizeof k_sites[0]; i++)
         if (k_sites[i].ret == ret)
-            return k_sites[i].side;
+            return ret == VA_MAP_CARS && replay_on() ? SIDE_NONE : k_sites[i].side;
     return SIDE_NONE;
 }
 
@@ -155,6 +165,7 @@ void am_hud_entry(uint32_t va, void (*gen)(void))
     uint32_t arg, saved[3];
     float shift, sum = 0.0f;
     int side, i, n, row = -1;
+    am_autosave_tick();                      /* every screen draws some: the game's thread, between two of its own calls */
 
     side = site_side(MEM32(g_esp));
     if (side == SIDE_NONE)

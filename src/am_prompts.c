@@ -9,8 +9,9 @@
  * file knows where the symbols are and draws them (am_ui_prompt, the menu's
  * own drawing); the pictures are told by their content's hash.
  *
- * Which: the setting, or by itself the device pressed last. A racing wheel
- * shows the keyboard's keys, its own buttons having no common names. The
+ * Which: the setting, or by itself the device pressed last. A racing wheel's
+ * buttons, having no common names, show as the numbers the wheel buttons page
+ * has for them; what it has no input for, as the keyboard's key. The
  * on-screen controls carry the game's own names, so they keep its symbols.
  */
 #ifndef WIN32_LEAN_AND_MEAN
@@ -115,6 +116,7 @@ void am_prompts_pad_style(int t)
     InterlockedCompareExchange(&s_used, of_type(t), was);     /* only if a controller is what is in use */
 }
 void am_prompts_used_keys(void) { InterlockedExchange(&s_used, AM_P_KEYS); }
+void am_prompts_used_wheel(void) { InterlockedExchange(&s_used, AM_P_WHEEL); }
 void am_prompts_used_touch(void) { InterlockedExchange(&s_used, AM_P_ORIGINAL); }
 
 int am_prompts_pad(void)
@@ -141,8 +143,8 @@ void am_prompts_swap(int swap) { InterlockedExchange(&s_swap, swap); }
 int am_prompts_swapped(void)
 {
     int used = s_used;
-    if (used == AM_P_ORIGINAL || am_prompts_now() == AM_P_KEYS) return 0;
-    if (am_prompts_now() == AM_P_ORIGINAL && used == AM_P_KEYS) return 0;
+    if (used == AM_P_ORIGINAL || am_prompts_now() >= AM_P_KEYS) return 0;
+    if (am_prompts_now() == AM_P_ORIGINAL && used >= AM_P_KEYS) return 0;
     return (int)s_swap;
 }
 
@@ -156,6 +158,7 @@ static Icon s_icon[ICONS];                    /* under s_lock */
 static int s_icons;
 static volatile LONG s_version;               /* 0: the game's own */
 static AmKeyMap s_map;                        /* under s_lock */
+static AmPromptWheel s_wheel;                 /* under s_lock */
 static volatile LONG s_map_new = 1;
 
 void am_prompts_keys(const AmKeyMap *m)
@@ -164,6 +167,16 @@ void am_prompts_keys(const AmKeyMap *m)
     s_map = *m;
     ReleaseSRWLockExclusive(&s_lock);
     InterlockedExchange(&s_map_new, 1);
+}
+
+void am_prompts_wheel(const AmPromptWheel *w)
+{
+    int same;
+    AcquireSRWLockExclusive(&s_lock);
+    same = !memcmp(&s_wheel, w, sizeof *w);
+    s_wheel = *w;
+    ReleaseSRWLockExclusive(&s_lock);
+    if (!same) InterlockedExchange(&s_map_new, 1);
 }
 
 /* The Xbox controller's own art serves where the symbol is the same. */
@@ -238,20 +251,25 @@ void am_prompts_tick(void)
     int set = am_prompts_now(), swap = am_prompts_swapped(), map_new, i, n = 0;
     Icon made[ICONS];
     AmKeyMap m;
+    AmPromptWheel wh;
     map_new = InterlockedExchange(&s_map_new, 0) != 0;
-    if (set == shown && swap == shown_swap && !(map_new && set == AM_P_KEYS)) return;
+    if (set == shown && swap == shown_swap && !(map_new && set >= AM_P_KEYS)) return;
     AcquireSRWLockShared(&s_lock);
     m = s_map;
+    wh = s_wheel;
     ReleaseSRWLockShared(&s_lock);
     for (i = 0; i < ATLASES; i++) {
         const Cell *c;
         for (c = ATLAS[i].c; c->b; c++) {
-            int k;
+            int k, as = set;
+            const char *key = NULL;
             if (same(set, c->b, swap)) continue;
             for (k = 0; k < n && !(made[k].b == c->b && made[k].w == c->w && made[k].h == c->h); k++) ;
             if (k < n || n == ICONS) continue;
             made[n].b = c->b; made[n].w = c->w; made[n].h = c->h;
-            made[n].px = draw_icon(set, am_ui_swapped(c->b, swap), c->w, c->h, set == AM_P_KEYS ? key_of(&m, c->b) : NULL);
+            if (set == AM_P_WHEEL && !(key = wh.s[c->b])[0]) as = AM_P_KEYS;
+            if (as == AM_P_KEYS) key = key_of(&m, c->b);
+            made[n].px = draw_icon(as, am_ui_swapped(c->b, swap), c->w, c->h, key);
             if (made[n].px) n++;
         }
     }
@@ -265,7 +283,7 @@ void am_prompts_tick(void)
     shown_swap = swap;
     {
         static const char *const NAME[] = { "the game's own", "Xbox", "PlayStation 3", "PlayStation 4", "PlayStation 5",
-                                            "Nintendo", "GameCube", "handheld, Nintendo layout", "keyboard" };
+                                            "Nintendo", "GameCube", "handheld, Nintendo layout", "keyboard", "racing wheel" };
         fprintf(stderr, "[PROMPTS] button symbols: %s%s%s\n", NAME[set], swap & 1 ? ", A-B swapped" : "", swap & 2 ? ", X-Y swapped" : "");
     }
 }

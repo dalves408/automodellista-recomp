@@ -6,6 +6,8 @@
 /* The setting (AM_PROMPTS), as its index; the keys now bound. */
 void am_prompts_choice(int index);
 void am_prompts_keys(const AmKeyMap *m);
+typedef struct { char s[11][8]; } AmPromptWheel;   /* by AM_PB_*: the wheel's input for it, "" none (am_ui_prompt's key) */
+void am_prompts_wheel(const AmPromptWheel *w);
 void am_prompts_swap(int swap);       /* AM_SWAP_BUTTONS: bit 0 A with B, bit 1 X with Y, on controllers */
 
 /* A handheld's own controller in its Nintendo layout (Retroid "Retro", Mangmi "Switch"), told apart from the SDL_GamepadTypes: laid out as a
@@ -16,6 +18,7 @@ void am_prompts_swap(int swap);       /* AM_SWAP_BUTTONS: bit 0 A with B, bit 1 
 void am_prompts_used_pad(int sdl_type);
 void am_prompts_pad_style(int sdl_type);      /* the same controller, now of this kind; not a press */
 void am_prompts_used_keys(void);
+void am_prompts_used_wheel(void);
 void am_prompts_used_touch(void);
 
 int  am_prompts_now(void);            /* the symbols to show: AM_P_* (am_ui.h) */

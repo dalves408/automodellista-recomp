@@ -60,11 +60,11 @@ static int wheel_rows(int *opt)
 {
     static const int ROW[] = { OPT_WHEEL, OPT_HANDLING, OPT_WHEEL_LOCK, OPT_WHEEL_RANGE, OPT_WHEEL_CURVE, OPT_WHEEL_DEADZONE,
         OPT_WHEEL_GAME_DZ, OPT_WHEEL_PULSE, OPT_WHEEL_PEDALS, OPT_WHEEL_FORCES, OPT_WHEEL_FFB, OPT_WHEEL_SHAKE,
-        OPT_WHEEL_CLUTCH, OPT_WHEEL_TYPE };
+        OPT_WHEEL_ENGINE, OPT_WHEEL_CLUTCH, OPT_WHEEL_TYPE };
     int i, n = 0, jp = s_val[OPT_HANDLING] == 0;
     for (i = 0; i < (int)(sizeof ROW / sizeof ROW[0]); i++) {
         if (jp ? ROW[i] == OPT_WHEEL_GAME_DZ || ROW[i] == OPT_WHEEL_PULSE
-               : ROW[i] == OPT_WHEEL_PEDALS || ROW[i] == OPT_WHEEL_FORCES) continue;
+               : ROW[i] == OPT_WHEEL_PEDALS || ROW[i] == OPT_WHEEL_FORCES || ROW[i] == OPT_WHEEL_ENGINE) continue;
         if (opt) opt[n] = ROW[i];
         n++;
     }
@@ -753,7 +753,7 @@ static void help_for(char *out, size_t n)
 static void draw_video(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
 {
     int i, x0 = s->left + am_px(f, 74), x1 = x0 + am_px(f, 470);
-    int top = s->top + am_px(f, 54), pitch = am_px(f, 26), rh = am_px(f, 25);   /* 13 rows and 2 buttons */
+    int top = s->top + am_px(f, 54), pitch = am_px(f, 24), rh = am_px(f, 23);   /* 14 rows and 2 buttons */
     for (i = 0; i < V_COUNT; i++) {
         RECT row;
         int y = top + i * pitch + (i >= V_BTN1 ? am_px(f, 8) : 0);

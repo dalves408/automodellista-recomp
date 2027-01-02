@@ -1798,7 +1798,6 @@ static float draw_proj_k(const Nv2aSurface *s, const Nv2aProgramDraw *p)
             sure = is_wide || fabsf(sa - 4.0f / 3.0f) < 0.007f || even < 1.01f;
         }
     }
-    if (sure && is_wide) s_frame_wide = 1;
     {
         /* Its projection's depth terms say first: the z row is q times the w
          * row, less q n, whatever the world matrix (note_fit), where x and y
@@ -1818,6 +1817,11 @@ static float draw_proj_k(const Nv2aSurface *s, const Nv2aProgramDraw *p)
                 fit = note_fit(q, n);
             }
         }
+        /* Not one whose depth says 4:3: the garage's race screen has a pulsing
+         * piece that is, twice a pulse, as wide as the garage's own wide
+         * camera would make it, and a frame told wide is drawn unsqueezed
+         * (issue 24). */
+        if (sure && is_wide && fit != 2) s_frame_wide = 1;
         if ((fit & 4) && (s_frame_wide || s_frame_wide_prev)) { sure = is_wide = 1; facing += 8; }
         else if (fit == 2) { sure = 1; is_wide = 0; facing += 8; }
     }
@@ -3186,10 +3190,11 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
             if (v->rhw < b->vertices[lo].rhw) lo = i;
             if (v->rhw > b->vertices[hi].rhw) hi = i;
         }
-        cap_printf("%u CPU hp_k=%.4f depth=%d scene=%d verts=%u %ux%u x=%.1f..%.1f y=%.1f..%.1f rhw=%.9g..%.9g z=%.9g..%.9g tex=%ux%u\n",
+        cap_printf("%u CPU hp_k=%.4f depth=%d scene=%d verts=%u %ux%u x=%.1f..%.1f y=%.1f..%.1f rhw=%.9g..%.9g z=%.9g..%.9g tex=%ux%u blend=%d ztest=%d func=%u\n",
                 ++s_cap_draw, c.hp_k, dk, s_scene_wide, b->count, s->width, s->height, xl, xh, yl, yh,
                 b->vertices[lo].rhw, b->vertices[hi].rhw, b->vertices[lo].z, b->vertices[hi].z,
-                b->texture ? b->texture->width : 0, b->texture ? b->texture->height : 0);
+                b->texture ? b->texture->width : 0, b->texture ? b->texture->height : 0,
+                b->state->blend_enable, b->state->depth_test_enable, (unsigned)b->state->depth_func);
     }
     bind_target(t);
     ID3D11DeviceContext_IASetInputLayout(s_ctx, s_layout);
@@ -3975,6 +3980,9 @@ static int be_draw_program(const Nv2aSurface *s, const Nv2aBatch *b, const Nv2aP
     /* Hor+: a draw made with a wide projection is not squeezed (draw_setup),
      * on the GPU here or on the CPU if this returns 0. */
     s_proj_k = s->width ? draw_proj_k(s, p) : 1.0f;
+    if (s_cap) cap_printf("   state: tex=%016llx %ux%u blend=%d %x %x ztest=%d func=%x zwrite=%d\n", b->texture ? (unsigned long long)b->texture->offset : 0ull,
+                          b->texture ? b->texture->width : 0, b->texture ? b->texture->height : 0, (int)b->state->blend_enable, b->state->blend_src,
+                          b->state->blend_dst, (int)b->state->depth_test_enable, b->state->depth_func, (int)b->state->depth_write);
     s_proj_b = s_proj_k != 1.0f ? b : NULL;
     /* the menus' help panel (help_piece) and their coloured border
      * (menu_frame) go to the CPU, where be_draw sees where they land */

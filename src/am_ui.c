@@ -406,7 +406,13 @@ void am_ui_infobox(HDC dc, const AmFonts *f, const RECT *r, const char *text, in
 
 static int s_prompts = AM_P_ORIGINAL;
 static int s_swap;
+static char s_wheel_ok[12], s_wheel_back[12];
 void am_ui_prompts(int set, int swap) { s_prompts = set; s_swap = swap; }
+void am_ui_wheel(const char *ok, const char *back)
+{
+    snprintf(s_wheel_ok, sizeof s_wheel_ok, "%s", ok);
+    snprintf(s_wheel_back, sizeof s_wheel_back, "%s", back);
+}
 int am_ui_swapped(int b, int swap)
 {
     if ((swap & 1) && (b == AM_PB_A || b == AM_PB_B)) return AM_PB_A + AM_PB_B - b;
@@ -458,6 +464,18 @@ static const char *key_short(const char *k)
     return k;
 }
 
+/* An arrow for a key or a d-pad direction of that name; 0: it is not one. */
+static int arrow(HDC dc, int cx, int cy, int s, COLORREF c, const char *name)
+{
+    int i = !strcmp(name, "Up") ? 1 : !strcmp(name, "Down") ? 2 : !strcmp(name, "Left") ? 3 : !strcmp(name, "Right") ? 4 : 0;
+    int u = i == 1 ? -s : i == 2 ? s : 0, v = i == 3 ? -s : i == 4 ? s : 0;
+    if (!i) return 0;
+    stroke(dc, cx - v, cy - u, cx + v, cy + u, s / 3, c);
+    stroke(dc, cx + v, cy + u, cx + (v ? 0 : -s), cy + (u ? 0 : -s), s / 3, c);
+    stroke(dc, cx + v, cy + u, cx + (v ? 0 : s), cy + (u ? 0 : s), s / 3, c);
+    return 1;
+}
+
 void am_ui_prompt(HDC dc, const RECT *r, int set, int b, const char *key)
 {
     static const char *const SHOULDER[][4] = {     /* L, R, white (the right shoulder), black (the left one) */
@@ -484,14 +502,22 @@ void am_ui_prompt(HDC dc, const RECT *r, int set, int b, const char *key)
         q.bottom -= d / 16;
         round_rect(dc, &q, d / 4, RGB(250, 250, 252), RGB(250, 250, 252), 1);
         w = q.right - q.left; h = q.bottom - q.top; cx = (q.left + q.right) / 2; cy = (q.top + q.bottom) / 2;
-        i = !strcmp(key, "Up") ? 1 : !strcmp(key, "Down") ? 2 : !strcmp(key, "Left") ? 3 : !strcmp(key, "Right") ? 4 : 0;
-        if (i) {
-            int s = (w < h ? w : h) * 3 / 10, u = i == 1 ? -s : i == 2 ? s : 0, v = i == 3 ? -s : i == 4 ? s : 0;
-            stroke(dc, cx - v, cy - u, cx + v, cy + u, s / 3, dark);
-            stroke(dc, cx + v, cy + u, cx + (v ? 0 : -s), cy + (u ? 0 : -s), s / 3, dark);
-            stroke(dc, cx + v, cy + u, cx + (v ? 0 : s), cy + (u ? 0 : s), s / 3, dark);
-        } else
-            fit_text(dc, &q, w - w / 8, h * 8 / 10, dark, key);
+        if (!arrow(dc, cx, cy, (w < h ? w : h) * 3 / 10, dark, key)) fit_text(dc, &q, w - w / 8, h * 8 / 10, dark, key);
+        return;
+    }
+    if (set == AM_P_WHEEL) {                       /* a round button with its number, or a pedal's name on a plate */
+        int pedal = key && (key[0] == 'G' || key[0] == 'B');
+        if (!key) key = "-";
+        if (pedal) {
+            if (w > h * 2) InflateRect(&q, h - w / 2, 0);
+            else InflateRect(&q, 0, -h / 7);
+            slab(dc, &q, d / 5, dark, ink, d / 20 + 1, ink, key);
+        } else {
+            circle(dc, cx, cy, rad, dark, dark, 1);
+            circle(dc, cx, cy, rad - d / 16, RGB(62, 64, 70), ink, d / 20 + 1);
+            q.left = cx - rad; q.right = cx + rad; q.top = cy - rad; q.bottom = cy + rad;
+            if (!arrow(dc, cx, cy, rad / 2, ink, key)) fit_text(dc, &q, rad * 27 / 20, rad * 3 / 2, ink, key);
+        }
         return;
     }
     switch (b) {
@@ -550,11 +576,16 @@ void am_ui_prompt(HDC dc, const RECT *r, int set, int b, const char *key)
 static int prompt_at(HDC dc, int x, int cy, int h, int b, const char *key, int dry)
 {
     RECT r;
-    int w = h;
-    if (s_prompts == AM_P_KEYS && key[1]) w = h * 2;
+    int w = h, set = s_prompts;
+    if (set == AM_P_WHEEL) {
+        const char *in = b == AM_PB_A ? s_wheel_ok : b == AM_PB_B ? s_wheel_back : "";
+        if (in[0]) key = in; else set = AM_P_KEYS;
+    }
+    if (set == AM_P_KEYS && key[1]) w = h * 2;
+    else if (set == AM_P_WHEEL) w = key[0] == 'G' || key[0] == 'B' ? h * 2 : h;
     else if ((b == AM_PB_START || b == AM_PB_BACK) && s_prompts != AM_P_SWITCH && s_prompts != AM_P_RETRO) w = h * 2;
     SetRect(&r, x, cy - h / 2, x + w, cy - h / 2 + h);
-    if (!dry) am_ui_prompt(dc, &r, s_prompts, b, key);
+    if (!dry) am_ui_prompt(dc, &r, set, b, key);
     return w;
 }
 
@@ -623,7 +654,7 @@ void am_ui_glyph(HDC dc, const AmFonts *f, int x, int cy, int h, const char *b)
         int i = b[0] == 'A' ? 0 : b[0] == 'B' ? 1 : b[0] == 'X' ? 2 : 3;
         b = FACE[am_ui_swapped(AM_PB_A + i, s_swap) - AM_PB_A];
     }
-    if (s_prompts != AM_P_ORIGINAL && s_prompts != AM_P_KEYS) {
+    if (s_prompts != AM_P_ORIGINAL && s_prompts != AM_P_KEYS && s_prompts != AM_P_WHEEL) {
         static const char *const N[] = { "A", "B", "X", "Y", "L", "R", "WHT", "BLK", "START", "BACK" };
         int i;
         for (i = 0; i < 10; i++)

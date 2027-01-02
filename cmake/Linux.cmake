@@ -80,6 +80,8 @@ set(GAME_SOURCES
     src/linux/am_linux_threads.c
     src/recomp_manual.c
     src/am_overrides.c
+    src/am_autosave.c
+    src/am_typing.c
     src/am_hud.c
     src/am_ps2handling.c
     src/am_prompts.c

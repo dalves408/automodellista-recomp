@@ -83,6 +83,8 @@ set(GAME_SOURCES
     src/am_netmenu.c            # its menu: the network level under Xbox Live
     src/d3d11_backend.c     # GPU render back end (AM_D3D11=1, the default); Hor+ (AM_ASPECT)
     src/am_vsh_hlsl.c       # NV2A vertex programs to HLSL (GPU vertex path in d3d11_backend.c)
+    src/am_autosave.c       # unsaved progress, auto-save (AM_AUTOSAVE, wrappers in am_overrides.c)
+    src/am_typing.c         # a real keyboard for the on-screen one (wrappers in am_overrides.c)
     src/am_hud.c            # race HUD at the edges of a wide screen (wrappers in am_overrides.c)
     src/am_ps2handling.c    # the Japanese PS2 handling (AM_HANDLING, wrappers in am_overrides.c)
     src/am_profiler.c       # RECOMP_PROFILE=1 sampling profiler

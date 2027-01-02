@@ -72,6 +72,29 @@ void sub_0010E6C0(void) { am_hud_entry(0x0010E6C0u, sub_0010E6C0_gen); }
 void sub_0010E6F0(void) { am_hud_entry(0x0010E6F0u, sub_0010E6F0_gen); }
 void sub_00022B20(void) { am_hud_draw_time(sub_00022B20_gen); }
 
+/* ── Typing into the on-screen keyboard (src/am_typing.c) ───────────────
+ *
+ * Its two frame functions, wrapped: a real keyboard's key goes where the
+ * game looks for a USB keyboard's. */
+extern void am_typing_frame(void (*gen)(void));
+extern void sub_00028610_gen(void);
+extern void sub_00028700_gen(void);
+
+void sub_00028610(void) { am_typing_frame(sub_00028610_gen); }
+void sub_00028700(void) { am_typing_frame(sub_00028700_gen); }
+
+/* ── What is not saved yet, and saving by itself (src/am_autosave.c) ────── */
+extern void am_autosave_write(void (*gen)(void));
+extern void am_autosave_read(void (*gen)(void));
+extern void am_autosave_loaded(void (*gen)(void));
+extern void sub_00012C00_gen(void);
+extern void sub_00012C80_gen(void);
+extern void sub_000E8980_gen(void);
+
+void sub_00012C00(void) { am_autosave_write(sub_00012C00_gen); }
+void sub_00012C80(void) { am_autosave_read(sub_00012C80_gen); }
+void sub_000E8980(void) { am_autosave_loaded(sub_000E8980_gen); }
+
 /* ── Xbox Live: the console dashboard check, answered "current" ──────────
  *
  * sub_0017F4F8 (called once, from 0x00285A3A as Xbox Live starts) is the
