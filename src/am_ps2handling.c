@@ -87,7 +87,22 @@ static int one_make(void) { return MEM8(SYS + 0x117) != 0; }   /* every car on o
 
 /* The driving part of the car's record (weight, gears, rev limits, torque
  * curve) takes the Japanese numbers while a car is worked on. */
-typedef struct { uint32_t rec; int first, n, found; float v[32]; } Swap;
+typedef struct { uint32_t rec; int first, n, found; float v[32], final, sixth, shift; } Swap;
+
+/* Three cars the Japanese release doesn't have share a tall set of six gears that
+ * only fits this game's own handling: with the Japanese one fifth would have to do
+ * 280 to 310 km/h before sixth, more than they reach (the Viper: 231), and sixth
+ * could not hold the speed. Their final gear times this, and a sixth as close to
+ * fifth as the Japanese release's six-speed cars have it (0.5 before), put the
+ * changes where those cars have them: the Viper's at 64, 96, 130, 170 and 229 km/h,
+ * a Skyline's at 61, 99, 138, 177 and 233.
+ *
+ * shift: where automatic gears change up, if not where the record says. The Viper's
+ * 5200 rpm is far below its limiter (7500) and its best power (6000); with 5800, and a
+ * final gear shorter by as much, it changes at the same speeds and pulls harder. */
+static const struct { int id; float final, sixth, shift; } k_fit[] = {
+    { 390, 1.45f, 0.62f, 0 }, { 391, 1.45f, 0.62f, 0 }, { 450, 1.506f, 0.62f, 5800.0f }
+};
 
 static void rec_swap(uint32_t c, Swap *s)
 {
@@ -101,6 +116,16 @@ static void rec_swap(uint32_t c, Swap *s)
             s->n = k_car[i].n;
             s->found = 1;
         }
+    for (i = 0; i < (int)(sizeof k_fit / sizeof k_fit[0]); i++)
+        if (k_fit[i].id == id) {
+            s->rec = MEM32(0x33BDA8u + id * 4);
+            s->final = MEMF(s->rec + 0x1AC);
+            s->sixth = MEMF(s->rec + 0x1A8);
+            MEMF(s->rec + 0x1AC) = s->final * k_fit[i].final;
+            MEMF(s->rec + 0x1A8) = k_fit[i].sixth;
+            s->shift = MEMF(s->rec + 0x174);
+            if (k_fit[i].shift > 0) MEMF(s->rec + 0x174) = k_fit[i].shift;
+        }
     for (i = 0; i < s->n; i++) {
         uint32_t at = s->rec + k_car_diff[s->first + i].at;
         s->v[i] = MEMF(at);
@@ -112,6 +137,7 @@ static void rec_back(const Swap *s)
 {
     int i;
     for (i = 0; i < s->n; i++) MEMF(s->rec + k_car_diff[s->first + i].at) = s->v[i];
+    if (s->final != 0) { MEMF(s->rec + 0x1AC) = s->final; MEMF(s->rec + 0x1A8) = s->sixth; MEMF(s->rec + 0x174) = s->shift; }
 }
 
 void am_ps2h_car_init(void (*gen)(void))
@@ -130,7 +156,7 @@ void am_ps2h_car_init(void (*gen)(void))
     rec_back(&sw);
     F(0x154) = 2.0f;            /* revs gained a frame on the accelerator, over the wheels' own */
     fprintf(stderr, "[HANDLING] %s car %d: %s data, weight %.0f\n", cpu_car(c) ? net_race() ? "another player's" : "computer's" : "player's",
-            SMEM16(CARINFO + 0x1A), sw.found ? "Japanese" : "US", F(0x15C));
+            SMEM16(CARINFO + 0x1A), sw.found ? "Japanese" : sw.final != 0 ? "US (gears fitted)" : "US", F(0x15C));
 }
 
 static void trace(uint32_t c)
@@ -358,6 +384,7 @@ void am_ps2h_brake_input(void (*gen)(void))
 {
     uint32_t c = g_eax;
     if (!c || (c != s_car && c != s_us_car)) { gen(); return; }
+    if (wheel_car(c)) am_wheel_racing();
     with_pedal(c, 1, gen);
 }
 
@@ -366,8 +393,14 @@ void am_ps2h_brake_input(void (*gen)(void))
 void am_ps2h_force(void)
 {
     uint32_t c = g_esi;
+    float top;
     if (!s_car || c != s_car || !wheel_car(c)) return;
-    am_wheel_force(F(0x17C), MEM32(c + 0x218) ? (int)(MEM32(c + 0x214) & 7) : -1);
+    /* The engine's (000CF7C0): a knock of one frame, every 16th frame from half the
+     * revs on to every 4th near the limit. */
+    top = F(0x1E0) - 800.0f;
+    am_wheel_force(F(0x17C), MEM32(c + 0x218) ? (int)(MEM32(c + 0x214) & 7) : -1,
+                   MEM32(c + 0x218) == 1 && (MEM32(c + 0x214) & 0x7F) == 1,
+                   top > 0 ? ((F(0x150) - 800.0f) / top - 0.5f) * 2.0f : 0, F(0x150));
 }
 
 void am_ps2h_accel_input(void (*gen)(void))

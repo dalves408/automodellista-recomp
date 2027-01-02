@@ -51,6 +51,12 @@ public class GameActivity extends SDLActivity {
             .putExtra("insignia", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
+    /* The settings menu's REPORT page: the logs in one ZIP. The page's words (ReportActivity.TEXT) in the menu's language. */
+    public void openReport(String[] text) {
+        ReportActivity.saveText(this, text);
+        startActivity(new Intent(this, ReportActivity.class).putExtra("text", text));
+    }
+
     /* A Retroid handheld's "controller style": Xbox flips A with B and X with Y (1), Retro leaves them as marked (0). 1: Retro, 0: Xbox, -1: not known. */
     public int retroStyle() {
         try {
@@ -91,6 +97,7 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        BorderActivity.unpack(this);           /* before the game looks for them */
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         if (android.os.Build.VERSION.SDK_INT >= 28)
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;

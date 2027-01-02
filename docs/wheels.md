@@ -60,7 +60,7 @@ An axis has its number, then its position at rest and fully pressed, in %. `@VID
 can have up to three, separated by commas. Lines that aren't there use the built-in layout (and `AM_WHEEL_AXES`,
 `AM_WHEEL_GEARS`, `AM_WHEEL_BUTTONS`).
 
-The wheel also works the F1 menu itself: its d-pad and ok button, emergency brake for back, and horn with start to
+The wheel also works the F1 menu itself: its d-pad and ok button, the button for menu back (the emergency brake if it has none), the shift paddles for the next and last page, and horn with start to
 open and close it.
 
 ## How the game reads it
@@ -142,7 +142,7 @@ style with the Japanese one, the game's dead zone and part pedal with the US one
 | `AM_WHEEL_GAME_DEADZONE` | `24` | The game's own stick dead zone, %, which the wheel cancels so steering starts as soon as the wheel turns. `0` leaves the game's dead zone in. |
 | `AM_WHEEL_PEDAL_DEADZONE` | `3` | Pedal dead zone at both ends, %. |
 | `AM_WHEEL_FFB` | `70` | Force feedback strength, %; `0` turns it off. |
-| `AM_WHEEL_SHAKE` | `100` | How much of that goes to the shake over kerbs, on rough ground and on hits, %. |
+| `AM_WHEEL_SHAKE` | `100` | How strong the shake over kerbs, on rough ground, on hits and of the engine at high revs is, %, to `300`. At `100` a race's strongest is half of full strength. |
 | `AM_WHEEL_PEDALS` | `original` | Japanese handling: `original` has the PS2 release's dead first part, `full` counts from the first touch. |
 | `AM_WHEEL_FORCES` | `original` | Japanese handling: `original` is the PS2 release's forces, `spring` the simple spring the US handling has. |
 | `AM_WHEEL_CLUTCH` | `0` | `1`: the H shifter changes gear only with the clutch pedal more than half down. |

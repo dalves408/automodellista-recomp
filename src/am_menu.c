@@ -10,8 +10,10 @@
 #include "am_lang.h"
 #include "am_ui.h"
 
-enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_WBUTTONS, PAGE_TEXTURES, PAGE_LIVE, PAGE_COUNT };
-static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "wheel buttons", "textures", "xbox live" };
+enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_WHEEL, PAGE_WBUTTONS, PAGE_TEXTURES, PAGE_LIVE, PAGE_REPORT, PAGE_COUNT };
+static const char *const TAB_NAME[PAGE_COUNT] = { "video", "controls", "wheel", "wheel buttons", "textures", "xbox live", "report" };
+/* The pages with text and one button. */
+#define ONE_BUTTON(p) ((p) == PAGE_TEXTURES || (p) == PAGE_LIVE || (p) == PAGE_REPORT)
 
 /* VIDEO: the options, then two buttons. CONTROLS: keyboard on/off, what
  * a controller's triggers do, the buttons swapped, the button symbols, tilt steering, the actions, "restore defaults". */
@@ -82,7 +84,7 @@ static int controls_opt(int row) { return row == C_KEYBOARD ? OPT_KEYBOARD : row
 static int item_count(void)
 {
     return s_page == PAGE_VIDEO ? V_COUNT : s_page == PAGE_WHEEL ? wheel_rows(NULL) : s_page == PAGE_WBUTTONS ? B_COUNT
-         : s_page == PAGE_TEXTURES || s_page == PAGE_LIVE ? 1 : C_COUNT;
+         : ONE_BUTTON(s_page) ? 1 : C_COUNT;
 }
 
 void am_menu_init(const AmMenuHost *host)
@@ -90,8 +92,10 @@ void am_menu_init(const AmMenuHost *host)
     int i;
     s_host = *host;
     for (i = s_pages = 0; i < PAGE_COUNT; i++)
-        if ((i != PAGE_WBUTTONS || s_host.wheel_ui) && (i != PAGE_TEXTURES || s_host.tex_info) && (i != PAGE_LIVE || s_host.insignia))
+        if ((i != PAGE_WBUTTONS || s_host.wheel_ui) && (i != PAGE_TEXTURES || s_host.tex_info) && (i != PAGE_LIVE || s_host.insignia)
+            && (i != PAGE_REPORT || s_host.report))
             s_tab[s_pages++] = i;
+    am_borders_scan();
     for (i = 0; i < OPT_COUNT; i++)
         s_start_val[i] = am_opt_get(i, s_host.in_game);
     am_menu_reload();
@@ -100,6 +104,7 @@ void am_menu_init(const AmMenuHost *host)
 void am_menu_reload(void)
 {
     int i;
+    am_borders_scan();                                   /* a picture may have been added since */
     for (i = 0; i < OPT_COUNT; i++)
         s_val[i] = am_opt_get(i, s_host.in_game);
     am_tr_set(s_val[OPT_LANGUAGE]);
@@ -124,7 +129,7 @@ static const char *const WB_NAME[AM_WB_SHOWN] = {
     "steering", "accelerator", "brake", "clutch", "up shift", "down shift", "emergency brake",
     "gear 1", "gear 2", "gear 3", "gear 4", "gear 5", "gear 6", "reverse",
     "rear view", "change view", "hazard lights", "horn", "start / pause",
-    "menu ok", "menu up", "menu down", "menu left", "menu right" };
+    "menu ok", "menu back", "menu up", "menu down", "menu left", "menu right" };
 
 static const AmWheelUi *wheel_ui(void) { return s_host.wheel_ui ? s_host.wheel_ui() : NULL; }
 
@@ -467,6 +472,7 @@ static void activate(void)
         return;
     }
     if (s_page == PAGE_LIVE) { s_host.insignia(); return; }
+    if (s_page == PAGE_REPORT) { s_host.report(); return; }
     if (s_page == PAGE_TEXTURES) {
         AmTexInfo t;
         memset(&t, 0, sizeof t);
@@ -531,7 +537,7 @@ static void sideways(int dir)
         int to = s_sel == B_DEVICE ? -1 : wb_beside(dir < 0 ? 1 : 2);
         if (s_sel == B_DEVICE) wheel_device(dir);
         else if (to >= 0) { s_sel = to; s_status[0] = 0; }
-    } else if (s_page == PAGE_TEXTURES || s_page == PAGE_LIVE)
+    } else if (ONE_BUTTON(s_page))
         return;
     else if (controls_opt(s_sel) >= 0)
         nudge(controls_opt(s_sel), dir);
@@ -586,10 +592,11 @@ void am_menu_pad(WORD pressed, WORD held)
     if (pressed & 0x0002) move(1);
     if (pressed & 0x0004) sideways(-1);
     if (pressed & 0x0008) sideways(1);
+    if (pressed & 0x0300) { turn_page(pressed & 0x0200 ? 1 : -1); return; }      /* the shoulders, a wheel's paddles */
     if (pressed & 0x1000) activate();
     if (pressed & 0x2000) { if (s_host.close) s_host.close(); return; }
     /* left/right repeat on a setting, after a short hold */
-    if ((held & 0x000C) && s_sel >= 0 && s_page != PAGE_TEXTURES && s_page != PAGE_LIVE && s_page != PAGE_WBUTTONS && !(s_page == PAGE_CONTROLS && controls_opt(s_sel) < 0)) {
+    if ((held & 0x000C) && s_sel >= 0 && !ONE_BUTTON(s_page) && s_page != PAGE_WBUTTONS && !(s_page == PAGE_CONTROLS && controls_opt(s_sel) < 0)) {
         int dir = (held & 0x0008) ? 1 : -1;
         if (repeat_dir != dir) { repeat_dir = dir; repeat_at = now + 380; }
         else if (now >= repeat_at) { sideways(dir); repeat_at = now + 140; }
@@ -660,7 +667,7 @@ int am_menu_mouse(UINT msg, int x, int y, int wheel)
     {
         int opt = s_page == PAGE_VIDEO ? (item < OPT_VIDEO_COUNT ? item : -1)
                 : s_page == PAGE_WHEEL ? wheel_opt(item)
-                : s_page == PAGE_TEXTURES || s_page == PAGE_LIVE ? -1
+                : ONE_BUTTON(s_page) ? -1
                 : controls_opt(item);
         if (opt >= 0) {
             if (msg == WM_RBUTTONDOWN || PtInRect(&s_prev_r[item], p)) nudge(opt, -1);
@@ -712,6 +719,10 @@ static void help_for(char *out, size_t n)
                                                 : "Closes this window and opens Insignia setup."));
         return;
     }
+    if (s_page == PAGE_REPORT) {
+        snprintf(out, n, "%s", T("Opens the report page. The game waits."));
+        return;
+    }
     if (s_page == PAGE_TEXTURES) {
         AmTexInfo t;
         memset(&t, 0, sizeof t);
@@ -742,7 +753,7 @@ static void help_for(char *out, size_t n)
 static void draw_video(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
 {
     int i, x0 = s->left + am_px(f, 74), x1 = x0 + am_px(f, 470);
-    int top = s->top + am_px(f, 54), pitch = am_px(f, 28), rh = am_px(f, 27);   /* 12 rows and 2 buttons */
+    int top = s->top + am_px(f, 54), pitch = am_px(f, 26), rh = am_px(f, 25);   /* 13 rows and 2 buttons */
     for (i = 0; i < V_COUNT; i++) {
         RECT row;
         int y = top + i * pitch + (i >= V_BTN1 ? am_px(f, 8) : 0);
@@ -841,6 +852,28 @@ static void draw_live(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int r
     SetRect(&s_prev_r[0], 0, 0, 0, 0);
     SetRect(&s_next_r[0], 0, 0, 0, 0);
     am_ui_button(dc, f, &r, T("insignia setup"), s_sel == 0, s_hover == 0 && s_sel != 0, s_sel == 0 ? rail_l : 0, rail_r);
+}
+
+/* REPORT (Android, where the logs are out of the player's reach): the button that puts them in one file to send. */
+static void draw_report(HDC dc, const AmFonts *f, const RECT *s, int rail_l, int rail_r)
+{
+    int x0 = s->left + am_px(f, 74), x1 = s->right - am_px(f, 74), y = s->top + am_px(f, 50);
+    RECT r;
+    SetRect(&r, x0, y, x1, y + am_px(f, 30));
+    am_ui_section(dc, f, &r, T("REPORT A PROBLEM"));
+    y += am_px(f, 36);
+    SetRect(&r, x0, y, x1, y + am_px(f, 110));
+    am_ui_text(dc, f->small, AM_C_NAVY, &r,
+               T("Did the game crash, hang or look wrong? This puts its logs, your settings and what device this is into one "
+                 "file, to share or attach on GitHub. Your saves and Xbox Live identity are not in it, and nothing is sent "
+                 "until you send it."),
+               DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+    y += am_px(f, 148);
+    SetRect(&r, x0, y, x0 + am_px(f, 330), y + am_px(f, 27));
+    s_item_r[0] = r;
+    SetRect(&s_prev_r[0], 0, 0, 0, 0);
+    SetRect(&s_next_r[0], 0, 0, 0, 0);
+    am_ui_button(dc, f, &r, T("make a report"), s_sel == 0, s_hover == 0 && s_sel != 0, s_sel == 0 ? rail_l : 0, rail_r);
 }
 
 /* TEXTURES: what the hi-res pack is, where it stands, a progress bar while it comes, one button. */
@@ -1223,6 +1256,7 @@ void am_menu_draw(HDC dc, int w, int h)
     else if (s_page == PAGE_WBUTTONS) draw_wbuttons(dc, &f, &s);
     else if (s_page == PAGE_TEXTURES) draw_textures(dc, &f, &s, all.left, all.right);
     else if (s_page == PAGE_LIVE) draw_live(dc, &f, &s, all.left, all.right);
+    else if (s_page == PAGE_REPORT) draw_report(dc, &f, &s, all.left, all.right);
     else draw_controls(dc, &f, &s);
 
     SetRect(&info, s.left + am_px(&f, 60), s.bottom - am_px(&f, 82), s.right - am_px(&f, 60), s.bottom - am_px(&f, 16));

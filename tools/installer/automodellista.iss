@@ -78,6 +78,9 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignor
 Source: "..\..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
 ; custom music: how to add your own songs; the songs and music.ini in that folder are the player's and are left alone
 Source: "music\README.md"; DestDir: "{app}\music"; Flags: ignoreversion
+; borders: the pictures beside the game and how to add your own; other files in that folder are the player's
+Source: "..\borders\README.txt"; DestDir: "{app}\borders"; Flags: ignoreversion
+Source: "..\borders\pictures\*.png"; DestDir: "{app}\borders"; Flags: ignoreversion
 ; the import tool only runs during setup; it is not installed
 Source: "{#BuildDir}\am_import.exe"; DestDir: "{tmp}"; Flags: ignoreversion deleteafterinstall
 #ifdef HasTextures

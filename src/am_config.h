@@ -14,7 +14,7 @@
 /* ---- picture and menu settings ---------------------------------------- */
 
 enum {
-    OPT_SCALE, OPT_ASPECT, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS, OPT_VSYNC,
+    OPT_SCALE, OPT_ASPECT, OPT_BORDER, OPT_HUD, OPT_AA, OPT_ANISO, OPT_TEXPACK, OPT_FILTER, OPT_FS, OPT_VSYNC,
     OPT_LANGUAGE, OPT_UNLOCK, OPT_HANDLING,
     OPT_VIDEO_COUNT,
     OPT_KEYBOARD = OPT_VIDEO_COUNT,   /* on the CONTROLS page */
@@ -41,7 +41,16 @@ typedef struct {
     const char *help;                 /* the info box line */
 } AmOption;
 
-extern const AmOption am_options[OPT_COUNT];
+extern AmOption am_options[OPT_COUNT];   /* only OPT_BORDER's values change (am_borders_scan) */
+
+/* The borders folder next to the exe: pictures for the black spaces beside
+ * the game's picture. Each NAME.png or NAME.jpg is a value of OPT_BORDER;
+ * NAME_21x9.png is NAME for screens of that shape; a name that starts with
+ * "_" or "." is left out. scan: lists them again (the menu, as it opens).
+ * file: the picture of a border that suits a screen of this shape, or 0. */
+#define AM_BORDER_NAME 64
+void am_borders_scan(void);
+int  am_border_file(const char *name, float shape, char *path, size_t n);
 
 /* The ini next to this exe (automodellista.ini). */
 const char *am_ini_path(void);

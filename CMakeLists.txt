@@ -103,6 +103,8 @@ set(GAME_SOURCES
     src/am_lang_game.c      # the game's text in Portuguese (tools/lang/pt-BR.json)
     src/am_texdump.c        # AM_TEX_DUMP: every texture as a PNG, for a hi-res pack
     src/am_texpack.c        # hi-res texture packs (textures next to the exe)
+    src/am_border.c         # pictures in the black spaces beside the game (borders next to the exe)
+    src/linux/am_stb.c      # their PNG and JPG reader (stb_image)
 )
 
 # external/smaa/SMAA.hlsl as a C array (am_smaa.c compiles it at run time),
@@ -139,6 +141,15 @@ option(AM_CALL_PROFILE "Count every direct call by target (diagnostic)" OFF)
 if(AM_CALL_PROFILE)
     target_sources(${PROJECT_NAME} PRIVATE src/am_callprof.c)
     target_compile_definitions(${PROJECT_NAME} PRIVATE RECOMP_CALL_PROFILE)
+endif()
+
+# Diagnostic: a build for a player whose wheel has no force feedback
+# (src/am_wheel_diag.c, and AM_WHEEL_DEBUG in am_wheel.c).
+option(AM_WHEEL_DEBUG "Wheel diagnostics in the log, F8/F9 force tests (diagnostic)" OFF)
+if(AM_WHEEL_DEBUG AND WIN32 AND AM_INPUT_SDL3)
+    target_sources(${PROJECT_NAME} PRIVATE src/am_wheel_diag.c)
+    target_link_libraries(${PROJECT_NAME} PRIVATE dinput8 advapi32)
+    set_source_files_properties(src/am_wheel.c src/main.c PROPERTIES COMPILE_DEFINITIONS AM_WHEEL_DEBUG=1)
 endif()
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     AM_GAME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/game_files")

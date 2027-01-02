@@ -36,6 +36,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- a long press on the icon: Report a problem, also when the game does not start -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
         <activity android:name=".RestartActivity" android:exported="false" android:process=":restart"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
@@ -44,6 +46,22 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+        <!-- Report a problem: the logs in one ZIP -->
+        <activity android:name=".ReportActivity" android:exported="false" android:process=":report"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+        <!-- In the system's Share list: a picture becomes a border -->
+        <activity android:name=".BorderActivity" android:exported="true" android:process=":border"
+            android:label="Auto Modellista border"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
         <!-- The game run once by that screen to fetch an account -->
         <activity android:name=".RecoverActivity" android:exported="false" android:process=":recover"
             android:excludeFromRecents="true"

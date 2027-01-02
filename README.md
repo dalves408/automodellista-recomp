@@ -58,7 +58,7 @@ folder then starts the game. It needs a 64-bit Linux from 2022 or newer with Vul
 installs from your browser or file app). It needs a 64-bit device with Android 10 or newer and Vulkan 1.1, and about
 3.5 GB free with the texture pack. At the first start it asks for your disc image (`.iso`), copies the game files and
 checks them; the image can go afterwards. Play with the on-screen buttons, which you can move, resize and hide, or
-with a controller. The gear opens the settings, whose **textures** page downloads the hi-res texture pack made for
+with a controller. The gear at the top opens the settings (with a controller, touch the screen first to show it), whose **textures** page downloads the hi-res texture pack made for
 Android. Updates install over the old version and keep your saves; uninstalling the app deletes them.
 
 Or install the PC version from [RecompLauncher](https://recomplauncher.com/game/automodellista-recomp): drop in your disc image and press Play. Or from
@@ -70,7 +70,10 @@ checked against the retail disc. However it was installed, the settings (F1 in t
 also comes as its own installer (`AutoModellista-Recomp-HiRes-Textures-<n>-Setup.exe`).
 
 Problems: the game writes a log of every run to `SaveData\logs` in its folder (the newest five are kept); attach the
-newest one to a bug report.
+newest one to a bug report. On Android, open the settings' **report** page and press **make a report**: it puts the logs,
+crash details, your settings and the device's details into one ZIP in Downloads, to share or attach on GitHub. If the
+game does not start, hold your finger on the app's icon and choose **Report a problem**. Saves and the Xbox Live identity
+are left out, and nothing is sent by itself.
 
 ## Features
 
@@ -103,6 +106,9 @@ newest one to a bug report.
 - **Custom music**: drop `BGM 01 - Song Name.mp3` in the `music` folder and it plays instead of race song BGM 01,
   with its name on the select BGM screen and as loud as the game's song. Menu and garage music too
   ([how](#custom-music)).
+- **Screen shapes and borders**: 4:3, 3:2, 16:10, 16:9, 18:9, 20:9, 21:9 or 32:9 on any screen, with a picture in
+  the black spaces beside the game and its movies: one of six that come with it, or your own
+  ([how](tools/borders/README.txt)).
 - **Unlock everything** (optional): every course, car and tuning level open, without touching your save.
 - Optional **4x hi-res texture pack**; keyboard play and any controller SDL knows.
 
@@ -241,7 +247,7 @@ monitor's resolution, so 16:9, 16:10, 21:9 or 4:3 without setting anything). To 
 .\scripts\run.ps1 -Aspect 4:3
 ```
 
-or put `AM_ASPECT=4:3` (or `16:10`, `16:9`, `21:9`, a ratio; `auto` again for the desktop's) under `[settings]` in
+or put `AM_ASPECT=4:3` (or `3:2`, `16:10`, `16:9`, `18:9`, `20:9`, `21:9`, `32:9`, any ratio; `auto` again for the desktop's) under `[settings]` in
 `automodellista.ini` next to the exe. `4:3` is the original Xbox picture. This is Hor+: the game keeps its height
 of view and shows more track at the sides instead of stretching. Menus,
 movies and other 2D stay 4:3 in the middle, and the race HUD (position,
@@ -249,6 +255,11 @@ times, lap count, course map, tachometer and speed) moves out to the screen
 edges. On Android the tachometer stays beside the middle while the on-screen
 buttons show: they are in that corner. `AM_HUD=0` keeps the HUD in the middle,
 and `AM_HUD_MARGIN=<px>` pulls it in from the edges.
+
+A shape other than the screen's leaves black spaces beside the picture. **Borders** (the F1 menu's video page,
+`AM_BORDER`) put a picture there: any PNG or JPG in the `borders` folder, by its file name. `borders\README.txt`
+(`tools/borders/README.txt`) says how to make one. On Android, share a picture from the gallery to *Auto Modellista
+border*. `src/am_border.c` scales it once, on its own thread, and keeps only the two strips that are seen.
 The 3D keeps the original proportions at every shape: the game builds its
 scene at the screen's shape, so the sides are drawn and nothing pops in there
 (`AM_WIDE_CULL=0` goes back to its 4:3 view). At 4:3 the picture is zoomed to
@@ -275,7 +286,8 @@ Under `[settings]` in `automodellista.ini` (or as environment variables):
 | `AM_TEXT_SHARP` | 1 (default), 0 | Menu, help and pause text drawn crisp (the game's 16-pixel letters sharpened); 0: as the game draws them. |
 | `AM_HELP_CENTER` | 1 (default), 0 | Widescreen: the menus' help box and its text centred on the background's TV picture (the game puts them right of centre); 0: where the game puts them. |
 | `AM_GPU` | high-performance (default), default | Laptops with two GPUs: run on the dedicated one (`default`: let Windows choose). |
-| `AM_ASPECT` | auto (default: the desktop's shape), 16:9, 16:10, 21:9, 4:3 | Hor+ widescreen (see above). |
+| `AM_ASPECT` | auto (default: the desktop's shape), 4:3, 3:2, 16:10, 16:9, 18:9, 20:9, 21:9, 32:9, any ratio | Hor+ widescreen (see above). |
+| `AM_BORDER` | off (default: black), a name in the `borders` folder | The picture beside the game's when the shapes differ (see above). |
 | `AM_AA` | off (default), smaa, smaa_high | Anti-aliasing: [SMAA](https://github.com/iryoku/smaa) 1x on each finished frame, before it is scaled to the window. `smaa` is the Ultra preset; `smaa_high` is cheaper. HUD and text stay sharp. |
 
 The game itself has no anti-aliasing (the Xbox drew it at one sample per
@@ -683,6 +695,8 @@ src/d3d11_backend.c      GPU renderer (toolkit back-end slot)
 src/am_profiler.c        sampling profiler (and AM_HITCH_PROFILE)
 src/am_smaa.c            AM_AA=smaa: SMAA on the presented frame
 src/am_texpack.c         hi-res texture packs (textures\ next to the exe)
+src/am_border.c          borders: pictures in the black spaces beside the game (borders\ next to the exe)
+tools/borders/           the borders that come with the game, what draws them, and the how-to
 src/am_texjob.c          the settings' TEXTURES page: downloads and installs the pack
 src/am_texdump.c         AM_TEX_DUMP: every texture the game shows, as PNGs
 src/am_music.c           custom music: the music folder's songs in the game's music archive

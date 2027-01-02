@@ -90,6 +90,7 @@ Put songs in the `music` folder; see `music/README.md` for the names (the same a
 | `SaveData/` | saves, `Identity/`, `DiskConfig.bin`, `logs/`, `Downloads/` (texture pack parts) |
 | `textures/` | the hi-res texture pack |
 | `music/` | your songs |
+| `borders/` | pictures for the black spaces beside the game, yours too (`borders/README.txt`) |
 | `automodellista.ini` | settings |
 
 If the folder is not writable the saves go to `~/.local/share/automodellista-recomp`. Saves are the same format on

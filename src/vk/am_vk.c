@@ -380,12 +380,32 @@ static int s_surface_lost;
 uint32_t am_vk_texel_elements(void) { return am_vk.props.limits.maxTexelBufferElements; }
 int am_vk_clip_distance(void) { return am_vk.feat_clip_distance; }
 
-/* Adreno 5xx: the back end's one shader for every combiner program is too much for the drivers of that time (0.331 of
- * 2018 on an Adreno 506: a draw with it hangs the GPU). Draws wait for their own shader there. */
+/* The back end's one shader for every combiner program is too much for some drivers: Adreno 5xx (0.331 of 2018 on an
+ * Adreno 506: a draw with it hangs the GPU), PowerVR (1.386 on a Rogue GE8320: ten seconds of compiling, then an
+ * error, for each of its pipelines), and whichever else fails to make a pipeline of it (am_vk_generic_failed). Draws
+ * wait for their own shader there. AM_VK_GENERIC=0: as on those; =fail: am_d3d11vk.c plays such a driver (tests). */
+static volatile int s_generic_bad;
+void am_vk_generic_failed(void)
+{
+#ifdef __ANDROID__             /* elsewhere some draws have no shader of their own (ps_variants) */
+    s_generic_bad = 1;
+#endif
+}
+
+static int adreno5(void) { return am_vk.props.vendorID == 0x5143u && (am_vk.props.deviceID >> 24) == 5u; }
+
 int am_vk_no_generic(void)
 {
-    return am_vk.props.vendorID == 0x5143u && (am_vk.props.deviceID >> 24) == 5u;
+    static int off = -1;
+    if (off < 0) {
+        const char *e = getenv("AM_VK_GENERIC");
+        off = (e && *e == '0') || adreno5() || am_vk.props.vendorID == 0x1010u;
+    }
+    return off || s_generic_bad;
 }
+
+/* GPUs that draw 2x far slower than 1x: match display starts at 1x. */
+int am_vk_small_gpu(void) { return adreno5() || strstr(am_vk.props.deviceName, "PowerVR Rogue") != NULL; }
 void am_vk_surface_lost(void) { s_surface_lost = 1; }
 
 static int surface_again(void)

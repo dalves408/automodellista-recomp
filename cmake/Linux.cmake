@@ -22,6 +22,33 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     # LAN races must come out as on the PC.
     add_compile_options(-ffp-contract=off)
 endif()
+if(ANDROID)
+    # The Xbox's memory is always mapped at this address, so the game's code has it as a constant: free in every process
+    # of 64-bit Android (Java's heap is below 4 GB, programs and libraries far above).
+    add_compile_definitions(RECOMP_GUEST_BASE=0x1000000000ull)
+    # Instructions in the order small in-order cores like; big ones sort them out themselves.
+    add_compile_options(-mtune=cortex-a53)
+endif()
+
+# Android, built for how the game really runs (profile-guided): a frame goes through a few hundred of the game's
+# thousands of functions, and with a recorded race the compiler puts those side by side and their usual path in a line,
+# which small cores with small instruction caches need most. It changes no result.
+#   -DAM_PGO=record   a test build that writes files/pgo.profraw in the app's folder every ten seconds (src/android/am_pgo.c)
+#   -DAM_PGO=use      (default) with android/automodellista.profdata, where there is one. Made by:
+#                     llvm-profdata merge --sparse -o android/automodellista.profdata pgo.profraw
+set(AM_PGO use CACHE STRING "record, use or off")
+set(AM_PROFDATA ${CMAKE_CURRENT_SOURCE_DIR}/android/automodellista.profdata)
+file(GLOB AM_HAVE_PROFDATA CONFIGURE_DEPENDS ${AM_PROFDATA})
+if(ANDROID AND AM_PGO STREQUAL "record")
+    add_compile_options($<$<COMPILE_LANGUAGE:C>:-fprofile-generate>)
+    add_link_options(-fprofile-generate)
+elseif(ANDROID AND AM_PGO STREQUAL "use" AND AM_HAVE_PROFDATA)
+    file(SHA256 ${AM_PROFDATA} AM_PROFDATA_ID)          # in the options, so that a new recording builds everything again
+    add_compile_definitions(AM_PROFDATA_ID="${AM_PROFDATA_ID}")
+    add_compile_options($<$<COMPILE_LANGUAGE:C>:-fprofile-use=${AM_PROFDATA}> $<$<COMPILE_LANGUAGE:C>:-Wno-profile-instr-out-of-date>
+                        $<$<COMPILE_LANGUAGE:C>:-Wno-profile-instr-unprofiled> $<$<COMPILE_LANGUAGE:C>:-Wno-backend-plugin>)
+endif()
+
 find_package(SDL3 REQUIRED CONFIG COMPONENTS SDL3-shared)
 set(XBOX_INPUT_SDL3 ON CACHE BOOL "" FORCE)
 set(XBOXRECOMP_BUILD_D3D8 OFF CACHE BOOL "" FORCE)
@@ -121,6 +148,10 @@ if(ANDROID)
     target_link_options(amimport PRIVATE -Wl,-z,max-page-size=16384)
     target_link_options(automodellista_recomp PRIVATE -Wl,-z,max-page-size=16384)
     target_link_libraries(automodellista_recomp PRIVATE android log)
+    target_link_options(automodellista_recomp PRIVATE -Wl,--wrap=pthread_create)    # am_android.c, __wrap_pthread_create
+    if(AM_PGO STREQUAL "record")
+        target_sources(automodellista_recomp PRIVATE src/android/am_pgo.c)
+    endif()
 else()
     add_executable(automodellista_recomp ${GAME_SOURCES} ${RECOMP_GEN_SOURCES})
 endif()
@@ -144,7 +175,9 @@ target_link_libraries(automodellista_recomp PRIVATE xboxrecomp SDL3::SDL3-shared
 set(AM_GEN_OPTIONS "-w;-fno-strict-aliasing")
 if(ANDROID)
     # The guest registers as one thread-local structure (recomp_types.h).
-    list(APPEND AM_GEN_OPTIONS -DRECOMP_REGS_STRUCT=1)
+    # No stack checks (the game's stack is its own memory), this library's variables without the detour through its
+    # address table.
+    list(APPEND AM_GEN_OPTIONS -DRECOMP_REGS_STRUCT=1 -fno-stack-protector -fdirect-access-external-data)
 endif()
 set_source_files_properties(${RECOMP_GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "${AM_GEN_OPTIONS}")
 target_compile_options(automodellista_recomp PRIVATE -fno-strict-aliasing -Wno-unused-parameter
@@ -173,6 +206,7 @@ if(AM_VULKAN)
         src/linux/am_gdi.c      # the GDI the menus draw with
         src/am_texpack.c        # hi-res texture packs (PNG through stb_image)
         src/am_texdump.c        # AM_TEX_DUMP (PNG through stb_image_write)
+        src/am_border.c         # pictures in the black spaces beside the game
         src/linux/am_stb.c
         src/linux/am_deck_keys.c  # Steam Deck: drops Steam's desktop-layout keys for controller presses
         src/linux/am_icon.c     # the window's icon

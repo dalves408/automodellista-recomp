@@ -37,8 +37,12 @@ int am_wheel_drive(double *steer, double *gas, double *brake);
 void am_wheel_game_car(unsigned int car);
 
 /* The PS2 game's force feedback, each frame of a race with the Japanese
- * handling: the car's speed and its shake (0-7, -1 none). */
-void am_wheel_force(float kmh, int shake);
+ * handling: the car's speed, its shake (0-7, -1 none), whether that is only the
+ * engine's knock, and how far the revs are into where it knocks (0-1). */
+void am_wheel_force(float kmh, int shake, int knock, float revs, float rpm);
+
+/* Each frame the player drives, with either handling: not in a menu, a pause or a replay. */
+void am_wheel_racing(void);
 
 /* With the Japanese handling: its own steering curve (AM_WHEEL_CURVE=original,
  * the default), its own pedal travel (AM_WHEEL_PEDALS=original, the default). */

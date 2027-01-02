@@ -654,6 +654,12 @@ static const char *resolve_save_dir(void);
 /* The save folder for the rest of the program (am_lan.c's System Link names). */
 const char *am_save_dir(void) { return resolve_save_dir(); }
 
+#ifdef AM_WHEEL_DEBUG
+#define AM_BUILD_NOTE " WHEEL DEBUG 5"
+#else
+#define AM_BUILD_NOTE ""
+#endif
+
 /* [BUILD]: what a problem report needs to know about the PC. */
 static void log_build_line(void)
 {
@@ -697,7 +703,7 @@ static void log_build_line(void)
     ms.dwLength = sizeof ms;
     GlobalMemoryStatusEx(&ms);
     GetSystemInfo(&si);
-    fprintf(stderr, "[BUILD] Auto Modellista Recomp %s | %s | %s, %lu logical CPUs | display %s | %llu GB%s\n",
+    fprintf(stderr, "[BUILD] Auto Modellista Recomp %s" AM_BUILD_NOTE " | %s | %s, %lu logical CPUs | display %s | %llu GB%s\n",
             ver, os, cpu, (unsigned long)si.dwNumberOfProcessors, gpu,
             (unsigned long long)((ms.ullTotalPhys + (1ull << 29)) >> 30),
             getenv("RECOMPLAUNCHER") ? " | RecompLauncher" : "");
@@ -768,7 +774,7 @@ static void log_start(void)
  * environment), so a report says how the game was set up. */
 static void log_settings_line(void)
 {
-    static const char *const keys[] = { "AM_RENDER_SCALE", "AM_RENDER_SCALE_LIMIT", "AM_ASPECT", "AM_HUD", "AM_AA", "AM_ANISO",
+    static const char *const keys[] = { "AM_RENDER_SCALE", "AM_RENDER_SCALE_LIMIT", "AM_ASPECT", "AM_BORDER", "AM_HUD", "AM_AA", "AM_ANISO",
         "AM_TEX_PACK", "AM_PRESENT_FILTER", "AM_FULLSCREEN", "AM_VSYNC", "RECOMP_KEYBOARD", "RECOMP_NET",
         "AM_UNCAPPED", "AM_UNLOCK_ALL", "AM_HANDLING", "AM_TRIGGERS", "AM_SWAP_BUTTONS", "AM_PROMPTS",
         "AM_WHEEL_CURVE", "AM_WHEEL_PEDALS", "AM_WHEEL_FORCES", "AM_WHEEL_DEVICE" };

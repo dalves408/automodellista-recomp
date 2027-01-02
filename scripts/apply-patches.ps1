@@ -32,6 +32,7 @@
 #                                    (g_xbox_pad_mark, src/am_triggers.c)
 #   xboxrecomp-zzzzzzzzzzz-pads-before-usb.patch  the host's pads opened before the title runs, and atomic
 #                                    HcInterruptStatus (the rare hang at the start on Linux); applies last
+#   xboxrecomp-zzzzzzzzzzzzzzzzz-speed.patch  less work on slow phones; xchg with memory as one exchange
 #   xboxrecomp-zzzzzzzzzzzzzzzz-gyro.patch  a hook to read a controller's motion sensors (src/am_gyro.c)
 #   xboxrecomp-zzzzzzzzzzzzzzz-insignia.patch  the console identity checked and DiskConfig.bin used on Linux and Android
 #                                    too, a freeze after a handle is closed, an empty search's answer

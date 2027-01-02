@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="report" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/report">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="org.automodellista.recomp"
+            android:targetClass="org.automodellista.recomp.ReportActivity" />
+    </shortcut>
+</shortcuts>

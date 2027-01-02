@@ -63,6 +63,7 @@ done
 tr -d '\r' < "$HERE/setup.py" > "$S/setup.py"
 cp "$SRC/tools/installer/texture_payload.iss" "$SRC/tools/installer/music/README.md" "$S/"
 mv "$S/README.md" "$S/music-README.md"
+mkdir -p "$S/borders"; cp "$SRC/tools/borders/README.txt" "$SRC"/tools/borders/pictures/*.png "$S/borders/"
 cp "$SRC/assets/icon-1024.png" "$S/icon.png"
 # Steam library artwork for the non-Steam game Setup adds (grid/<id>p.png and friends): from the README banner
 mkdir -p "$S/steam"

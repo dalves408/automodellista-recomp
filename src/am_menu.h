@@ -1,6 +1,6 @@
 /*
  * am_menu.h -- the settings menu's pages (VIDEO, CONTROLS, WHEEL, in the game
- * WHEEL BUTTONS, TEXTURES and XBOX LIVE): what they show,
+ * WHEEL BUTTONS, TEXTURES, XBOX LIVE and REPORT): what they show,
  * and keys, mouse and pad on them. The same pages are the game's F1 menu
  * (am_overlay.c) and Config.exe's window (config_main.c); the host says
  * which and supplies the actions that differ.
@@ -40,6 +40,7 @@ typedef struct {
     void (*tex_go)(void);                         /* its button: download / update / stop */
     void (*insignia)(void);                       /* the XBOX LIVE page's button: opens Insignia setup; NULL: no such page */
     int insignia_done;                            /* a console identity is in use (game) */
+    void (*report)(void);                         /* the REPORT page's button (Android); NULL: no such page */
 } AmMenuHost;
 
 void am_menu_init(const AmMenuHost *host);

@@ -7,13 +7,20 @@
 
 #include "am_config.h"
 
+#ifndef _WIN32
+#define _strdup strdup
+#endif
+
 /* ---- options ------------------------------------------------------------- */
 
 static const char *const SCALE_INI[] = { "match", "1", "2", "3", "4", "4.5", "5" };
 static const char *const SCALE_TXT[] = { "match display", "1x  640x480", "2x  1280x960", "3x  1920x1440",
                                          "4x  2560x1920", "4.5x  2880x2160", "5x  3200x2400" };
-static const char *const ASPECT_INI[] = { "auto", "4:3", "16:10", "16:9", "21:9" };
-static const char *const ASPECT_TXT[] = { "auto  desktop", "4:3  original", "16:10", "16:9", "21:9" };
+static const char *const ASPECT_INI[] = { "auto", "4:3", "3:2", "16:10", "16:9", "18:9", "20:9", "21:9", "32:9" };
+static const char *const ASPECT_TXT[] = { "auto  desktop", "4:3  original", "3:2", "16:10", "16:9", "18:9", "20:9", "21:9",
+                                          "32:9" };
+#define BORDER_MAX 100                        /* "off" and the borders folder's pictures (am_borders_scan) */
+static const char *s_border_ini[BORDER_MAX] = { "off" }, *s_border_txt[BORDER_MAX] = { "off  black" };
 static const char *const HUD_INI[] = { "1", "0" };
 static const char *const HUD_TXT[] = { "screen edges", "centered" };
 static const char *const AA_INI[] = { "off", "smaa_high", "smaa" };
@@ -39,8 +46,10 @@ static const char *const RANGE_INI[] = { "90", "120", "150", "180", "210", "240"
 static const char *const RANGE_TXT[] = { "90" DEG, "120" DEG, "150" DEG, "180" DEG, "210" DEG, "240" DEG,
                                          "270" DEG, "300" DEG, "360" DEG, "450" DEG, "540" DEG, "720" DEG,
                                          "900" DEG };
-static const char *const FFB_INI[] = { "0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100" };
-static const char *const FFB_TXT[] = { "off", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" };
+static const char *const FFB_INI[] = { "0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50", "55",
+                                 "60", "65", "70", "75", "80", "85", "90", "95", "100" };
+static const char *const FFB_TXT[] = { "off", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%",
+                                 "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%" };
 static const char *const GDZ_INI[] = { "24", "0" };
 static const char *const GDZ_TXT[] = { "removed", "kept  original" };
 static const char *const WDZ_INI[] = { "0", "1", "2", "3", "4", "5", "6", "8", "10" };
@@ -52,8 +61,19 @@ static const char *const PEDAL_INI[] = { "original", "full" };
 static const char *const PEDAL_TXT[] = { "original", "full travel" };
 static const char *const FORCE_INI[] = { "original", "spring" };
 static const char *const FORCE_TXT[] = { "original", "simple spring" };
-static const char *const SHAKE_INI[] = { "0", "25", "50", "75", "100" };
-static const char *const SHAKE_TXT[] = { "off", "25%", "50%", "75%", "100%" };
+static const char *const SHAKE_INI[] = { "0", "5", "10", "15", "20", "25", "30", "35", "40", "45", "50",
+                                 "55", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105", "110",
+                                 "115", "120", "125", "130", "135", "140", "145", "150", "155", "160",
+                                 "165", "170", "175", "180", "185", "190", "195", "200", "205", "210",
+                                 "215", "220", "225", "230", "235", "240", "245", "250", "255", "260",
+                                 "265", "270", "275", "280", "285", "290", "295", "300" };
+static const char *const SHAKE_TXT[] = { "off", "5%", "10%", "15%", "20%", "25%", "30%", "35%", "40%",
+                                 "45%", "50%", "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%",
+                                 "95%", "100%", "105%", "110%", "115%", "120%", "125%", "130%", "135%",
+                                 "140%", "145%", "150%", "155%", "160%", "165%", "170%", "175%", "180%",
+                                 "185%", "190%", "195%", "200%", "205%", "210%", "215%", "220%", "225%",
+                                 "230%", "235%", "240%", "245%", "250%", "255%", "260%", "265%", "270%",
+                                 "275%", "280%", "285%", "290%", "295%", "300%" };
 static const char *const SWAP_INI[] = { "off", "ab", "xy", "both" };      /* the index: bit 0 A with B, bit 1 X with Y */
 static const char *const SWAP_TXT[] = { "off", "A-B", "X-Y", "A-B, X-Y" };
 static const char *const GYRO_INI[] = { "off", "on", "reversed" };
@@ -72,11 +92,17 @@ static const char *const HANDLING_TXT[] = { "Japanese", "US" };
 static const char *const FS_INI[] = { "0", "1" };
 static const char *const FS_TXT[] = { "window", "fullscreen" };
 
-const AmOption am_options[OPT_COUNT] = {
+AmOption am_options[OPT_COUNT] = {
     { "AM_RENDER_SCALE", "render scale", 7, 0, SCALE_INI, SCALE_TXT, AM_LIVE,
       "Match display picks the multiple of the Xbox's 640x480 that suits your screen. Higher is sharper; costs GPU only." },
-    { "AM_ASPECT", "screen shape", 5, 0, ASPECT_INI, ASPECT_TXT, AM_LIVE,
+    { "AM_ASPECT", "screen shape", 9, 0, ASPECT_INI, ASPECT_TXT, AM_LIVE,
       "Auto matches your desktop. Widescreen shows more track at the sides (Hor+); 4:3 is the original." },
+    { "AM_BORDER", "borders", 1, 0, s_border_ini, s_border_txt, AM_LIVE,
+#ifdef __ANDROID__
+      "A picture in the black spaces beside the game. To add your own, share a picture from your gallery to Auto Modellista border." },
+#else
+      "A picture in the black spaces beside the game. Your own go in the borders folder; the README there shows how." },
+#endif
     { "AM_HUD", "race display", 2, 0, HUD_INI, HUD_TXT, AM_LIVE,
       "Where a wide screen puts position, times, laps and the course map." },
     { "AM_AA", "anti-aliasing", 3, 0, AA_INI, AA_TXT, AM_LIVE,
@@ -117,7 +143,7 @@ const AmOption am_options[OPT_COUNT] = {
       "Set this to the rotation in G HUB or your wheel's own software. If they differ, steering is too quick or too slow." },
     { "AM_WHEEL_RANGE", "steering lock", 13, 6, RANGE_INI, RANGE_TXT, AM_LIVE,
       "How far you turn the wheel for the car's full lock, half each way. Lower is quicker steering." },
-    { "AM_WHEEL_FFB", "force feedback", 11, 7, FFB_INI, FFB_TXT, AM_LIVE,
+    { "AM_WHEEL_FFB", "force feedback", 21, 14, FFB_INI, FFB_TXT, AM_LIVE,
       "Strength of the wheel's forces: centring that firms up with speed, and a shake over kerbs and on hits." },
     { "AM_WHEEL_GAME_DEADZONE", "game dead zone", 2, 0, GDZ_INI, GDZ_TXT, AM_LIVE,
       "The game ignores the middle quarter of the stick. Removed, the car turns as soon as the wheel does." },
@@ -131,7 +157,7 @@ const AmOption am_options[OPT_COUNT] = {
       "Original: like the PlayStation 2 game, the accelerator does nothing for its first half. Full travel counts from the first touch." },
     { "AM_WHEEL_FORCES", "force style", 2, 0, FORCE_INI, FORCE_TXT, AM_LIVE,
       "Original: the PlayStation 2 game's own forces for wheels. Simple spring: centring that firms up with speed." },
-    { "AM_WHEEL_SHAKE", "wheel shake", 5, 4, SHAKE_INI, SHAKE_TXT, AM_LIVE,
+    { "AM_WHEEL_SHAKE", "wheel shake", 61, 20, SHAKE_INI, SHAKE_TXT, AM_LIVE,
       "How much of the force feedback's strength goes to the shake over kerbs, on rough ground and on hits." },
     { "AM_WHEEL_CLUTCH", "shifter clutch", 2, 0, OFF0_INI, OFFON_TXT, AM_LIVE,
       "On: the H shifter changes gear only with the clutch pedal more than half down." },
@@ -181,7 +207,7 @@ static int index_of(const AmOption *o, const char *v)
 int am_opt_get(int opt, int use_env)
 {
     const AmOption *o;
-    char v[64];
+    char v[AM_BORDER_NAME + 8];
     int i;
     if (opt < 0 || opt >= OPT_COUNT) return 0;
     o = &am_options[opt];
@@ -201,6 +227,127 @@ int am_opt_set(int opt, int index)
     o = &am_options[opt];
     if (index < 0 || index >= o->n) return 0;
     return WritePrivateProfileStringA("settings", o->key, o->ini[index], am_ini_path()) != 0;
+}
+
+/* ---- borders --------------------------------------------------------------- */
+
+typedef struct { char base[AM_BORDER_NAME], file[MAX_PATH]; float shape; } BorderFile;   /* shape 0: for every screen */
+
+static void border_dir(char *dir, size_t n)
+{
+    char *s;
+    snprintf(dir, n, "%s", am_ini_path());
+#ifndef _WIN32
+    for (s = dir; *s; s++) if (*s == '\\') *s = '/';
+    s = strrchr(dir, '/');
+#else
+    s = strrchr(dir, '\\');
+#endif
+    if (s) s[1] = 0; else dir[0] = 0;
+    strncat(dir, "borders", n - strlen(dir) - 1);
+}
+
+/* "NAME.png", "NAME_21x9.jpg": its name and shape. */
+static int border_name(const char *file, BorderFile *b)
+{
+    const char *dot = strrchr(file, '.');
+    char *us;
+    int w, h, used = 0;
+    size_t n = dot ? (size_t)(dot - file) : 0;
+    if (!n || n >= sizeof b->base || file[0] == '.' || file[0] == '_') return 0;
+    if (_stricmp(dot, ".png") && _stricmp(dot, ".jpg") && _stricmp(dot, ".jpeg")) return 0;
+    memcpy(b->base, file, n); b->base[n] = 0;
+    b->shape = 0.0f;
+    us = strrchr(b->base, '_');
+    if (us && us > b->base && sscanf(us, "_%2dx%2d%n", &w, &h, &used) == 2 && !us[used] && w > 0 && h > 0) {
+        b->shape = (float)w / (float)h;
+        *us = 0;
+    }
+    return _stricmp(b->base, "off") != 0;
+}
+
+/* Calls each for every border picture in the folder, until it returns 0. */
+static void border_each(int (*each)(void *ctx, const BorderFile *b), void *ctx)
+{
+    char dir[MAX_PATH], pat[MAX_PATH + 4];
+    WIN32_FIND_DATAA fd;
+    HANDLE fh;
+    border_dir(dir, sizeof dir);
+#ifdef _WIN32
+    snprintf(pat, sizeof pat, "%s\\*", dir);
+#else
+    snprintf(pat, sizeof pat, "%s/*", dir);
+#endif
+    fh = FindFirstFileA(pat, &fd);
+    if (fh == INVALID_HANDLE_VALUE) return;
+    do {
+        BorderFile b;
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !border_name(fd.cFileName, &b)) continue;
+#ifdef _WIN32
+        snprintf(b.file, sizeof b.file, "%s\\%s", dir, fd.cFileName);
+#else
+        snprintf(b.file, sizeof b.file, "%s/%s", dir, fd.cFileName);
+#endif
+        if (!each(ctx, &b)) break;
+    } while (FindNextFileA(fh, &fd));
+    FindClose(fh);
+}
+
+static int border_list(void *ctx, const BorderFile *b)
+{
+    int *n = (int *)ctx, i, at;
+    char *ini, *txt = NULL;
+    for (i = 1; i < *n; i++) if (!_stricmp(s_border_ini[i], b->base)) return 1;
+    if (*n >= BORDER_MAX) return 0;
+    if (!(ini = _strdup(b->base))) return 0;
+#ifdef _WIN32
+    {   /* the menu's text is UTF-8 */
+        wchar_t w[AM_BORDER_NAME];
+        char u[AM_BORDER_NAME * 3];
+        if (MultiByteToWideChar(CP_ACP, 0, ini, -1, w, AM_BORDER_NAME) &&
+            WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, NULL, NULL)) txt = _strdup(u);
+    }
+#endif
+    for (at = 1; at < *n && _stricmp(s_border_ini[at], ini) < 0; at++) ;      /* by name */
+    for (i = (*n)++; i > at; i--) { s_border_ini[i] = s_border_ini[i - 1]; s_border_txt[i] = s_border_txt[i - 1]; }
+    s_border_ini[at] = ini;
+    s_border_txt[at] = txt ? txt : ini;
+    return 1;
+}
+
+void am_borders_scan(void)
+{
+    int i, n = 1;
+    for (i = 1; i < am_options[OPT_BORDER].n; i++) {
+        if (s_border_txt[i] != s_border_ini[i]) free((void *)s_border_txt[i]);
+        free((void *)s_border_ini[i]);
+    }
+    am_options[OPT_BORDER].n = 1;
+    border_each(border_list, &n);
+    am_options[OPT_BORDER].n = n;
+}
+
+typedef struct { const char *name; float shape, off; char *path; size_t n; int found; } BorderPick;
+
+static int border_pick(void *ctx, const BorderFile *b)
+{
+    BorderPick *p = (BorderPick *)ctx;
+    float off;
+    if (_stricmp(b->base, p->name)) return 1;
+    if (b->shape <= 0.0f) off = 0.06f;       /* the one for every screen, unless another is nearly this shape */
+    else off = b->shape > p->shape ? b->shape / p->shape - 1.0f : p->shape / b->shape - 1.0f;
+    if (!p->found || off < p->off) {
+        snprintf(p->path, p->n, "%s", b->file);
+        p->off = off; p->found = 1;
+    }
+    return 1;
+}
+
+int am_border_file(const char *name, float shape, char *path, size_t n)
+{
+    BorderPick p = { name, shape, 0.0f, path, n, 0 };
+    border_each(border_pick, &p);
+    return p.found;
 }
 
 /* ---- key names ------------------------------------------------------------ */

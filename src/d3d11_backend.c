@@ -60,6 +60,7 @@ static volatile int s_pix_w, s_pix_h;       /* the window's size in pixels, for 
 #include "am_vsh_hlsl.h"
 #include "am_config.h"            /* am_ini_path: match display's saved ceiling */
 static void scale_limit_load(const char *gpu);
+#include "am_border.h"
 #include "am_smaa.h"
 #include "am_texdump.h"
 #include "am_texpack.h"
@@ -919,6 +920,9 @@ static int init(void)
     }
     ID3D11Device_CreateVertexShader(s_dev, ID3D10Blob_GetBufferPointer(vs), ID3D10Blob_GetBufferSize(vs), NULL, &s_vs);
     ID3D11Device_CreatePixelShader(s_dev, ID3D10Blob_GetBufferPointer(ps), ID3D10Blob_GetBufferSize(ps), NULL, &s_ps);
+#ifndef _WIN32
+    { extern void am11_generic_ps(ID3D11PixelShader *ps); am11_generic_ps(s_ps); }
+#endif
     ID3D11Device_CreateVertexShader(s_dev, ID3D10Blob_GetBufferPointer(bvs), ID3D10Blob_GetBufferSize(bvs), NULL, &s_blit_vs);
     ID3D11Device_CreatePixelShader(s_dev, ID3D10Blob_GetBufferPointer(bps), ID3D10Blob_GetBufferSize(bps), NULL, &s_blit_ps);
 
@@ -1357,8 +1361,8 @@ static void scale_limit_load(const char *gpu)
     if (!lim || !*lim || !on || strcmp(on, s_gpu_name)) {
 #ifndef _WIN32
         /* An Adreno 5xx draws 2x at a third of the pictures 1x gets: match display is 1x there. */
-        extern int am_vk_no_generic(void);      /* vk/am_vk.c: those GPUs */
-        if (!am_vk_no_generic()) return;
+        extern int am_vk_small_gpu(void);       /* vk/am_vk.c: those GPUs */
+        if (!am_vk_small_gpu()) return;
         s_scale_limit = 1.0;
         if (s_scale_match && s_scale > 1.0) InterlockedExchange(&s_want_scale, -1);
 #endif
@@ -1535,6 +1539,7 @@ static void hp_config(void)
         s_present_filter = (f && !_stricmp(f, "nearest")) ? 0 : 1;
     }
     s_hp_k = shape_k(e);
+    am_border_set(getenv("AM_BORDER"));
     if (s_scale_match) s_scale = match_scale();
     fprintf(stderr, "[D3D11] picture: render scale %gx%s, mipmaps %s, anisotropic %ux, present %s%s%s\n",
             s_scale, s_scale_match ? " (match display)" : "", s_mips ? "on" : "off", s_aniso,
@@ -2197,6 +2202,27 @@ static uint32_t tex_hash_part(const Nv2aTexture *t, uint32_t ph)
     return (uint32_t)(h ^ (h >> 32)) ^ len;
 }
 
+#if defined(__aarch64__) && defined(__linux__)
+/* A whole texture's sum with the processor's CRC instruction: several times the bytes for the work on a small core.
+ * Four side by side, so that none waits for the last. Only compared within one run. */
+#include <sys/auxv.h>
+#include <arm_acle.h>
+static int s_has_crc = -1;
+__attribute__((target("crc"))) static uint64_t crc_sum(const uint64_t *q, uint32_t n)
+{
+    uint32_t a = 0x243F6A88u, b = 0x85A308D3u, c = 0x13198A2Eu, d = 0x03707344u, i;
+    uint64_t h;
+    for (i = 0; i + 4 <= n; i += 4) {
+        a = __crc32cd(a, q[i]);     b = __crc32cd(b, q[i + 1]);
+        c = __crc32cd(c, q[i + 2]); d = __crc32cd(d, q[i + 3]);
+    }
+    for (; i < n; i++) a = __crc32cd(a, q[i]);
+    h = ((uint64_t)a << 32 | b) * 1099511628211ull; h ^= h >> 29;
+    h = (h ^ ((uint64_t)c << 32 | d)) * 1099511628211ull;
+    return h ^ h >> 29;
+}
+#endif
+
 static uint32_t tex_hash(const Nv2aTexture *t, int full)
 {
     uint32_t len = tex_bytes(t), i;
@@ -2209,6 +2235,10 @@ static uint32_t tex_hash(const Nv2aTexture *t, int full)
     if (full == 2 || (full && len <= TEX_FULL_HASH_MAX)) {   /* 2: whole, any size */
         const uint64_t *q = (const uint64_t *)base;
         uint32_t n = len / 8;
+#if defined(__aarch64__) && defined(__linux__)
+        if (s_has_crc < 0) s_has_crc = (getauxval(AT_HWCAP) >> 7 & 1) != 0;      /* HWCAP_CRC32 */
+        if (s_has_crc) { h = crc_sum(q, n); goto summed; }
+#endif
         /* four sums side by side: one alone waits for each multiply */
         uint64_t h1 = h + 1, h2 = h + 2, h3 = h + 3;
         for (i = 0; i + 4 <= n; i += 4) {
@@ -2225,6 +2255,9 @@ static uint32_t tex_hash(const Nv2aTexture *t, int full)
         uint32_t step = (len / 1024) & ~7u;
         for (i = 0; i < 1024; i++) { h ^= *(const uint64_t *)(base + (size_t)i * step); h *= 1099511628211ull; }
     }
+#if defined(__aarch64__) && defined(__linux__)
+summed:
+#endif
     if (t->palette && guest_readable(t->palette, 1024)) {
         const uint64_t *pal = (const uint64_t *)((const uint8_t *)xbox_GetMemoryOffset() + t->palette);
         for (i = 0; i < 128; i++) { h ^= pal[i]; h *= 1099511628211ull; }
@@ -3274,6 +3307,7 @@ static Target *draw_setup(const Nv2aSurface *s, const Nv2aBatch *b)
  * Positions are the guest's, before the squeeze: the screen's left edge is
  * cx - cx / k. */
 static int s_title_ext;
+static uint32_t s_sides_frame;    /* the last frame with a menu's backdrop out to a wide screen's edges */
 
 static void title_extend(const Nv2aSurface *s, const Nv2aBatch *b)
 {
@@ -3362,7 +3396,9 @@ static int menu_frame(const Nv2aSurface *s, const Nv2aBatch *b)
             if (v->x - xlo < MENU_FRAME_EDGE) { if (v->y < l0) l0 = v->y; if (v->y > l1) l1 = v->y; }
             if (xhi - v->x < MENU_FRAME_EDGE) { if (v->y < r0) r0 = v->y; if (v->y > r1) r1 = v->y; }
         }
-        return l1 - l0 >= 300.0f && r1 - r0 >= 300.0f;
+        if (!(l1 - l0 >= 300.0f && r1 - r0 >= 300.0f)) return 0;
+        s_sides_frame = s_frame;
+        return 1;
     }
 }
 
@@ -3420,6 +3456,7 @@ static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
         s->height == 480 && xlo <= 1.0f && xhi >= 639.0f && ylo > 15.0f && ylo < 17.0f && yhi > 463.0f && yhi < 465.0f) {
         Nv2aVertex v[24];
         Nv2aBatch q = *b;
+        Nv2aTexture tex = *b->texture;
         /* FILL_ZOOM goes a guest pixel past each edge: the picture's outer
          * rows can be ragged (a sliver of black at the top or bottom) */
         const float z = FILL_ZOOM, cx = 320.0f, cy = 240.0f;
@@ -3429,6 +3466,11 @@ static int frame_zoom(const Nv2aSurface *s, const Nv2aBatch *b)
             v[i].y = cy + (v[i].y - cy) * z;
         }
         q.vertices = v;
+        /* The game copies pixel for pixel, so unfiltered; zoomed like that,
+         * every 14th row and column came out twice: notches in the outlines
+         * that look like interlacing (issue 22) */
+        tex.filter = (tex.filter & 0x00FFFFFFu) | 0x02000000u;
+        q.texture = &tex;
         busy = 1;
         be_draw(s, &q);
         busy = 0;
@@ -3890,11 +3932,23 @@ static ID3D11VertexShader *vsh_for(const Nv2aProgramDraw *p)
     char *copy;
     VshEntry *e;
     int i;
+    /* Asked for every draw: a quick sum first, eight bytes a step, for the ones known. */
+    static struct { uint64_t q; uint32_t count, mask; int at; } known[256];
+    uint64_t q = 0x9E3779B97F4A7C15ull;
+    unsigned slot;
 
+    for (k = 0; k < nb; k += 8) { uint64_t x; memcpy(&x, w + k, 8); q = (q ^ x) * 0xFF51AFD7ED558CCDull; q ^= q >> 32; }
+    slot = (unsigned)(q >> 20) & 255u;
+    if (known[slot].q == q && known[slot].count == p->program_count && known[slot].mask == p->input_mask && nb) {
+        e = &s_vsh[known[slot].at];
+        return e->state == SH_READY ? e->vs : NULL;
+    }
     for (k = 0; k < nb; k++) { h ^= w[k]; h *= 1099511628211ull; }
     for (i = 0; i < s_vsh_n; i++)
-        if (s_vsh[i].h == h && s_vsh[i].count == p->program_count && s_vsh[i].mask == p->input_mask)
+        if (s_vsh[i].h == h && s_vsh[i].count == p->program_count && s_vsh[i].mask == p->input_mask) {
+            known[slot].q = q; known[slot].count = p->program_count; known[slot].mask = p->input_mask; known[slot].at = i;
             return s_vsh[i].state == SH_READY ? s_vsh[i].vs : NULL;
+        }
     if (s_vsh_n >= MAX_VSH) return NULL;
     e = &s_vsh[s_vsh_n++];
     memset(e, 0, sizeof *e);
@@ -4421,6 +4475,8 @@ static double skip_clock(clockid_t c)
 #endif
 
 /* At every flip: whether the next frame is drawn. */
+volatile unsigned am_steps, am_drawn;       /* the game's steps and the pictures drawn, for the log (am_android.c) */
+
 static void frame_skip(void)
 {
 #ifndef _WIN32
@@ -4531,6 +4587,7 @@ static void be_flip(void)
     resize_now();
     if (!s_back_rtv) return;
     i = s_skip_now;
+    am_steps++; am_drawn += !i;
     frame_skip();
     if (i && (!s_present || !s_present->draws_since_flip)) {      /* left out: the last picture stays */
         for (i = 0; i < MAX_TARGETS; i++) s_targets[i].draws_since_flip = 0;
@@ -4559,14 +4616,34 @@ static void be_flip(void)
     fps_count();
 }
 
+/* The border's strips, those before the game's picture or those over it (the
+ * window's shaders and states are set). */
+static void border_draw(const AmBorderStrip *b, int n, int over)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        D3D11_VIEWPORT v;
+        if (b[i].over != over) continue;
+        memset(&v, 0, sizeof v);
+        v.TopLeftX = b[i].x; v.TopLeftY = b[i].y; v.Width = b[i].w; v.Height = b[i].h; v.MaxDepth = 1.0f;
+        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &v);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &b[i].srv);
+        ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1, &s_blit_sampler);
+        ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+    }
+}
+
 /* The frame (s_present) scaled into the window, the menu over it, presented.
  * again: the same frame once more (the game paused under the menu). */
 static void show_frame(int again)
 {
+    static int movie;                         /* a movie is on screen, 4:3 with black beside it on a wide shape */
     RECT cr;
     D3D11_VIEWPORT vp;
     float black[4] = { 0, 0, 0, 1 };
     ID3D11ShaderResourceView *none = NULL;
+    AmBorderStrip b[AM_BORDER_STRIPS];
+    int nb = 0;
 
 #ifdef _WIN32
     GetClientRect(s_hwnd, &cr);
@@ -4600,18 +4677,24 @@ static void show_frame(int again)
         memset(&vp, 0, sizeof vp);
         vp.TopLeftX = (W - w) * 0.5f; vp.TopLeftY = (H - h) * 0.5f;
         vp.Width = w; vp.Height = h; vp.MaxDepth = 1.0f;
-        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
         ID3D11DeviceContext_IASetInputLayout(s_ctx, NULL);
         ID3D11DeviceContext_IASetPrimitiveTopology(s_ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ID3D11DeviceContext_VSSetShader(s_ctx, window_vs(), NULL, 0);
         ID3D11DeviceContext_PSSetShader(s_ctx, s_blit_ps, NULL, 0);
-        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &shown);
-        ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1,
-            s_present_filter == 1 || !s_point_sampler ? &s_blit_sampler : &s_point_sampler);
         ID3D11DeviceContext_RSSetState(s_ctx, s_rs);
         ID3D11DeviceContext_OMSetBlendState(s_ctx, NULL, NULL, 0xFFFFFFFF);
         ID3D11DeviceContext_OMSetDepthStencilState(s_ctx, NULL, 0);
+        /* AM_BORDER: a picture in the black spaces, the game's over its edges (am_border.c) */
+        if (!again) movie = s_movie_frame == s_frame && s_sides_frame != s_frame;
+        nb = am_border_strips(s_dev, cr.right, cr.bottom, vp.TopLeftX, vp.TopLeftY, w, h,
+                              s_hp_k < 0.999f ? h * (4.0f / 3.0f) * FILL_ZOOM : 0.0f, movie, b);
+        border_draw(b, nb, 0);
+        ID3D11DeviceContext_RSSetViewports(s_ctx, 1, &vp);
+        ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &shown);
+        ID3D11DeviceContext_PSSetSamplers(s_ctx, 0, 1,
+            s_present_filter == 1 || !s_point_sampler ? &s_blit_sampler : &s_point_sampler);
         ID3D11DeviceContext_Draw(s_ctx, 3, 0);
+        border_draw(b, nb, 1);
         ID3D11DeviceContext_PSSetShaderResources(s_ctx, 0, 1, &none);
         if (again) ;
         else if (shown != s_present->srv) {      /* the screenshot is what was shown */

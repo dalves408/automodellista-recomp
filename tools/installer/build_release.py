@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build' / 'Release'
 INSTALLER = ROOT / 'tools' / 'installer'
 OUTPUT = INSTALLER / 'Output'
+BORDERS = ROOT / 'tools' / 'borders'
 REPO = 'dalves408/automodellista-recomp'
 # The Linux release (scripts/linux/appimage/build_appimage.sh): the AppImage, and a tarball of the same folder. The
 # launcher unpacks the AppImage into the game's folder and starts its AppRun (an .AppImage entry is rebound to the
@@ -171,10 +172,14 @@ def recomplauncher_manifest():
                 "Match display picks the multiple of the Xbox's 640x480 that suits your screen (3x on a 1080p one). "
                 'Higher is sharper; costs graphics card time only.'),
         setting('aspect', 'Screen shape', 'AM_ASPECT',
-                [('Auto (desktop)', 'auto'), ('4:3 (original)', '4:3'), ('16:10', '16:10'), ('16:9', '16:9'),
-                 ('21:9', '21:9')], 'auto',
+                [('Auto (desktop)', 'auto'), ('4:3 (original)', '4:3'), ('3:2', '3:2'), ('16:10', '16:10'), ('16:9', '16:9'),
+                 ('18:9', '18:9'), ('20:9', '20:9'), ('21:9', '21:9'), ('32:9', '32:9')], 'auto',
                 "Auto matches your desktop's shape. Widens the 3D view; the menus keep their shape. "
                 'Takes effect at the next start.'),
+        setting('border', 'Borders', 'AM_BORDER',
+                [('Off (black)', 'off')] + [(p.stem.replace('-', ' ').capitalize(), p.stem)
+                                            for p in sorted((BORDERS / 'pictures').glob('[!_]*.png'))], 'off',
+                'A picture in the black spaces beside the game. Your own go in the borders folder (README.txt there).'),
         setting('hud', 'Race display', 'AM_HUD', [('Screen edges', '1'), ('Centered', '0')], '1',
                 'Where the race HUD sits on a wide screen.'),
         setting('aa', 'Anti-aliasing', 'AM_AA', [('Off', 'off'), ('SMAA high', 'smaa_high'), ('SMAA ultra', 'smaa')],
@@ -252,6 +257,9 @@ def release_zip(version):
         package.write(ROOT / 'LICENSE', 'LICENSE.txt')                          # GPL v3
         package.write(ROOT / 'THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-NOTICES.txt')
         package.write(INSTALLER / 'music' / 'README.md', 'music/README.md')     # custom music: how to add songs
+        package.write(BORDERS / 'README.txt', 'borders/README.txt')             # pictures beside the game, and how to add some
+        for picture in sorted((BORDERS / 'pictures').glob('*.png')):
+            package.write(picture, 'borders/' + picture.name)
         package.writestr('recomplauncher.json', text)
     print(f'RecompLauncher ZIP: {archive}\nSHA-256: {write_sha256(archive)}')
 

@@ -115,6 +115,10 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+## stb_image
+
+Reads the borders' pictures (`src/am_border.c`) and, on Linux and Android, texture packs: `external/stb/stb_image.h` (nothings/stb). Public domain (Unlicense) or MIT, at your choice; the full text is at the end of the file.
+
 ## dr_wav, dr_mp3 and stb_vorbis
 
 The audio decoders behind custom music (`src/am_music.c`): `external/dr_libs/dr_wav.h` (mackron/dr_libs tag wav-0.14.6), `external/dr_libs/dr_mp3.h` (mackron/dr_libs tag mp3-0.7.4) and `external/stb/stb_vorbis.c` (nothings/stb v1.25). Each is public domain (Unlicense) or MIT No Attribution, at your choice; the full text is at the end of each file.

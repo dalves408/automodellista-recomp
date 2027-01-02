@@ -16,6 +16,7 @@ IFS=. read -r a b c <<< "$VER"; CODE=$((a * 10000 + b * 100 + c))
 rm -rf "$OUT/stage" "$OUT/classes" "$OUT/gen"; mkdir -p "$OUT/stage/lib/arm64-v8a" "$OUT/classes" "$OUT/gen"
 $BT/aapt2 compile --dir "$APP/res" -o "$OUT/res.zip"
 rm -rf "$OUT/assets"; cp -r "$APP/assets" "$OUT/assets"; cp "$APP/AndroidManifest.xml" "$OUT/AndroidManifest.xml"
+mkdir -p "$OUT/assets/borders"; cp "$SRC"/tools/borders/pictures/*.png "$SRC/tools/borders/README.txt" "$OUT/assets/borders/"
 if [ -n "$TEXTURES_URL" ]; then
     [ -n "$DEBUGGABLE" ] || { echo "TEXTURES_URL is for DEBUGGABLE=1 builds only"; exit 1; }
     sed -i "s|^url=.*|url=$TEXTURES_URL|" "$OUT/assets/texture_pack.txt"

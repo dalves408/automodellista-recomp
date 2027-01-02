@@ -9,8 +9,9 @@
  * automodellista.ini's [touch], a line a control: its middle as a share of the screen (-1: where it was), its size in
  * percent, 1 shown or 0 removed. The black and white buttons (rear view, change view) start out removed.
  *
- * With a real controller there (a handheld's own, one paired) they start hidden; a touch brings them back, a press on
- * the controller hides them again, and without a controller they show. AM_TOUCH=0: never; a device without a touchscreen
+ * With a real controller there (a handheld's own, one paired) they start hidden. A touch then shows the gear alone for
+ * a few seconds; on the gear it opens the settings, anywhere else it brings all of them back, and a press on the
+ * controller hides them again. Without a controller they show. AM_TOUCH=0: never; a device without a touchscreen
  * has none.
  */
 #ifdef __ANDROID__
@@ -32,6 +33,7 @@ static const char *const KEY[AM_TI_COUNT] = { "stick", "dpad", "a", "b", "x", "y
 #define SIZE_MIN  50
 #define SIZE_MAX  200
 #define SIZE_STEP 10
+#define GEAR_NS   (5 * SDL_NS_PER_SECOND)
 
 extern int (*g_sdl3pad_touch)(XINPUT_GAMEPAD *);
 extern unsigned long long sdl3pad_last_press_ns(void);
@@ -45,6 +47,7 @@ static int s_used;                              /* a touch or a press has decide
 static unsigned s_down;                         /* bit per piece */
 static float s_kx, s_ky;                        /* the stick, -1..1, y down */
 static Uint64 s_touch_ns;
+static Uint64 s_gear_ns;                        /* the controls are hidden, but the gear shows until then */
 static struct { float fx, fy; int size, show; float x, y, r; } s_it[AM_TI_COUNT];   /* the layout; as placed */
 static int s_loaded, s_again;                   /* s_again: place anew */
 static int s_edit, s_pick = -1, s_dirty;
@@ -156,7 +159,7 @@ static void place(int w, int h)
     }
     put(P_BACK, w * 0.5f - u * 1.1f, u * 0.5f, u * 0.38f);
     put(P_START, w * 0.5f, u * 0.5f, u * 0.38f);
-    put(P_GEAR, w * 0.5f + u * 1.1f, u * 0.5f, u * 0.38f);
+    put(P_GEAR, w * 0.5f + u * 1.25f, u * 0.56f, u * 0.5f);      /* larger: the way to the settings */
     arrange(w, h);
 }
 
@@ -205,8 +208,9 @@ int am_touch_event(const SDL_Event *ev, int w, int h)
     if (ev->type == SDL_EVENT_FINGER_DOWN) {
         int hidden = s_shown == 0;
         s_touch_ns = SDL_GetTicksNS();
-        s_shown = s_used = 1;
-        if (hidden) ;                           /* this one only brings them back */
+        if (hidden && s_touch_ns >= s_gear_ns) s_gear_ns = s_touch_ns + GEAR_NS;   /* the gear first */
+        else if (hidden && dist(P_GEAR, x, y) < s_c[P_GEAR].r * 1.5f) { s_gear_ns = 0; r = 2; }
+        else if (hidden) { s_gear_ns = 0; s_shown = s_used = 1; }   /* this one only brings them back */
         else if (under(x, y) == P_GEAR) r = 2;
         else {
             if (i == 10) for (i = 0; i < 10 && s_f[i].used; i++) ;
@@ -278,9 +282,10 @@ int am_touch_pieces(AmTouchPiece *out, int max, int w, int h)
         if (pad > s_touch_ns && s_shown && !s_edit) { s_shown = 0; s_used = 1; memset(s_f, 0, sizeof s_f); again(); }
     }
     place(w, h);
-    if (s_shown > 0 || s_edit)
+    if (s_shown > 0 || s_edit || SDL_GetTicksNS() < s_gear_ns)
         for (p = 0; p < P_N && n < max; p++) {
             int it = ITEM[p], show = s_it[it].show;
+            if (s_shown <= 0 && !s_edit && p != P_GEAR) continue;
             if (!show && !s_edit) continue;
             float x = s_c[p].x, y = s_c[p].y, r = s_c[p].r;
             if (p == P_KNOB) {
@@ -454,7 +459,7 @@ void am_touch_picture(int id, int look, unsigned int *px, int size)
     for (iy = 0; iy < size; iy++)
         for (ix = 0; ix < size; ix++) {
             float x = ix + 0.5f - R, y = iy + 0.5f - R, r = hypotf(x, y), ink = 0, a, fill;
-            fill = cover(r - (R - 1)) * (pressed ? 0.62f : id == P_STICK ? 0.22f : 0.36f);
+            fill = cover(r - (R - 1)) * (pressed ? 0.62f : id == P_STICK ? 0.22f : id == P_GEAR ? 0.6f : 0.36f);
             ink = cover(fabsf(r - (R - 1 - line)) - line) * 0.75f;
             if (NAME[id]) {
                 size_t n = strlen(NAME[id]);

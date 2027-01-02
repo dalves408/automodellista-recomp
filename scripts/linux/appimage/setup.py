@@ -271,7 +271,7 @@ def installed_game(dest):
 
 # what may already be in a folder Setup installs into directly: its own files, the game's, the parts and disc
 # images placed beside the AppImage, and the files of the .tar.gz release (an install made with setup.sh)
-OWN_NAMES = {'game', 'savedata', 'automodellista.ini', 'music', 'textures', 'textures.old', 'automodellista_recomp',
+OWN_NAMES = {'game', 'savedata', 'automodellista.ini', 'music', 'borders', 'textures', 'textures.old', 'automodellista_recomp',
              'automodellista_config', 'am_import', 'setup_insignia', 'libsdl3.so.0', 'setup.sh', 'install-textures.sh',
              'texture_payload.iss', 'icon.png', 'readme.md', 'license.txt', 'third-party-notices.txt',
              'sdl3-license.txt', 'xbox_kernel.log'}
@@ -878,6 +878,10 @@ class Installer:
             readme = dest / 'music' / 'README.md'
             if not readme.exists():
                 readme.write_text(MUSIC_README, encoding='utf-8')
+            for src in sorted((Path(__file__).resolve().parent / 'borders').glob('*')):   # beside-the-game pictures
+                (dest / 'borders').mkdir(exist_ok=True)
+                if not (dest / 'borders' / src.name).exists():
+                    shutil.copyfile(src, dest / 'borders' / src.name)
             program = None
             if not LAUNCHER:
                 report(game_hi + 1, 'Copying the program...')

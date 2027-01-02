@@ -1797,6 +1797,20 @@ static uint32_t key_hash(const PipeKey *k)
     return h;
 }
 
+static const void *s_generic_ps;          /* the back end's shader for every combiner program */
+void am11_generic_ps(ID3D11PixelShader *ps) { s_generic_ps = ps; }
+
+/* Pipelines the driver would not make: not asked for again, each try can take it seconds. */
+static PipeKey  s_bad[32];
+static unsigned s_nbad;
+
+static int pipe_bad(const PipeKey *k)
+{
+    unsigned i;
+    for (i = 0; i < s_nbad && i < 32; i++) if (!memcmp(&s_bad[i], k, sizeof *k)) return 1;
+    return 0;
+}
+
 static VkPipeline pipe_make(const PipeKey *k)
 {
     VkGraphicsPipelineCreateInfo gp = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO };
@@ -1889,10 +1903,23 @@ static VkPipeline pipe_make(const PipeKey *k)
     gp.pDynamicState = &dy;
     gp.layout = s_pl;
     am_vk_pipeline_target(&tgt, k->cf, k->df, &gp);
-    if (vkCreateGraphicsPipelines(am_vk.device, am_vk.pipeline_cache, 1, &gp, NULL, &p) != VK_SUCCESS) {
-        static int told;
-        if (told++ < 8) LOG("pipeline creation failed");
-        return VK_NULL_HANDLE;
+    {
+        extern void am_vk_generic_failed(void);
+        static int test = -1;
+        int generic = (const void *)C.sh[1] == s_generic_ps;
+        Uint64 t0 = SDL_GetTicks();
+        VkResult r;
+        if (test < 0) { const char *e = getenv("AM_VK_GENERIC"); test = e && !strcmp(e, "fail"); }
+        if (test && generic) { SDL_Delay(2000); r = VK_ERROR_OUT_OF_HOST_MEMORY; }
+        else r = vkCreateGraphicsPipelines(am_vk.device, am_vk.pipeline_cache, 1, &gp, NULL, &p);
+        if (r != VK_SUCCESS) {
+            static int told;
+            if (told++ < 8) LOG("pipeline creation failed (%d) after %u ms: %s", (int)r, (unsigned)(SDL_GetTicks() - t0),
+                                generic ? "the combiner shader for all programs, not used from now on" : "left out");
+            s_bad[s_nbad++ & 31] = *k;
+            if (generic) am_vk_generic_failed();
+            return VK_NULL_HANDLE;
+        }
     }
     s_pipes_made++;
     return p;
@@ -1937,6 +1964,7 @@ static VkPipeline pipeline(void)
         if (!s_pipes[i].p) break;
         if (!memcmp(&s_pipes[i].k, &k, sizeof k)) return s_pipes[i].p;
     }
+    if (pipe_bad(&k)) return VK_NULL_HANDLE;
     s_pipes[i].k = k;
     s_pipes[i].p = pipe_make(&k);
     if (!s_pipes[i].p) return VK_NULL_HANDLE;

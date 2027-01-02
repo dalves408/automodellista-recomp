@@ -39,6 +39,7 @@
 #include "am_ps2handling.h"
 #include "am_triggers.h"
 #include "am_gyro.h"
+#include "am_border.h"
 #include "am_smaa.h"
 #include "am_texjob.h"
 #include "am_texpack.h"
@@ -191,6 +192,7 @@ static void host_apply(int opt, int index)
     switch (opt) {
     case OPT_SCALE: am_d3d11_set_render_scale(atof(am_options[OPT_SCALE].ini[index])); break;   /* match: 0 */
     case OPT_ASPECT: am_d3d11_set_aspect(am_options[OPT_ASPECT].ini[index]); break;
+    case OPT_BORDER: am_border_set(am_options[OPT_BORDER].ini[index]); break;
     case OPT_HUD: am_hud_set_edges(index == 0); break;
     case OPT_ANISO: am_d3d11_set_aniso((unsigned)atoi(am_options[OPT_ANISO].ini[index])); break;
     case OPT_AA: am_smaa_request_mode(index == 0 ? 0 : index == 1 ? 2 : 1); break;
@@ -894,12 +896,17 @@ int am_overlay_sdl_event(const SDL_Event *ev, float scale)
     case SDL_EVENT_FINGER_DOWN: {
         int w = 0, h = 0;
         POINT p;
+#ifdef __ANDROID__
+        int touched;
+        extern int am_touch_shown(void);
+#endif
         if (s_mode != MODE_NONE) return 0;          /* the menus take taps as clicks */
         am_d3d11_window_pixels(&w, &h);
         if (w <= 0 || h <= 0) return 0;
 #ifdef __ANDROID__
-        am_prompts_used_touch();
-        switch (am_touch_event(ev, w, h)) {         /* the on-screen controls, the gear one of them */
+        touched = am_touch_event(ev, w, h);         /* the on-screen controls, the gear one of them */
+        if (am_touch_shown()) am_prompts_used_touch();
+        switch (touched) {
         case 2:
             am_touch_release();
             EnterCriticalSection(&s_lock);
@@ -1201,6 +1208,10 @@ void am_overlay_start(HWND game)
 #endif
     }
 #ifdef __ANDROID__
+    {
+        extern void am_android_report(void);
+        host.report = am_android_report;
+    }
     host.touch_edit = host_touch;
 #endif
     am_menu_init(&host);

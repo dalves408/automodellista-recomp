@@ -25,8 +25,10 @@
  * binding can be on another USB device: pedals or a shifter of their own.
  *
  * Some wheels (a Fanatec CSL DD) are two devices with one name and VID:PID,
- * and only one of them takes force feedback: that one is the wheel. Devices
- * that share an id are told apart by their place in SDL's list ("twin").
+ * and only one of them takes force feedback: that one is the wheel. The other
+ * can claim it too and then fail to start it, so what counts is the one that
+ * opens. Devices that share an id are told apart by their place in SDL's list
+ * ("twin").
  *
  * Force feedback (SDL haptic): a centring spring that stiffens with the
  * car's speed, a little damping, and the game's own rumble as a shake.
@@ -51,6 +53,9 @@
 #include "recomp/gen/recomp_types.h"
 #include "am_wheel.h"
 #include "am_config.h"
+#ifdef AM_WHEEL_DEBUG
+void am_wheel_diag_probe(void);          /* am_wheel_diag.c */
+#endif
 
 /* ---- debug: memory dumps ------------------------------------------------- */
 
@@ -105,7 +110,8 @@ void am_wheel_settings_changed(void) {}
 int  am_wheel_now(char *name, size_t n, double *steer) { (void)name; (void)n; (void)steer; return 0; }
 int  am_wheel_drive(double *steer, double *gas, double *brake) { (void)steer; (void)gas; (void)brake; return 0; }
 void am_wheel_game_car(unsigned int car) { (void)car; }
-void am_wheel_force(float kmh, int shake) { (void)kmh; (void)shake; }
+void am_wheel_force(float kmh, int shake, int knock, float revs, float rpm) { (void)kmh; (void)shake; (void)knock; (void)revs; (void)rpm; }
+void am_wheel_racing(void) {}
 int  am_wheel_ps2_curve(void) { return 1; }
 int  am_wheel_ps2_pedals(void) { return 1; }
 unsigned am_wheel_menu_bits(void) { return 0; }
@@ -184,6 +190,8 @@ static double env_num(const char *k, double def)
     return e && *e ? atof(e) : def;
 }
 
+static int s_smooth = 1;                /* the PS2 forces without their jump (AM_WHEEL_SMOOTH=0: as the PS2 had them) */
+
 static void read_settings(void)
 {
     const char *e;
@@ -201,7 +209,7 @@ static void read_settings(void)
     e = getenv("AM_WHEEL_FORCES");
     s_cfg.ps2_forces = !(e && !_stricmp(e, "spring"));
     s_cfg.shake = env_num("AM_WHEEL_SHAKE", 100) / 100.0;
-    if (!(s_cfg.shake >= 0 && s_cfg.shake <= 2)) s_cfg.shake = 1;
+    if (!(s_cfg.shake >= 0 && s_cfg.shake <= 3)) s_cfg.shake = 1;
     e = getenv("AM_WHEEL_DEVICE");
     if (!e || sscanf(e, "%x:%x", &s_cfg.dev_vid, &s_cfg.dev_pid) != 2) s_cfg.dev_vid = s_cfg.dev_pid = 0;
     if (!(s_cfg.curve >= 100 && s_cfg.curve <= 300)) s_cfg.curve = 100;
@@ -210,7 +218,11 @@ static void read_settings(void)
     s_cfg.pedal_dz = env_num("AM_WHEEL_PEDAL_DEADZONE", 3);
     s_cfg.ffb = env_int("AM_WHEEL_FFB", 70);
     s_cfg.clutch_shift = env_int("AM_WHEEL_CLUTCH", 0);
+#ifdef AM_WHEEL_DEBUG
+    s_cfg.log = env_int("AM_WHEEL_LOG", 1);
+#else
     s_cfg.log = env_int("AM_WHEEL_LOG", 0);
+#endif
     s_cfg.pulse = env_int("AM_WHEEL_PULSE", 0);
     s_cfg.pulse_ms = env_int("AM_WHEEL_PULSE_MS", 100);
     if (s_cfg.pulse_ms < 1) s_cfg.pulse_ms = 1;
@@ -355,7 +367,7 @@ static const struct { const char *ini; int m; } k_wb[AM_WB_COUNT] = {
     { "gear_1", M_NONE }, { "gear_2", M_NONE }, { "gear_3", M_NONE }, { "gear_4", M_NONE }, { "gear_5", M_NONE },
     { "gear_6", M_NONE }, { "reverse", M_NONE },
     { "rear_view", M_BLACK }, { "change_view", M_WHITE }, { "hazard_lights", M_Y }, { "horn", M_BACK },
-    { "start", M_START }, { "ok", M_A }, { "menu_up", M_UP }, { "menu_down", M_DOWN }, { "menu_left", M_LEFT },
+    { "start", M_START }, { "ok", M_A }, { "menu_back", M_B }, { "menu_up", M_UP }, { "menu_down", M_DOWN }, { "menu_left", M_LEFT },
     { "menu_right", M_RIGHT }, { "button_x", M_X }, { "left_trigger", M_LT }, { "right_trigger", M_RT } };
 
 static const char *hat_name(int h)
@@ -433,7 +445,7 @@ static void binds_load(const Layout *L)
 {
     static const unsigned char hats[4] = { SDL_HAT_UP, SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_RIGHT };
     char sec[32], v[160], *tok, *p;
-    int i, w;
+    int i, w, own = 0;
     memset(s_bind, 0, sizeof s_bind);
     bind_add(AM_WB_STEER, bind_make(K_AXIS, L->steer));
     bind_add(AM_WB_GAS, bind_make(K_AXIS, L->gas));
@@ -454,7 +466,12 @@ static void binds_load(const Layout *L)
         if (v[0] == 1) continue;                    /* no line: the default */
         memset(s_bind[w], 0, sizeof s_bind[w]);
         for (p = v; (tok = strtok(p, ",")) != NULL; p = NULL) bind_add(w, bind_parse(tok));
+        if (w == AM_WB_EBRAKE) own = 1;
     }
+    /* The player's own emergency brake, and no word on "back" (from before it had a
+     * line): the layout's button for it may do something else by now. */
+    GetPrivateProfileStringA(sec, k_wb[AM_WB_BACK].ini, "\x01", v, sizeof v, am_ini_path());
+    if (own && v[0] == 1) memset(s_bind[AM_WB_BACK], 0, sizeof s_bind[AM_WB_BACK]);
 }
 
 /* Write one action's line. */
@@ -480,6 +497,8 @@ static int           s_started;
 static SDL_Joystick *s_joy;
 static SDL_JoystickID s_joy_id;
 static int           s_joy_ffb;         /* it takes force feedback */
+static SDL_JoystickID s_dead[8];        /* claim force feedback, but it did not open */
+static int           s_ndead;
 static int           s_twin;            /* its place among the devices with its VID:PID, from 1 */
 static Layout        s_L;
 static Sint16        s_rest[16];        /* each axis's first reading: the pedals' rest */
@@ -512,8 +531,9 @@ static SDL_Joystick  *s_sim0;           /* AM_WHEEL_SIM_TWIN=1: another with the
 /* Force feedback */
 static SDL_Haptic   *s_hap;
 static Uint32        s_hap_feat;
-static int           s_fx_spring = -1, s_fx_damper = -1, s_fx_shake = -1, s_fx_const = -1;
-static double        s_spring_k = -1, s_shake = -1, s_const = 0;
+static int           s_fx_spring = -1, s_fx_damper = -1, s_fx_shake = -1, s_fx_engine = -1, s_fx_const = -1;
+static int           s_engine_bad;      /* the wheel has no room for a second shake */
+static double        s_spring_k = -1, s_shake = -1, s_engine = -1, s_const = 0, s_damp_k;
 static volatile LONG s_rumble;          /* the game's last rumble, 0..65535 */
 
 /* H shifter */
@@ -569,19 +589,29 @@ static int skip_hook(unsigned int id)
     return is_wheel((SDL_JoystickID)id) != 0;
 }
 
-/* Does it take force feedback? The simulated wheel stands for one that does. */
+/* Does it take force feedback? The simulated wheel stands for one that does, its
+ * twin with AM_WHEEL_SIM_TWIN=2 for one that only says so. */
 static int has_ffb(SDL_Joystick *j)
 {
-    return j && (j == s_sim || SDL_IsJoystickHaptic(j));
+    SDL_JoystickID id = j ? SDL_GetJoystickID(j) : 0;
+    int i;
+    for (i = 0; i < s_ndead; i++)
+        if (s_dead[i] == id) return 0;
+    return j && (j == s_sim || (j == s_sim0 && env_num("AM_WHEEL_SIM_TWIN", 0) == 2) || SDL_IsJoystickHaptic(j));
 }
+
+#ifdef AM_WHEEL_DEBUG
+static Uint32 s_feat_all;               /* what the device has; s_hap_feat: what is used (F8) */
+#endif
 
 static void ffb_close_locked(void)
 {
     if (s_hap) SDL_CloseHaptic(s_hap);
     s_hap = NULL;
     s_hap_feat = 0;
-    s_fx_spring = s_fx_damper = s_fx_shake = s_fx_const = -1;
-    s_spring_k = s_shake = -1;
+    s_fx_spring = s_fx_damper = s_fx_shake = s_fx_engine = s_fx_const = -1;
+    s_spring_k = s_shake = s_engine = -1;
+    s_engine_bad = 0;
 }
 
 static void ffb_open_locked(void)
@@ -593,18 +623,31 @@ static void ffb_open_locked(void)
     char list[128] = "";
     size_t i;
 
-    if (!s_cfg.ffb || !SDL_IsJoystickHaptic(s_joy) || !(s_hap = SDL_OpenHapticFromJoystick(s_joy))) {
+    if (!s_cfg.ffb || !has_ffb(s_joy)) {
         fprintf(stderr, "  [WHEEL] force feedback: %s\n",
                 !s_cfg.ffb ? "off (AM_WHEEL_FFB=0)" : "none on this device");
         return;
     }
+    if (!(s_hap = SDL_OpenHapticFromJoystick(s_joy))) {
+        /* scan_locked then looks for another device with the same id */
+        fprintf(stderr, "  [WHEEL] force feedback: this device says it has it, but it could not be opened (%s)\n", SDL_GetError());
+        s_joy_ffb = 0;
+        if (s_ndead < (int)(sizeof s_dead / sizeof s_dead[0])) s_dead[s_ndead++] = s_joy_id;
+        return;
+    }
     s_hap_feat = SDL_GetHapticFeatures(s_hap);
+#ifdef AM_WHEEL_DEBUG
+    s_feat_all = s_hap_feat;
+    fprintf(stderr, "  [WHEELDIAG] force feedback OPEN: features 0x%08X, %d axes, room for %d effects\n", (unsigned)s_hap_feat,
+            SDL_GetNumHapticAxes(s_hap), SDL_GetMaxHapticEffects(s_hap));
+#endif
     for (i = 0; i < sizeof feats / sizeof feats[0]; i++)
         if (s_hap_feat & feats[i].bit) {
             strcat(list, " ");
             strcat(list, feats[i].name);
         }
-    if (s_hap_feat & SDL_HAPTIC_GAIN) SDL_SetHapticGain(s_hap, s_cfg.ffb);
+    if ((s_hap_feat & SDL_HAPTIC_GAIN) && !SDL_SetHapticGain(s_hap, s_cfg.ffb))
+        fprintf(stderr, "  [WHEEL] force feedback strength not set: %s\n", SDL_GetError());
     if (s_hap_feat & SDL_HAPTIC_AUTOCENTER) SDL_SetHapticAutocenter(s_hap, 0);   /* the spring below instead */
     fprintf(stderr, "  [WHEEL] force feedback:%s (strength %d%%)\n", list, s_cfg.ffb);
 }
@@ -1120,6 +1163,20 @@ static void refresh_locked(void)
     }
 }
 
+static volatile LONG s_race_at;         /* when the player last drove */
+
+void am_wheel_racing(void) { InterlockedExchange(&s_race_at, (LONG)(SDL_GetTicks() | 1)); }
+
+/* Both the emergency brake and "back" are B on the pad. One is for the road, the
+ * other for menus; without a button for "back" the emergency brake is that too. */
+static int b_wanted(int w, Uint64 now)
+{
+    LONG at = InterlockedCompareExchange(&s_race_at, 0, 0);
+    int race = at && (Sint32)((Uint32)now - (Uint32)at) < 250;
+    if (w == AM_WB_BACK) return !race;
+    return w != AM_WB_EBRAKE || race || !s_bind[AM_WB_BACK][0].kind;
+}
+
 static int input_hook(DWORD port, XBOX_INPUT_STATE *st)
 {
     Uint64 now;
@@ -1171,7 +1228,7 @@ static int input_hook(DWORD port, XBOX_INPUT_STATE *st)
             s_hat_seen = hat;
         }
         for (b = 0; b < AM_WB_COUNT; b++)
-            if (k_wb[b].m && act_down(b)) press(st, k_wb[b].m, 255);
+            if (k_wb[b].m && act_down(b) && b_wanted(b, now)) press(st, k_wb[b].m, 255);
         shifter_locked(now, clutch);
         if (s_shift_dir) press(st, s_shift_dir > 0 ? M_UPSHIFT : M_DOWNSHIFT, 255);
         st->dwPacketNumber = ++s_packet;    /* the USB report is rebuilt each poll anyway */
@@ -1200,6 +1257,16 @@ static int fx_new(SDL_HapticEffect *e)
     return id;
 }
 
+static unsigned long s_up_ok, s_up_bad;
+static char s_up_err[160];
+
+static void fx_update(int id, SDL_HapticEffect *e)
+{
+    if (SDL_UpdateHapticEffect(s_hap, id, e)) { s_up_ok++; return; }
+    snprintf(s_up_err, sizeof s_up_err, "%s", SDL_GetError());
+    if (s_up_bad++ < 3) fprintf(stderr, "  [WHEEL] force feedback effect %u not updated: %s\n", e->type, s_up_err);
+}
+
 static void condition(SDL_HapticEffect *e, Uint16 type, double k)
 {
     Sint16 c = (Sint16)(k * 32767);
@@ -1215,15 +1282,25 @@ static void condition(SDL_HapticEffect *e, Uint16 type, double k)
  * past a quarter turn of the lock it moves over to the other side, further the
  * more the wheel is turned, so the push back is at its full strength at once.
  * That strength is half the motor's up to 60 km/h, and grows with speed (to
- * 200 km/h) and with the angle. Shakes are a 70 ms wave in 8 sizes. */
-static volatile LONG s_ps2_kmh, s_ps2_shake = -1, s_ps2_at;
+ * 200 km/h) and with the angle. Shakes are a 70 ms wave in 8 sizes.
+ *
+ * That jump, and a centre that moves once a frame, went unnoticed on a GT Force;
+ * a direct drive wheel gives every step to the hands. So (s_smooth) the centre
+ * moves over gradually, to where the PS2 has it from SMOOTH_TO on, and a thread
+ * of its own sends it 250 times a second while a race runs. */
+#define SMOOTH_FROM 0.05
+#define SMOOTH_TO   0.60
+static volatile LONG s_ps2_kmh, s_ps2_shake = -1, s_ps2_knock, s_ps2_revs, s_ps2_rpm, s_ps2_at;
 
 void am_wheel_game_car(unsigned int car) { InterlockedExchange(&s_car_va, (LONG)car); }
 
-void am_wheel_force(float kmh, int shake)
+void am_wheel_force(float kmh, int shake, int knock, float revs, float rpm)
 {
     InterlockedExchange(&s_ps2_kmh, (LONG)(kmh * 10));
     InterlockedExchange(&s_ps2_shake, shake);
+    InterlockedExchange(&s_ps2_knock, knock);
+    InterlockedExchange(&s_ps2_revs, (LONG)((revs < 0 ? 0 : revs > 1 ? 1 : revs) * 1000));
+    InterlockedExchange(&s_ps2_rpm, (LONG)rpm);
     InterlockedExchange(&s_ps2_at, (LONG)(SDL_GetTicks() | 1));
 }
 
@@ -1231,75 +1308,480 @@ void am_wheel_force(float kmh, int shake)
 static int ps2_forces_on(Uint64 now)
 {
     LONG at = InterlockedCompareExchange(&s_ps2_at, 0, 0);
-    return at && (Uint32)((Uint32)now - (Uint32)at) < 250;
+    return at && (Sint32)((Uint32)now - (Uint32)at) < 250;      /* signed: at can be a moment after now */
 }
 
 /* pos: the wheel, -1..1 of the steering lock (right +). centre: the spring's, in
  * the same unit; push: its greatest force, 0..1. */
 static void ps2_spring(double pos, double kmh, double *centre, double *push)
 {
-    double p = pos * 127, v = kmh - 60, f = 0, s;
+    double a = fabs(pos), v = kmh - 60, f = 0, s;
     if (v < 0) v = 0;
     if (v > 140) v = 140;
-    if (fabs(p) >= 30) f = (63 + 64 * (fabs(p) - 30) / 97) / 127;
+    if (s_smooth && a < SMOOTH_TO) {
+        if (a > SMOOTH_FROM)
+            f = (63 + 64 * (SMOOTH_TO * 127 - 30) / 97) / 127 * (a - SMOOTH_FROM) / (SMOOTH_TO - SMOOTH_FROM);
+    } else if (a * 127 >= 30) f = (63 + 64 * (a * 127 - 30) / 97) / 127;
     s = 127 + 80 * f + v / 1.4;
     *push = (s > 255 ? 255 : s) / 255;
-    *centre = (p < 0 ? 200 : -200) * f / 255;
+    *centre = (pos < 0 ? 200 : -200) * f / 255;
 }
 
-static void ps2_forces_locked(double pos, double centre, double push)
+#ifdef AM_WHEEL_DEBUG
+static int s_t_sign;                    /* F9's finding: a positive constant force turns the wheel 1 right, -1 left, 0 not known */
+
+/* F8's constant forces: the way the F9 test saw this wheel push, and at most half of full. */
+static double dbg_const(double f)
 {
-    static double was_c, was_p;
+    if (!(s_feat_all & SDL_HAPTIC_SPRING)) return f;        /* a wheel with no spring: as in the release */
+    if (s_t_sign * (steer_reversed() ? -1 : 1) < 0) f = -f;
+    return f > 0.5 ? 0.5 : f < -0.5 ? -0.5 : f;
+}
+#endif
+
+#ifdef AM_WHEEL_DEBUG
+static double        s_d_step, s_d_shake, s_d_slow;     /* since the last report: the biggest steps, the slowest round in ms */
+static unsigned long s_d_rounds;
+static double dbg_force(double pos, double centre, double push, double firm)
+{
+    double x = (pos - centre) * firm;
+    return x > push ? push : x < -push ? -push : x;
+}
+#endif
+
+/* firm: how much the spring gives for how far the wheel is off its centre, 1 in a race. */
+static void ps2_forces_locked(double pos, double centre, double push, double firm)
+{
+    static double was_c, was_p, was_f;
+    double least = s_smooth ? 0.002 : 0.01;
     double half = s_cfg.range / s_cfg.lock;
     SDL_HapticEffect e;
     if (s_hap_feat & SDL_HAPTIC_SPRING) {
-        if (s_spring_k == -2 && fabs(centre - was_c) < 0.01 && fabs(push - was_p) < 0.01) return;
-        condition(&e, SDL_HAPTIC_SPRING, 1.0);
+        if (s_spring_k == -2 && fabs(centre - was_c) < least && fabs(push - was_p) < least && fabs(firm - was_f) < least) return;
+        condition(&e, SDL_HAPTIC_SPRING, firm);
         e.condition.center[0] = (Sint16)((steer_reversed() ? -centre : centre) * half * 32767);
         e.condition.deadband[0] = (Uint16)(5.0 / 255 * half * 65535);
         e.condition.right_sat[0] = e.condition.left_sat[0] = (Uint16)(push * 65535);
         if (s_fx_spring < 0) s_fx_spring = fx_new(&e);
-        else SDL_UpdateHapticEffect(s_hap, s_fx_spring, &e);
+        else fx_update(s_fx_spring, &e);
+#ifdef AM_WHEEL_DEBUG
+        if (s_spring_k == -2) {         /* how far this one update moved the force, the wheel where it is */
+            double d = fabs(dbg_force(pos, centre, push, firm) - dbg_force(pos, was_c, was_p, was_f));
+            if (d > s_d_step) s_d_step = d;
+        }
+#endif
         s_spring_k = -2;                /* the plain spring starts afresh after this one */
         was_c = centre;
         was_p = push;
+        was_f = firm;
     } else if (s_hap_feat & SDL_HAPTIC_CONSTANT) {
-        double x = pos - centre, f = fabs(x) <= 5.0 / 255 ? 0 : fabs(x) > push ? push : fabs(x);
+        double x = (pos - centre) * firm, f = fabs(x) <= 5.0 / 255 ? 0 : fabs(x) > push ? push : fabs(x);
         if ((x > 0) != steer_reversed()) f = -f;
-        if (fabs(f - s_const) <= 0.02 && s_fx_const >= 0) return;
+#ifdef AM_WHEEL_DEBUG
+        f = dbg_const(f);
+#endif
+        if (fabs(f - s_const) <= (s_smooth ? 0.004 : 0.02) && s_fx_const >= 0) return;
         memset(&e, 0, sizeof e);
         e.constant.type = SDL_HAPTIC_CONSTANT;
         e.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
         e.constant.length = SDL_HAPTIC_INFINITY;
         e.constant.level = (Sint16)(f * 32767);
         if (s_fx_const < 0) s_fx_const = fx_new(&e);
-        else SDL_UpdateHapticEffect(s_hap, s_fx_const, &e);
+        else fx_update(s_fx_const, &e);
         s_const = f;
     }
+}
+
+static double s_ps2_turn, s_ps2_c, s_ps2_p;     /* what it last worked out, for the log */
+
+static double s_plain_k = 0.25;                 /* the plain spring's firmness now */
+static double s_blend;                          /* 0 the plain spring .. 1 the race's */
+
+/* The shake's strength, towards `to`: a wave that is there at once, or gone at
+ * once, is a knock of its own on a strong wheel, so (s_smooth) it takes a moment. */
+static void shake_locked(double to, int period)
+{
+    static Uint64 last;
+    static double at;
+    Uint64 now = SDL_GetTicksNS();
+    SDL_HapticEffect e;
+    if (!(s_hap_feat & SDL_HAPTIC_SINE)) return;
+    if (!s_smooth) at = to;
+    else {
+        double dt = (now - last) / 1e6;
+        at += (to - at) * (1 - exp(-(dt > 20 ? 20 : dt) / (to > at ? 15 : 30)));
+        if (fabs(to - at) < 0.005) at = to;
+    }
+    last = now;
+    if (!(fabs(at - s_shake) > (s_smooth ? 0.01 : 0.02) || (at == to && s_smooth && at != s_shake))) return;
+    memset(&e, 0, sizeof e);
+    e.periodic.type = SDL_HAPTIC_SINE;
+    e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
+    e.periodic.length = SDL_HAPTIC_INFINITY;
+    e.periodic.period = (Uint16)period;
+    e.periodic.magnitude = (Sint16)(at * 32767);
+    if (s_fx_shake < 0) s_fx_shake = fx_new(&e);
+    else fx_update(s_fx_shake, &e);
+#ifdef AM_WHEEL_DEBUG
+    if (s_shake >= 0 && fabs(at - s_shake) > s_d_shake) s_d_shake = fabs(at - s_shake);
+#endif
+    s_shake = at;
+}
+
+/* The race's shake, 0..1. */
+static double ps2_shake(void)
+{
+    LONG lv = InterlockedCompareExchange(&s_ps2_shake, 0, 0);
+    double v = lv < 0 ? 0 : (lv * 16 + 15) / 255.0 * s_cfg.shake;
+    if (s_smooth && InterlockedCompareExchange(&s_ps2_knock, 0, 0)) v = 0;     /* engine_locked has that one */
+    return v > 1 ? 1 : v;
+}
+
+/* The engine. The PS2 game knocks at the wheel for a frame, 4 to 15 times a second
+ * from half the revs on: a buzz on a GT Force, a row of jerks on a strong wheel. So
+ * (s_smooth) a shake of its own instead, one wave a turn of the engine (5000 rpm: 83 a
+ * second), which grows with the revs. Some wheels start the wave over when it is
+ * changed, and a change every few ms is a slow pulse then: so it is changed in steps,
+ * a whole ms of the wave or a quarter of its strength, and not more than 5 times a
+ * second. Its end never waits. */
+#define ENGINE_MOST 0.08
+static int s_engine_ms;                 /* the wave playing */
+#ifdef AM_WHEEL_DEBUG
+static unsigned s_engine_n;
+#endif
+static void engine_locked(double revs)
+{
+    static Uint64 last, sent;
+    static double at;
+    int ms = InterlockedCompareExchange(&s_ps2_rpm, 0, 0);
+    Uint64 now = SDL_GetTicksNS();
+    double to = revs * ENGINE_MOST * s_cfg.shake, dt = (now - last) / 1e6;
+    SDL_HapticEffect e;
+    if (!(s_hap_feat & SDL_HAPTIC_SINE) || s_engine_bad) return;
+    at += (to - at) * (1 - exp(-(dt > 20 ? 20 : dt) / 80));
+    if (fabs(to - at) < 0.001) at = to;
+    last = now;
+    if (s_fx_engine < 0 && at <= 0) return;
+    ms = (int)(60000.0 / (ms < 1500 ? 1500 : ms) + 0.5);
+    ms = ms < 6 ? 6 : ms;
+    if (to <= 0) {                      /* fades out as it is, in two steps */
+        if (s_engine <= 0 || (at > 0.01 * s_cfg.shake && at > s_engine / 2)) return;
+        if (at <= 0.01 * s_cfg.shake) at = 0;
+        ms = s_engine_ms ? s_engine_ms : ms;
+    } else if (s_engine > 0) {
+        if (ms == s_engine_ms && fabs(at - s_engine) <= fmax(s_engine * 0.25, 0.008 * s_cfg.shake)) return;
+        if (now - sent < 200 * SDL_NS_PER_MS) return;
+    } else if (at < 0.004) return;
+    memset(&e, 0, sizeof e);
+    e.periodic.type = SDL_HAPTIC_SINE;
+    e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
+    e.periodic.length = SDL_HAPTIC_INFINITY;
+    e.periodic.period = (Uint16)ms;
+    e.periodic.magnitude = (Sint16)(at * 32767);
+    if (s_fx_engine >= 0) fx_update(s_fx_engine, &e);
+    else if ((s_fx_engine = fx_new(&e)) < 0) s_engine_bad = 1;
+    s_engine = at;
+    s_engine_ms = ms;
+    sent = now;
+#ifdef AM_WHEEL_DEBUG
+    s_engine_n++;
+#endif
+}
+
+/* Is the race's spring at work: in a race, or still giving way to the plain one? */
+static int ps2_spring_on(int on)
+{
+    return on || (s_smooth && s_cfg.ps2_forces && s_blend > 0);
+}
+
+/* One round of the race's forces: where the wheel is now, and the force for it.
+ * on: 0 once the race stops (a pause, the end); it then gives way over 0.3 s, as
+ * it comes in, for the wheel is rarely straight when that happens. */
+static void ps2_round_locked(int on)
+{
+    static Uint64 last;
+    Uint64 now = SDL_GetTicksNS();
+    double c, p, turn = steer_axis() * s_cfg.lock / s_cfg.range, dt = (now - last) / 1e6;
+    turn = turn > 1 ? 1 : turn < -1 ? -1 : turn;
+    ps2_spring(turn, InterlockedCompareExchange(&s_ps2_kmh, 0, 0) / 10.0, &c, &p);
+    if (s_smooth) {
+        if (dt < 100) {     /* evens out a noisy reading; 10 ms, short of what would make the wheel swing */
+            double k = 1 - exp(-dt / 10);
+            c = s_ps2_c + (c - s_ps2_c) * k;
+            p = s_ps2_p + (p - s_ps2_p) * k;
+        } else s_blend = 0;
+        s_blend += (on ? 1 : -1) * (dt > 20 ? 20 : dt) / 300;
+        s_blend = s_blend > 1 ? 1 : s_blend < 0 ? 0 : s_blend;
+    } else s_blend = 1;
+    last = now;
+    s_ps2_turn = turn;
+    s_ps2_c = c;
+    s_ps2_p = p;
+    if (!s_hap) return;
+    ps2_forces_locked(turn, c * s_blend, p, s_plain_k + (1 - s_plain_k) * s_blend);
+    shake_locked(on ? ps2_shake() : 0, 70);
+    engine_locked(on && s_smooth ? InterlockedCompareExchange(&s_ps2_revs, 0, 0) / 1000.0 : 0);
+}
+
+static int s_thread;                    /* 0 not started, 1 running, -1 could not: once a frame then */
+
+static int s_test_runs(void);
+
+static int SDLCALL ps2_thread(void *u)
+{
+    (void)u;
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+    for (;;) {
+        Uint64 t = SDL_GetTicksNS(), took;
+        int on, race;
+        AcquireSRWLockExclusive(&s_lock);
+        race = s_cfg.ps2_forces && ps2_forces_on(SDL_GetTicks());
+        on = s_hap && s_smooth && ps2_spring_on(race) && SDL_WasInit(SDL_INIT_JOYSTICK);
+        if (on && !s_test_runs()) {
+            SDL_UpdateJoysticks();
+            ps2_round_locked(race);
+        }
+        ReleaseSRWLockExclusive(&s_lock);
+        took = SDL_GetTicksNS() - t;
+#ifdef AM_WHEEL_DEBUG
+        if (on) {
+            s_d_rounds++;
+            if (took / 1e6 > s_d_slow) s_d_slow = took / 1e6;
+        }
+#endif
+        /* A wheel that takes its time over an update gets fewer: the game needs the lock too. */
+        if (!on) SDL_Delay(30);
+        else SDL_DelayNS(took < 2000000 ? 4000000 - took : took * 2);
+    }
+    return 0;
+}
+
+/* ---- wheel debug build (-DAM_WHEEL_DEBUG=ON) ---------------------------- */
+#ifdef AM_WHEEL_DEBUG
+/* F9 (the wheel held loosely): short, weak forces one after the other; the log
+ * tells how far the wheel turned in each. F8: constant forces in place of the
+ * spring effect, for a wheel that ignores springs; only after F9 has shown
+ * which way this wheel pushes. */
+static int    s_t_step = -1, s_t_fx = -1;
+static Uint64 s_t_from;
+static double s_t_start, s_t_min, s_t_max, s_t_moved[2];
+
+static int dbg_key(int vk, int *was)
+{
+    DWORD pid = 0;
+    int down = (GetAsyncKeyState(vk) & 0x8000) != 0, hit;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    hit = down && !*was && pid == GetCurrentProcessId();
+    *was = down;
+    return hit;
+}
+
+static void dbg_fx_stop(void)
+{
+    int *fx[] = { &s_fx_spring, &s_fx_damper, &s_fx_shake, &s_fx_engine, &s_fx_const };
+    size_t i;
+    for (i = 0; i < 5; i++) {
+        if (*fx[i] >= 0) SDL_DestroyHapticEffect(s_hap, *fx[i]);
+        *fx[i] = -1;
+    }
+    s_spring_k = s_shake = s_engine = -1;
+    s_const = 0;
+}
+
+static const struct { const char *name; Uint32 need; int ms, wave; } k_test[] = {
+    { "pause", 0, 500 },
+    { "constant force, positive", SDL_HAPTIC_CONSTANT, 600 }, { "pause", 0, 700 },
+    { "constant force, negative", SDL_HAPTIC_CONSTANT, 600 }, { "pause", 0, 700 },
+    { "shake", SDL_HAPTIC_SINE, 800, 70 }, { "pause", 0, 500 },
+    { "spring (turn the wheel by hand now)", SDL_HAPTIC_SPRING, 4000 }, { "pause", 0, 700 },
+    { "engine, 33 a second", SDL_HAPTIC_SINE, 2000, 30 }, { "pause", 0, 700 },
+    { "engine, 83 a second (5000 rpm)", SDL_HAPTIC_SINE, 2000, 12 }, { "pause", 0, 700 },
+    { "engine, 125 a second (7500 rpm)", SDL_HAPTIC_SINE, 2000, 8 }, { "pause", 0, 300 } };
+#define TESTS ((int)(sizeof k_test / sizeof k_test[0]))
+
+static void dbg_test_begin(int i, Uint64 now)
+{
+    SDL_HapticEffect e;
+    s_t_step = i;
+    s_t_from = now;
+    s_t_start = s_t_min = s_t_max = steer_axis();
+    if (!k_test[i].need) return;
+    fprintf(stderr, "  [WHEELTEST] %s: %s\n", k_test[i].name, s_feat_all & k_test[i].need ? "start" : "this device has no such effect");
+    if (!(s_feat_all & k_test[i].need)) return;
+    if (k_test[i].need == SDL_HAPTIC_SPRING) condition(&e, SDL_HAPTIC_SPRING, 0.6);
+    else {
+        memset(&e, 0, sizeof e);
+        if (k_test[i].need == SDL_HAPTIC_CONSTANT) {
+            e.constant.type = SDL_HAPTIC_CONSTANT;
+            e.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
+            e.constant.length = SDL_HAPTIC_INFINITY;
+            e.constant.level = (Sint16)((i == 1 ? 0.2 : -0.2) * 32767);
+        } else {
+            e.periodic.type = SDL_HAPTIC_SINE;
+            e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
+            e.periodic.length = SDL_HAPTIC_INFINITY;
+            e.periodic.period = (Uint16)k_test[i].wave;
+            e.periodic.magnitude = (Sint16)((k_test[i].wave == 70 ? 0.25 : ENGINE_MOST) * 32767);
+        }
+    }
+    s_t_fx = fx_new(&e);
+    fprintf(stderr, "  [WHEELTEST]   effect %s\n", s_t_fx < 0 ? "FAILED" : "made and started without an error");
+}
+
+static void dbg_test_end(void)
+{
+    double x = steer_axis();
+    int i = s_t_step;
+    if (k_test[i].need && (s_feat_all & k_test[i].need)) {
+        fprintf(stderr, "  [WHEELTEST]   wheel went %+.3f -> %+.3f (between %+.3f and %+.3f; 1 = the whole lock), after %d ms\n",
+                s_t_start, x, s_t_min, s_t_max, (int)(SDL_GetTicks() - s_t_from));
+        if (i == 1) s_t_moved[0] = x - s_t_start;
+        if (i == 3) s_t_moved[1] = x - s_t_start;
+    }
+    if (s_t_fx >= 0) SDL_DestroyHapticEffect(s_hap, s_t_fx);
+    s_t_fx = -1;
+    fflush(stderr);
+}
+
+/* 1 while a test runs: the game's own forces wait. */
+static int dbg_frame_locked(Uint64 now)
+{
+    static int f7, f8, f9;
+    static Uint64 last;
+    if (dbg_key(VK_F9, &f9) && s_t_step < 0) {
+        MessageBeep(MB_OK);
+        fprintf(stderr, "  [WHEELTEST] F9: %s\n", s_hap ? "test, starting" : "no force feedback open: trying every device again");
+        if (s_hap) {
+            dbg_fx_stop();
+            s_t_moved[0] = s_t_moved[1] = 0;
+            dbg_test_begin(0, now);
+        } else if (s_joy) {
+            s_ndead = 0;
+            close_locked();
+            s_last_scan = 0;            /* the next reading looks for the wheel again */
+        } else fprintf(stderr, "  [WHEELTEST] no wheel found at all\n");
+        fflush(stderr);
+    }
+    if (dbg_key(VK_F7, &f7)) {
+        s_smooth = !s_smooth;
+        MessageBeep(MB_OK);
+        fprintf(stderr, "  [WHEELTEST] F7: race forces now %s\n", s_smooth ? "SMOOTH (new)" : "as in 1.1.4 (old)");
+        fflush(stderr);
+    }
+    if (dbg_key(VK_F8, &f8) && s_hap && s_t_step < 0) {
+        int spring = (s_hap_feat & SDL_HAPTIC_SPRING) != 0;
+        MessageBeep(MB_OK);
+        if (spring && !(s_feat_all & SDL_HAPTIC_CONSTANT)) fprintf(stderr, "  [WHEELTEST] F8: this device has no constant force\n");
+        else if (spring && !s_t_sign) fprintf(stderr, "  [WHEELTEST] F8: run the F9 test first (it has to see which way the wheel pushes)\n");
+        else {
+            dbg_fx_stop();
+            s_hap_feat = spring ? s_feat_all & ~SDL_HAPTIC_SPRING : s_feat_all;
+            fprintf(stderr, "  [WHEELTEST] F8: forces now by %s\n", spring ? "CONSTANT force" : "the normal effects");
+        }
+        fflush(stderr);
+    }
+    if (s_t_step >= 0 && !s_hap) { s_t_step = s_t_fx = -1; fprintf(stderr, "  [WHEELTEST] stopped: the wheel went away\n"); }
+    if (s_t_step >= 0) {
+        double x = steer_axis();
+        int constant = k_test[s_t_step].need == SDL_HAPTIC_CONSTANT;
+        if (x < s_t_min) s_t_min = x;
+        if (x > s_t_max) s_t_max = x;
+        /* a wheel let go of: it has shown enough, don't spin it up */
+        if (now - s_t_from >= (Uint64)k_test[s_t_step].ms || (constant && fabs(x - s_t_start) > 0.12)) {
+            dbg_test_end();
+            if (s_t_step + 1 < TESTS) dbg_test_begin(s_t_step + 1, now);
+            else {
+                s_t_step = -1;
+                s_t_sign = s_t_moved[0] > 0.01 && s_t_moved[1] < -0.01 ? 1 : s_t_moved[0] < -0.01 && s_t_moved[1] > 0.01 ? -1 : 0;
+                fprintf(stderr, "  [WHEELTEST] done: constant force %s\n", s_t_sign > 0 ? "works, positive turns right"
+                        : s_t_sign < 0 ? "works, positive turns LEFT" : "did not clearly turn the wheel both ways");
+                MessageBeep(MB_OK);
+                fflush(stderr);
+            }
+        }
+        return 1;
+    }
+    if (now - last >= 5000) {
+        last = now;
+        fprintf(stderr, "  [WHEELDIAG] forces: device %s | effects spring %d damper %d shake %d constant %d | updates %lu ok, %lu failed%s%s\n",
+                s_hap ? "open" : "NOT OPEN", s_fx_spring, s_fx_damper, s_fx_shake, s_fx_const, s_up_ok, s_up_bad,
+                s_up_bad ? ", last error: " : "", s_up_bad ? s_up_err : "");
+        fprintf(stderr, "  [WHEELDIAG] race forces %s: %lu rounds in 5 s, slowest %.1f ms, biggest step %.3f of full, of the shake %.3f | strength %d%%\n",
+                s_smooth ? "smooth" : "old", s_d_rounds, s_d_slow, s_d_step, s_d_shake, s_cfg.ffb);
+        fprintf(stderr, "  [WHEELDIAG] engine shake: effect %d, wave %d ms, size %.3f, set %u times in 5 s\n", s_fx_engine, s_engine_ms, s_engine, s_engine_n);
+        s_engine_n = 0;
+        s_d_rounds = 0;
+        s_d_slow = s_d_step = s_d_shake = 0;
+        fflush(stderr);
+    }
+    return 0;
+}
+
+/* Every joystick as SDL lists it, and which of them open for force feedback. */
+static void dbg_list(void)
+{
+    SDL_JoystickID *ids;
+    SDL_HapticID *h;
+    int n = 0, i, v = SDL_GetVersion();
+    fprintf(stderr, "  [WHEELDIAG] SDL %d.%d.%d\n", v / 1000000, v / 1000 % 1000, v % 1000);
+    ids = SDL_GetJoysticks(&n);
+    for (i = 0; ids && i < n; i++) {
+        const char *nm = SDL_GetJoystickNameForID(ids[i]), *p = SDL_GetJoystickPathForID(ids[i]);
+        fprintf(stderr, "  [WHEELDIAG] joystick %u: %s (%04X:%04X) type %d%s, wheel score %d, path %s\n", (unsigned)ids[i], nm ? nm : "?",
+                SDL_GetJoystickVendorForID(ids[i]), SDL_GetJoystickProductForID(ids[i]), (int)SDL_GetJoystickTypeForID(ids[i]),
+                SDL_IsGamepad(ids[i]) ? ", gamepad" : "", is_wheel(ids[i]), p ? p : "?");
+    }
+    SDL_free(ids);
+    h = SDL_GetHaptics(&n);
+    for (i = 0; h && i < n; i++) {
+        const char *nm = SDL_GetHapticNameForID(h[i]);
+        fprintf(stderr, "  [WHEELDIAG] force feedback device %u: %s\n", (unsigned)h[i], nm ? nm : "?");
+    }
+    fprintf(stderr, "  [WHEELDIAG] %d force feedback devices\n", h ? n : 0);
+    SDL_free(h);
+    fflush(stderr);
+}
+#endif
+
+static int s_test_runs(void)
+{
+#ifdef AM_WHEEL_DEBUG
+    return s_t_step >= 0;
+#else
+    return 0;
+#endif
 }
 
 static void ffb_frame_locked(void)
 {
     static Uint64 last_log;
-    double kmh = game_speed_kmh(), k, shake, steer_pos, turn = 0, centre = 0, push = 0;
-    int ps2;
+    double kmh = game_speed_kmh(), k, shake, damp, steer_pos;
+    int ps2, race;
     SDL_HapticEffect e;
     Uint64 now = SDL_GetTicks();
 
+#ifdef AM_WHEEL_DEBUG
+    if (s_sim && env_num("AM_WHEEL_SIM_KMH", 0)) {   /* as if a race ran, 8 s of every 10, a shake in every other second */
+        if (now % 10000 < 8000) am_wheel_force((float)env_num("AM_WHEEL_SIM_KMH", 0), now / 1000 % 2 ? 4 : now / 17 % 4 ? -1 : 1,
+                                               !(now / 1000 % 2) && !(now / 17 % 4), (float)(now % 4000) / 4000, 4000 + (float)(now % 4000));
+    }
+#endif
     /* Centring: gentle at a standstill or in menus, firmer with speed. */
     k = kmh < 0 ? 0.25 : 0.15 + (kmh > 120 ? 120 : kmh) / 120.0 * 0.45;
     shake = InterlockedCompareExchange(&s_rumble, 0, 0) / 65535.0 * 0.6;
     steer_pos = s_joy ? steer_axis() : 0;
     ps2 = s_cfg.ps2_forces && ps2_forces_on(now);
-    if (ps2) {
-        LONG lv = InterlockedCompareExchange(&s_ps2_shake, 0, 0);
-        turn = steer_pos * s_cfg.lock / s_cfg.range;
-        turn = turn > 1 ? 1 : turn < -1 ? -1 : turn;
-        ps2_spring(turn, InterlockedCompareExchange(&s_ps2_kmh, 0, 0) / 10.0, &centre, &push);
-        shake = lv < 0 ? 0 : (lv * 16 + 15) / 255.0;
-    }
+    s_plain_k = k;
     shake *= s_cfg.shake;
     if (shake > 1) shake = 1;
+    if (ps2) {
+        if (s_smooth && !s_thread && s_hap) {
+            SDL_Thread *t = SDL_CreateThread(ps2_thread, "wheel forces", NULL);
+            s_thread = t ? 1 : -1;
+            if (t) SDL_DetachThread(t);
+        }
+        shake = ps2_shake();
+    }
 
     if (s_cfg.log && now - last_log >= 500) {
         last_log = now;
@@ -1307,7 +1789,7 @@ static void ffb_frame_locked(void)
         fprintf(stderr, "  [WHEEL] steer %+.2f gas %.2f brake %.2f clutch %.2f | game steer %+.2f gear %d speed %.0f km/h | "
                 "spring %.2f shake %.2f%s\n", s_last_steer, s_last_gas, s_last_brake, s_last_clutch,
                 isfinite(gx) ? (double)gx : 0.0, game_gear(), kmh, k, shake, s_hap ? "" : " (no device)");
-        if (ps2) fprintf(stderr, "  [WHEEL] PS2 forces: wheel %+.2f, spring centre %+.2f push %.2f, shake %.2f\n", turn, centre, push, shake);
+        if (ps2) fprintf(stderr, "  [WHEEL] PS2 forces: wheel %+.2f, spring centre %+.2f push %.2f, shake %.2f\n", s_ps2_turn, s_ps2_c, s_ps2_p, shake);
         if (s_joy) {
             /* The raw axes, for mapping a wheel whose layout is wrong. */
             int a, na = SDL_GetNumJoystickAxes(s_joy);
@@ -1318,15 +1800,19 @@ static void ffb_frame_locked(void)
         }
         fflush(stderr);
     }
+#ifdef AM_WHEEL_DEBUG
+    if (dbg_frame_locked(now)) return;
+#endif
     if (!s_hap) return;
+    race = ps2_spring_on(ps2);
 
-    if (ps2) {
-        ps2_forces_locked(turn, centre, push);
+    if (race) {
+        if (!s_smooth || s_thread <= 0) ps2_round_locked(ps2);
     } else if (s_hap_feat & SDL_HAPTIC_SPRING) {
         if (fabs(k - s_spring_k) > 0.02) {
             condition(&e, SDL_HAPTIC_SPRING, k);
             if (s_fx_spring < 0) s_fx_spring = fx_new(&e);
-            else SDL_UpdateHapticEffect(s_hap, s_fx_spring, &e);
+            else fx_update(s_fx_spring, &e);
             s_spring_k = k;
         }
     } else if (s_hap_feat & SDL_HAPTIC_CONSTANT) {
@@ -1335,6 +1821,9 @@ static void ffb_frame_locked(void)
         if (f > 1) f = 1;
         if (f < -1) f = -1;
         if (steer_reversed()) f = -f;
+#ifdef AM_WHEEL_DEBUG
+        f = dbg_const(f);
+#endif
         if (fabs(f - s_const) > 0.02 || s_fx_const < 0) {
             memset(&e, 0, sizeof e);
             e.constant.type = SDL_HAPTIC_CONSTANT;
@@ -1342,25 +1831,18 @@ static void ffb_frame_locked(void)
             e.constant.length = SDL_HAPTIC_INFINITY;
             e.constant.level = (Sint16)(f * 32767);
             if (s_fx_const < 0) s_fx_const = fx_new(&e);
-            else SDL_UpdateHapticEffect(s_hap, s_fx_const, &e);
+            else fx_update(s_fx_const, &e);
             s_const = f;
         }
     }
-    if ((s_hap_feat & SDL_HAPTIC_DAMPER) && s_fx_damper < 0) {
-        condition(&e, SDL_HAPTIC_DAMPER, 0.12);
-        s_fx_damper = fx_new(&e);
+    damp = ps2 && s_smooth ? 0.20 : 0.12;
+    if ((s_hap_feat & SDL_HAPTIC_DAMPER) && (s_fx_damper < 0 || damp != s_damp_k)) {
+        condition(&e, SDL_HAPTIC_DAMPER, damp);
+        if (s_fx_damper < 0) s_fx_damper = fx_new(&e);
+        else fx_update(s_fx_damper, &e);
+        s_damp_k = damp;
     }
-    if ((s_hap_feat & SDL_HAPTIC_SINE) && fabs(shake - s_shake) > 0.02) {
-        memset(&e, 0, sizeof e);
-        e.periodic.type = SDL_HAPTIC_SINE;
-        e.periodic.direction.type = SDL_HAPTIC_STEERING_AXIS;
-        e.periodic.length = SDL_HAPTIC_INFINITY;
-        e.periodic.period = ps2 ? 70 : 45;
-        e.periodic.magnitude = (Sint16)(shake * 32767);
-        if (s_fx_shake < 0) s_fx_shake = fx_new(&e);
-        else SDL_UpdateHapticEffect(s_hap, s_fx_shake, &e);
-        s_shake = shake;
-    }
+    if (!race) { shake_locked(shake, 45); engine_locked(0); }
 }
 
 /* ---- start ------------------------------------------------------------- */
@@ -1368,6 +1850,7 @@ static void ffb_frame_locked(void)
 void am_wheel_install(void)
 {
     read_settings();
+    s_smooth = env_int("AM_WHEEL_SMOOTH", 1) != 0;
     if (!s_cfg.enabled) {
         fprintf(stderr, "  [WHEEL] racing wheels off (AM_WHEEL=0)\n");
         return;
@@ -1384,8 +1867,14 @@ static void start_locked(void)
     if (!SDL_WasInit(SDL_INIT_JOYSTICK)) return;          /* the pad layer not up yet */
     if (!SDL_InitSubSystem(SDL_INIT_HAPTIC))
         fprintf(stderr, "  [WHEEL] SDL haptic start failed: %s (no force feedback)\n", SDL_GetError());
+#ifdef AM_WHEEL_DEBUG
+    am_wheel_diag_probe();
+#endif
     if (s_cfg.sim[0]) sim_start_locked();
     s_started = 1;
+#ifdef AM_WHEEL_DEBUG
+    dbg_list();
+#endif
     fprintf(stderr, "  [WHEEL] racing wheels on: wheel %.0f deg, full lock at %.0f deg, force feedback %d%%, "
             "game controller type %s%s\n", s_cfg.lock, s_cfg.range, s_cfg.ffb, s_cfg.type_c ? "C" : "A",
             s_cfg.pulse ? ", pedals pulse" : "");
@@ -1406,8 +1895,10 @@ void am_wheel_settings_changed(void)
     memcpy(s_cfg.sim, sim, sizeof sim);
     if (s_joy && s_cfg.ffb != ffb) {
         if (s_hap && s_cfg.ffb && (s_hap_feat & SDL_HAPTIC_GAIN))
-            SDL_SetHapticGain(s_hap, s_cfg.ffb);
-        else {                                  /* on, off, or no gain control: start the forces again */
+        {
+            if (!SDL_SetHapticGain(s_hap, s_cfg.ffb))
+                fprintf(stderr, "  [WHEEL] force feedback strength not set: %s\n", SDL_GetError());
+        } else {                                  /* on, off, or no gain control: start the forces again */
             ffb_close_locked();
             ffb_open_locked();
         }
@@ -1517,6 +2008,7 @@ static int assign(int w, Bind b)
     for (o = 0; o < AM_WB_COUNT; o++) {
         int hit = 0, n = 0;
         if (o == w) continue;
+        if ((o == AM_WB_EBRAKE && w == AM_WB_BACK) || (o == AM_WB_BACK && w == AM_WB_EBRAKE)) continue;   /* never both at once */
         for (k = 0; k < SLOTS; k++)
             if (s_bind[o][k].kind && clash(&s_bind[o][k], o, &b, w)) { s_bind[o][k].kind = K_NONE; hit = 1; }
         if (!hit) continue;
@@ -1748,18 +2240,21 @@ const AmWheelUi *am_wheel_ui(void)
     return s_cfg.enabled ? &ui : NULL;
 }
 
-/* The wheel's buttons for the F1 menu, as XINPUT bits: the d-pad, ok (A), emergency brake (B), START and BACK. */
+/* The wheel's buttons for the F1 menu, as XINPUT bits: the d-pad, ok (A), back (B; the emergency
+ * brake if there is none), the paddles (the shoulders: its pages), START and BACK. */
 unsigned am_wheel_menu_bits(void)
 {
     static const struct { int w; unsigned bit; } k[] = {
         { AM_WB_UP, 0x0001 }, { AM_WB_DOWN, 0x0002 }, { AM_WB_LEFT, 0x0004 }, { AM_WB_RIGHT, 0x0008 },
-        { AM_WB_START, 0x0010 }, { AM_WB_HORN, 0x0020 }, { AM_WB_OK, 0x1000 }, { AM_WB_EBRAKE, 0x2000 } };
+        { AM_WB_START, 0x0010 }, { AM_WB_HORN, 0x0020 }, { AM_WB_OK, 0x1000 },
+        { AM_WB_DOWNSHIFT, 0x0100 }, { AM_WB_UPSHIFT, 0x0200 } };
     unsigned r = 0;
     size_t i;
     if (!s_cfg.enabled) return 0;
     AcquireSRWLockExclusive(&s_lock);
     for (i = 0; s_joy && i < sizeof k / sizeof k[0]; i++)
         if (act_down(k[i].w)) r |= k[i].bit;
+    if (s_joy && act_down(s_bind[AM_WB_BACK][0].kind ? AM_WB_BACK : AM_WB_EBRAKE)) r |= 0x2000;
     ReleaseSRWLockExclusive(&s_lock);
     return r;
 }

@@ -15,7 +15,7 @@
 #                                       RecompLauncher's setup step (recomplauncher.json "prepare"): am_import, no
 #                                       window, "progress" lines
 #
-# Everything the game writes (settings, saves, logs, textures, music) stays in the install folder: the programs are
+# Everything the game writes (settings, saves, logs, textures, music, borders) stays in the install folder: the programs are
 # told it with AM_ROOT. AM_DIR=<folder>: the install folder instead of the AppImage's own.
 # RecompLauncher (RECOMPLAUNCHER=1) runs this unpacked, in the game's folder (APPDIR; no APPIMAGE): that folder is the
 # install folder, and it never opens Setup (no window, no copy of the AppImage, no menu entries or Steam shortcut).
@@ -104,6 +104,10 @@ if [ "$MODE" != setup ] && [ -f "$DIR/game/default.xbe" ]; then
             fi
         done
     fi
+    # the borders that come with the game and their README, those the folder lacks (also after an update)
+    for B in "$SHARE"/borders/*; do
+        [ -e "$DIR/borders/${B##*/}" ] || { mkdir -p "$DIR/borders" && cp "$B" "$DIR/borders/"; }
+    done 2>/dev/null
     cd "$DIR" || exit 1                 # the kernel layer's xbox_kernel.log goes to the current folder
     SDL_APP_ID=${SDL_APP_ID:-automodellista-recomp} exec "$BIN/automodellista_recomp" "$@"
 fi

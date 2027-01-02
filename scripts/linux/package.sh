@@ -16,7 +16,7 @@ out="${3:-$root/out}"
 name="automodellista-recomp-$version-linux-x86_64"
 stage="$(mktemp -d)"
 dir="$stage/$name"
-mkdir -p "$dir/music"
+mkdir -p "$dir/music" "$dir/borders"
 
 for b in automodellista_recomp automodellista_config am_import; do
     [[ -x "$build/$b" ]] || { echo "$build/$b is missing: build it first" >&2; exit 1; }
@@ -34,6 +34,7 @@ install -m 755 "$root/scripts/linux/setup.sh" "$root/scripts/linux/install-textu
 install -m 644 "$root/tools/installer/texture_payload.iss" "$dir/"
 install -m 644 "$root/assets/icon-1024.png" "$dir/icon.png"
 install -m 644 "$root/tools/installer/music/README.md" "$dir/music/README.md"
+install -m 644 "$root/tools/borders/README.txt" "$root"/tools/borders/pictures/*.png "$dir/borders/"
 install -m 644 "$root/docs/linux-player.md" "$dir/README.md"
 install -m 644 "$root/LICENSE" "$dir/LICENSE.txt"
 install -m 644 "$root/THIRD-PARTY-NOTICES.md" "$dir/THIRD-PARTY-NOTICES.txt"

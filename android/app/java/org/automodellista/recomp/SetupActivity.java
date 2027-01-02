@@ -74,6 +74,13 @@ public class SetupActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(16);
         box.addView(mPick, lp);
+
+        Button report = new Button(this);
+        report.setText("Report a problem");
+        report.setOnClickListener(v -> startActivity(new Intent(this, ReportActivity.class)));
+        lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        box.addView(report, lp);
         setContentView(box);
         refresh();
         mPick.requestFocus();
